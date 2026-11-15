@@ -1,5 +1,10 @@
 """Runtime secret boundary: deny disclosure without echoing credential values."""
 
+import json
+import os
+import shlex
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -9,6 +14,7 @@ from fettle.runtime_secret_guard import find_secret_locations, redact_secrets, r
 
 
 SYNTHETIC_GITHUB_TOKEN = "ghp_1234567890abcdefghijklmnopqrstuvwxyz"
+ROOT = Path(__file__).parents[1]
 
 
 def _ctx(tmp_path: Path, tool: str, tool_input: dict) -> HookContext:
@@ -95,6 +101,43 @@ def test_ordinary_commands_containing_env_or_unbalanced_quotes_are_allowed(comma
     result = run_check(_ctx(tmp_path, "Bash", {"command": command}))
 
     assert result.decision is Decision.ALLOW
+
+
+@pytest.mark.parametrize("mode", ("plugin", "bridge"))
+@pytest.mark.parametrize(
+    ("tool", "tool_input"),
+    [
+        ("Bash", {"command": "git commit -m 'document env handling'"}),
+        ("Bash", {"command": "/usr/bin/env python3 -V"}),
+        ("Bash", {"command": "cat <<'EOF'\nan unbalanced apostrophe: '\nEOF"}),
+        ("Read", {"file_path": "missing.txt"}),
+    ],
+)
+def test_shipped_hook_commands_allow_ordinary_safe_work(mode, tool, tool_input, tmp_path):
+    (tmp_path / ".git").mkdir()
+    command = (
+        f"bash {shlex.quote(str(ROOT / 'fettle/run.sh'))} dispatcher.py"
+        if mode == "plugin"
+        else f"{shlex.quote(sys.executable)} -m fettle.dispatcher"
+    )
+    payload = {
+        "hook_event_name": "PreToolUse", "tool_name": tool,
+        "tool_input": tool_input, "cwd": str(tmp_path), "session_id": "tr4-installed",
+    }
+    result = subprocess.run(
+        command, cwd=tmp_path, input=json.dumps(payload), text=True,
+        capture_output=True, shell=True, timeout=15,
+        env={
+            **os.environ,
+            "PYTHONPATH": str(ROOT),
+            "XDG_STATE_HOME": str(tmp_path / "state"),
+        },
+    )
+
+    assert result.returncode == 0, result.stderr
+    output = json.loads(result.stdout)
+    assert output.get("decision") != "block"
+    assert output["hookSpecificOutput"]["hookEventName"] == "PreToolUse"
 
 
 @pytest.mark.parametrize(
