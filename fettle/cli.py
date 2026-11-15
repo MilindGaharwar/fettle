@@ -122,16 +122,8 @@ def cmd_check(args: argparse.Namespace) -> None:
     findings = results.get("findings", [])
     tool_errors = results.get("tool_errors", [])
 
-    if tool_errors:
-        if args.json:
-            print(json.dumps(results, indent=2))
-        else:
-            for error in tool_errors:
-                print(
-                    f"Error: {error.get('tool', 'scanner')}: "
-                    f"{error.get('message', 'required scanner failed')}",
-                    file=sys.stderr,
-                )
+    if tool_errors and args.json:
+        print(json.dumps(results, indent=2))
         sys.exit(2)
 
     # --baseline: report only findings absent from the committed baseline.
@@ -163,6 +155,14 @@ def cmd_check(args: argparse.Namespace) -> None:
                 loc = f"{f.get('file', '')}:{f.get('line', '')}" if f.get("file") else ""
                 print(f"  [{sev}] {loc} {f.get('code', '')} — {f.get('message', '')}")
             print(f"\n{len(findings)} finding(s).")
+        if tool_errors:
+            for error in tool_errors:
+                print(
+                    f"Error: {error.get('tool', 'scanner')}: "
+                    f"{error.get('message', 'required scanner failed')}",
+                    file=sys.stderr,
+                )
+            sys.exit(2)
     sys.exit(1 if any(f.get("severity") == "error" for f in findings) else 0)
 
 
@@ -666,11 +666,14 @@ def cmd_init(args: argparse.Namespace) -> None:
         else:
             answers = dict(PROFILES[profile])
         content = render_config(answers, detect_stack(root))
-        ok, msg = write_config(root, content, force=getattr(args, "force", False))
-        if not ok:
-            print(f"Error: {msg}", file=sys.stderr)
-            sys.exit(2)
-        print(f"✓ wrote {msg}")
+        if args.dry_run:
+            print("Would write .fettle.toml:\n" + content)
+        else:
+            ok, msg = write_config(root, content, force=getattr(args, "force", False))
+            if not ok:
+                print(f"Error: {msg}", file=sys.stderr)
+                sys.exit(2)
+            print(f"✓ wrote {msg}")
 
     steps, exit_code = run_init(repo_root, tools=args.install_tools, dry_run=args.dry_run)
     if args.json:

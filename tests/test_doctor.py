@@ -10,6 +10,8 @@ import os
 import subprocess
 import sys
 
+import pytest
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 import doctor  # noqa: E402
 from fettle import doctor as package_doctor
@@ -40,6 +42,32 @@ def test_missing_required_tool_fails(monkeypatch):
     required_failures = [c for c in checks if c["required"] and not c["ok"]]
     assert [c["name"] for c in required_failures] == ["ruff"]
     assert "disabled" in next(c for c in checks if c["name"] == "ruff")["detail"]
+
+
+@pytest.mark.parametrize("problem", ["required-tool", "malformed-config"])
+def test_doctor_reports_degraded_for_required_capability_failures(problem, monkeypatch, capsys):
+    failing = {
+        "name": "ruff" if problem == "required-tool" else "config",
+        "required": problem == "required-tool",
+        "ok": False,
+        "detail": "not on PATH — install ruff" if problem == "required-tool" else ".fettle.toml unreadable — run: fettle config --validate",
+    }
+    monkeypatch.setattr(sys, "argv", ["doctor"])
+    for name in (
+        "check_environment", "check_mutation_readiness", "check_commit_guards",
+        "check_org_policy", "check_config_valid", "check_dispatch_health",
+        "check_runner_governance", "check_bridge_health", "check_mcp_trust",
+        "check_host_enforcement", "check_integrations", "check_workflows",
+    ):
+        monkeypatch.setattr(package_doctor, name, lambda: [])
+    owner = "check_environment" if problem == "required-tool" else "check_config_valid"
+    monkeypatch.setattr(package_doctor, owner, lambda: [failing])
+
+    assert package_doctor.main() == 1
+    output = capsys.readouterr().out
+    assert "degraded" in output.lower()
+    assert "healthy" not in output.lower()
+    assert "install ruff" in output or "fettle config --validate" in output
 
 
 def test_tool_installed_beside_interpreter_is_available(monkeypatch, tmp_path):

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ast
 import difflib
 import re
 import shutil
@@ -11,9 +10,10 @@ import sys
 import tempfile
 from pathlib import Path
 
+from fettle.quality_scan import execute_ruff
+
 _RULE = "broad-except-no-reraise"
 _DISPLAY_PATH = "demo_project/calculator.py"
-_RULE_PATH = "rules/llm-antipatterns.yml"
 _FIXTURE = Path(__file__).parent / "_demo_fixture"
 
 _GIT_REQUIRED = """\
@@ -30,14 +30,9 @@ def _stage(heading: str, detail: str) -> None:
 
 
 def _broad_handler_line(path: Path) -> int | None:
-    tree = ast.parse(path.read_text(encoding="utf-8"))
+    result = execute_ruff(str(path))
     return next(
-        (
-            node.lineno for node in ast.walk(tree)
-            if isinstance(node, ast.ExceptHandler)
-            and isinstance(node.type, ast.Name)
-            and node.type.id == "Exception"
-        ),
+        (finding["line"] for finding in result.findings if finding.get("rule") == "BLE001"),
         None,
     )
 
@@ -92,7 +87,7 @@ def run_demo(fixture_dir: Path = _FIXTURE) -> int:
             _stage(
                 "[2/4] VIOLATION DETECTED",
                 f"   {_RULE}  {_DISPLAY_PATH}:{line_number}\n"
-                f"   Rule: {_RULE_PATH}\n",
+                "   Engine: Ruff (BLE001)\n",
             )
             repaired = violation.replace("except Exception:", "except ValueError:", 1)
             target.write_text(repaired, encoding="utf-8")

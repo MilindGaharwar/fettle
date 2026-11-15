@@ -33,8 +33,8 @@ _PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
 )
 _BASE64 = re.compile(r"(?<![A-Za-z0-9+/=])[A-Za-z0-9+/]{32,}={0,2}(?![A-Za-z0-9+/=])")
-_ENV_DUMP = re.compile(r"(?<![\w-])(?:[\w./-]*/)?(?:env|printenv)(?![\w-])", re.IGNORECASE)
 _READ_COMMANDS = frozenset({"cat", "head", "tail", "less", "more", "strings"})
+_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=.*$", re.DOTALL)
 
 
 @dataclass(frozen=True)
@@ -90,7 +90,7 @@ def redact_secrets(text: str) -> str:
 
 
 def _scan_file(path: Path) -> list[SecretLocation]:
-    if path.is_dir():
+    if not path.is_file():
         return []
     return find_secret_locations(path.read_text(encoding="utf-8", errors="replace"), str(path))
 
@@ -106,8 +106,8 @@ def _block(location: SecretLocation) -> CheckResult:
 def _shell_paths(command: str, cwd: Path) -> list[Path]:
     try:
         words = shlex.split(command)
-    except ValueError as exc:
-        raise ValueError("malformed shell command") from exc
+    except ValueError:
+        return []
     paths: list[Path] = []
     for index, word in enumerate(words[:-1]):
         if Path(word).name in {"bash", "sh", "zsh"} and words[index + 1] == "-c":
@@ -123,6 +123,37 @@ def _shell_paths(command: str, cwd: Path) -> list[Path]:
         if candidate.is_file():
             paths.append(candidate)
     return paths
+
+
+def _environment_dump(command: str) -> bool:
+    """Return whether a parseable shell command dumps the environment."""
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return False
+    if not words:
+        return False
+    command_name = Path(words[0]).name.lower()
+    if command_name in {"bash", "sh", "zsh"} and len(words) >= 3 and words[1] == "-c":
+        return _environment_dump(words[2])
+    if command_name == "sudo" and words:
+        command_name = Path(words.pop(0)).name.lower()
+    while words and _ASSIGNMENT.match(words[0]):
+        words.pop(0)
+    if not words:
+        return False
+    command_name = Path(words.pop(0)).name.lower()
+    if command_name == "printenv":
+        return True
+    if command_name == "env":
+        while words and (words[0].startswith("-") or _ASSIGNMENT.match(words[0])):
+            words.pop(0)
+        return not words or words[0] in {"|", ";", "&&", "||", "&"}
+    return (
+        (command_name == "export" and words == ["-p"])
+        or (command_name == "set" and not words)
+        or (command_name == "declare" and words in (["-p"], ["-x"]))
+    )
 
 
 def _input_paths(ctx: HookContext) -> list[Path]:
@@ -154,7 +185,7 @@ def run_check(ctx: HookContext) -> CheckResult:
             command = ctx.tool_input.get("command")
             if not isinstance(command, str):
                 raise ValueError("shell request has no command")
-            if _ENV_DUMP.search(command):
+            if _environment_dump(command):
                 return _block(SecretLocation("<environment>", 1, "Environment credential dump"))
             inline = find_secret_locations(command, "<command>")
             if inline:

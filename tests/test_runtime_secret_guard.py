@@ -76,6 +76,27 @@ def test_clean_read_is_allowed(tmp_path):
     assert run_check(_ctx(tmp_path, "Read", {"file_path": str(target)})).decision is Decision.ALLOW
 
 
+def test_missing_read_target_is_allowed(tmp_path):
+    result = run_check(_ctx(tmp_path, "Read", {"file_path": "missing.txt"}))
+
+    assert result.decision is Decision.ALLOW
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git commit -m 'document env handling'",
+        "/usr/bin/env python3 -V",
+        "env MODE=test python3 -V",
+        "cat <<'EOF'\nan unbalanced apostrophe: '\nEOF",
+    ],
+)
+def test_ordinary_commands_containing_env_or_unbalanced_quotes_are_allowed(command, tmp_path):
+    result = run_check(_ctx(tmp_path, "Bash", {"command": command}))
+
+    assert result.decision is Decision.ALLOW
+
+
 @pytest.mark.parametrize(
     "command",
     [

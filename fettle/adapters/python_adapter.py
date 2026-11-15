@@ -16,6 +16,7 @@ from fettle.profile import Profile
 from fettle.tool_runner import ToolRunner
 from fettle.adapters import CheckRun, as_check_run
 from fettle.workspace import Workspace
+from fettle._resources import rules_dir
 
 
 class PythonAdapter:
@@ -47,7 +48,10 @@ class PythonAdapter:
         )
 
     def _lint(self, files: list[str]) -> list[CheckFinding]:
-        args = [self._ruff_cmd, "check", "--output-format=json"]
+        args = [
+            self._ruff_cmd, "check", "--output-format=json",
+            "--config", str(rules_dir() / ".ruff.toml"),
+        ]
         if files:
             args.extend(files)
         else:

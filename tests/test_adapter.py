@@ -82,6 +82,18 @@ def test_python_lint_wraps_ruff(tmp_path):
     assert isinstance(findings, list)
 
 
+def test_python_lint_uses_bundled_ruff_policy(tmp_path, monkeypatch):
+    adapter = PythonAdapter(cwd=str(tmp_path))
+    seen = []
+    monkeypatch.setattr(adapter._runner, "run", lambda args: seen.append(args) or RunResult(returncode=0))
+
+    adapter._lint([str(tmp_path / "app.py")])
+
+    assert "--config" in seen[0]
+    config = seen[0][seen[0].index("--config") + 1]
+    assert config.endswith("rules/.ruff.toml")
+
+
 def test_python_format_wraps_ruff_format(tmp_path):
     (tmp_path / "ugly.py").write_text("x=1\ny  =  2\n")
     adapter = PythonAdapter(cwd=str(tmp_path))

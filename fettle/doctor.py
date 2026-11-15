@@ -647,10 +647,13 @@ def main() -> int:
             others = [c for c in checks
                       if c["name"] not in ("commit-guards", "push-guards")]
             checks = others + check_commit_guards()
-    required_failures = [c for c in checks if c["required"] and not c["ok"]]
+    degraded_failures = [
+        c for c in checks
+        if not c["ok"] and (c["required"] or c["name"] == "config")
+    ]
 
     if args.json:
-        print(json.dumps({"checks": checks, "healthy": not required_failures,
+        print(json.dumps({"checks": checks, "healthy": not degraded_failures,
                           "fixes": fix_log}, indent=2))
     else:
         for line in fix_log:
@@ -659,9 +662,9 @@ def main() -> int:
             mark = "ok " if c["ok"] else ("FAIL" if c["required"] else "warn")
             print(f"[{mark}] {c['name']:<10} {c['detail']}")
         print()
-        print("healthy" if not required_failures else "UNHEALTHY — required tools missing")
+        print("healthy" if not degraded_failures else "degraded — follow the first failed check above")
 
-    return 1 if required_failures else 0
+    return 1 if degraded_failures else 0
 
 
 if __name__ == "__main__":
