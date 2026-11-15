@@ -63,8 +63,9 @@ def test_demo_detection_comes_from_scan_engine(monkeypatch, capsys):
 
 def test_demo_output_is_byte_identical_across_processes(tmp_path):
     command = [sys.executable, "-m", "fettle", "demo"]
-    first = subprocess.run(command, cwd=tmp_path, capture_output=True, check=False, timeout=20)
-    second = subprocess.run(command, cwd=tmp_path, capture_output=True, check=False, timeout=20)
+    env = {**os.environ, "PYTHONPATH": str(Path(__file__).parents[1])}
+    first = subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, check=False, timeout=20)
+    second = subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, check=False, timeout=20)
 
     assert first.returncode == second.returncode == 0
     assert first.stdout == second.stdout == EXPECTED_OUTPUT.encode()

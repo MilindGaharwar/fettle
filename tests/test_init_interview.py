@@ -130,14 +130,15 @@ def test_cli_init_profile_force_dry_run_preserves_existing_config(tmp_path, monk
     assert "Would write .fettle.toml" in capsys.readouterr().out
 
 
-def test_cli_init_profile_refuses_existing(tmp_path, monkeypatch, capsys):
+def test_cli_init_profile_dry_run_preserves_existing_without_force(tmp_path, monkeypatch, capsys):
     from fettle import cli, paths
-    monkeypatch.setattr(paths, "find_repo_root", lambda *a, **k: str(tmp_path))
+    monkeypatch.setattr(paths, "find_repo_root", lambda *a, **k: tmp_path)
     (tmp_path / ".fettle.toml").write_text("# keep me\n")
     with pytest.raises(SystemExit) as e:
         cli.cmd_init(_init_ns(profile="solo"))
-    assert e.value.code == 2
+    assert e.value.code == 0
     assert (tmp_path / ".fettle.toml").read_text() == "# keep me\n"
+    assert "Would write .fettle.toml" in capsys.readouterr().out
 
 
 def test_cli_init_interactive_needs_tty(tmp_path, monkeypatch, capsys):
