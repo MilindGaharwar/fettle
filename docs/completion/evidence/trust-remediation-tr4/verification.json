@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "milestone": "trust-remediation-tr4",
+  "revision": "trust-remediation-tr4-2026-11-15",
+  "expected_outcome": "TR-4 first-run paths fail on the original base and pass on the candidate through source-level and shipped-hook contracts.",
+  "observations": [
+    "The retained base/red contract run at $TMPDIR/phase-hl/hl6/tr4-red-contracts.txt lines 1-442 reported 14 intended failures and 20 passes; its final lines record exit 1.",
+    "The retained candidate/green run at $TMPDIR/phase-hl/hl6/tr4-green-contracts.txt lines 1-3 reported 34 passed and exit 0.",
+    "The corrected installed-mode run at $TMPDIR/phase-hl/hl6/tr4-installed-modes-uat-corrected.txt lines 1-3 executed the shipped plugin command and wheel/bridge module command for four ordinary-safe inputs in each mode: 8 passed, exit 0.",
+    "The broader owning suites at $TMPDIR/phase-hl/hl6/tr4-targeted-owning-suites-green.txt lines 1-6 reported 229 passed and exit 0.",
+    "Contracts cover command-position environment detection, tokenizer fallback, missing Read targets, profile dry-run persistence, empty failed-verification explanation, real Ruff demo detection, finding visibility before scanner errors, degraded doctor status, and bundled Ruff adapter policy."
+  ],
+  "result": "confirmed"
+}

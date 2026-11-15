@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "milestone": "trust-remediation-tr4",
+  "revision": "trust-remediation-tr4-2026-11-15",
+  "expected_outcome": "The clean committed TR-4 candidate passes repository lint, the unexcluded full suite, committed-range hooks, completion validation, and the Fettle quality scan.",
+  "observations": [
+    "Repository Ruff at $TMPDIR/phase-hl/hl6/tr4-ruff.txt lines 1-2 reported all checks passed and exit 0.",
+    "The unexcluded full suite at $TMPDIR/phase-hl/hl6/tr4-full-suite.txt lines 1-74 reported 5106 passed, 20 skipped, and exit 0.",
+    "Committed-range pre-commit at $TMPDIR/phase-hl/hl6/tr4-range-precommit.txt lines 1-7 passed every applicable hook and exited 0.",
+    "The pre-manifest generic completion validation at $TMPDIR/phase-hl/hl6/tr4-completion-validate.txt lines 1-10 reported every existing milestone complete and exited 0.",
+    "The Fettle scan at $TMPDIR/phase-hl/hl6/tr4-fettle-scan.txt lines 1-2 reported no issues and exit 0.",
+    "The candidate range changes no mutation tooling, mutation configuration, observed ledger, workflow, threshold, skip, xfail, timeout, or mutation pragma."
+  ],
+  "result": "confirmed"
+}

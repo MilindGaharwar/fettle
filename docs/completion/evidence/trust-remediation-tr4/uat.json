@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "milestone": "trust-remediation-tr4",
+  "revision": "trust-remediation-tr4-2026-11-15",
+  "expected_outcome": "A first-time operator receives safe, truthful, actionable behavior without hidden writes, false secret blocks, crashes, lost findings, or misleading health.",
+  "observations": [
+    "The first installed-mode attempt is retained at $TMPDIR/phase-hl/hl6/tr4-installed-modes-uat.txt as non-pass because the shared editable Python resolved another worktree and the assertion was stricter than the user outcome; the corrected candidate-bound run reported 8 passed.",
+    "The first manual attempt is retained at $TMPDIR/phase-hl/hl6/tr4-manual-uat-summary.txt as non-pass because its plain invocation had an incorrect PYTHONPATH; the corrected fresh run is retained at $TMPDIR/phase-hl/hl6/tr4-manual-uat-summary-corrected.txt lines 1-13.",
+    "In the corrected run, both profile dry-runs exited 0, printed a preview, and preserved the exact existing configuration digest with and without --force.",
+    "The corrected demo exited 0 and attributed detection to Engine: Ruff (BLE001).",
+    "Malformed configuration made doctor exit 1 with a degraded summary and recovery direction rather than claiming healthy.",
+    "An empty failed-verification trace rendered Verification failed and directed the operator to run `fettle verify`.",
+    "The installed plugin and bridge commands allowed ordinary commands containing env, an unbalanced apostrophe, and a missing Read target without suppressing unrelated advisory output.",
+    "This package changes terminal and agent-hook behavior only; browser, viewport, visual, and axe-core checks are not applicable."
+  ],
+  "result": "confirmed"
+}

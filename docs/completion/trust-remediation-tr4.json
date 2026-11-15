@@ -1,0 +1,121 @@
+{
+  "schema_version": 1,
+  "milestone": "trust-remediation-tr4",
+  "revision": "trust-remediation-tr4-2026-11-15",
+  "status": "complete",
+  "uat_decision": "SHIP",
+  "behavior_surfaces": [
+    "agent"
+  ],
+  "criteria": [
+    {
+      "id": "first-run-contracts",
+      "kind": "success",
+      "required": true,
+      "verdict": "confirmed",
+      "observed": "The original base failed all 14 intended assertions; the candidate passed 34 focused contracts, 8 shipped plugin/bridge cases, and 229 broader owning tests.",
+      "evidence": {
+        "path": "docs/completion/evidence/trust-remediation-tr4/verification.json",
+        "sha256": "84ed9c816565268bef06c8d0f6f6da49957b66cf243baabe16b5a58e406ae373",
+        "revision": "trust-remediation-tr4-2026-11-15"
+      },
+      "recovery": "Rerun the retained focused, installed-mode, and broader owning suites under isolated XDG state."
+    },
+    {
+      "id": "manual-cli-and-hook-uat",
+      "kind": "success",
+      "required": true,
+      "verdict": "confirmed",
+      "evidence_type": "uat",
+      "observed": "Corrected candidate-bound UAT confirmed write-free profile previews, Ruff demo attribution, degraded doctor recovery, failed-verification guidance, and ordinary-safe plugin/bridge hook outcomes.",
+      "evidence": {
+        "path": "docs/completion/evidence/trust-remediation-tr4/uat.json",
+        "sha256": "628248b2d751253017f65ca187c77030fa81b1de1bca502e5b830551d016d735",
+        "revision": "trust-remediation-tr4-2026-11-15"
+      },
+      "recovery": "Repeat the fresh-repository manual protocol and both candidate-bound installed launch modes."
+    },
+    {
+      "id": "dry-run-persistence",
+      "kind": "success",
+      "required": true,
+      "verdict": "confirmed",
+      "evidence_type": "persistence",
+      "observed": "Both plain and --force profile dry-runs preserved the pre-existing .fettle.toml byte digest while printing the generated preview.",
+      "evidence": {
+        "path": "docs/completion/evidence/trust-remediation-tr4/uat.json",
+        "sha256": "628248b2d751253017f65ca187c77030fa81b1de1bca502e5b830551d016d735",
+        "revision": "trust-remediation-tr4-2026-11-15"
+      },
+      "recovery": "Rerun both profile dry-run variants against a fresh repository containing an existing config and compare SHA-256 before and after."
+    },
+    {
+      "id": "interruption-and-partial-write-safety",
+      "kind": "error_path",
+      "required": true,
+      "verdict": "confirmed",
+      "evidence_type": "interruption",
+      "observed": "Profile dry-run performs no config write, so neither normal completion nor interruption can leave a profile-generated partial config.",
+      "evidence": {
+        "path": "docs/completion/evidence/trust-remediation-tr4/error-paths.json",
+        "sha256": "416dc793140bed2b48a38c7094ce63003a3abf6a55583e43a43595bc25de4b84",
+        "revision": "trust-remediation-tr4-2026-11-15"
+      },
+      "recovery": "Repeat the dry-run preservation protocol and inspect the existing config after process termination."
+    },
+    {
+      "id": "partial-write-avoidance",
+      "kind": "error_path",
+      "required": true,
+      "verdict": "confirmed",
+      "evidence_type": "partial_write",
+      "observed": "The candidate prints computed profile content directly during dry-run and never invokes the config writer; retained digest checks confirm no partial or replacement file.",
+      "evidence": {
+        "path": "docs/completion/evidence/trust-remediation-tr4/error-paths.json",
+        "sha256": "416dc793140bed2b48a38c7094ce63003a3abf6a55583e43a43595bc25de4b84",
+        "revision": "trust-remediation-tr4-2026-11-15"
+      },
+      "recovery": "Rerun the write-free dry-run contracts and fresh-repository digest protocol."
+    },
+    {
+      "id": "actionable-recovery",
+      "kind": "error_path",
+      "required": true,
+      "verdict": "confirmed",
+      "evidence_type": "recovery",
+      "observed": "Malformed configuration yields degraded doctor status and empty failed verification directs the operator to `fettle verify`; scanner findings remain visible before tool recovery guidance.",
+      "evidence": {
+        "path": "docs/completion/evidence/trust-remediation-tr4/error-paths.json",
+        "sha256": "416dc793140bed2b48a38c7094ce63003a3abf6a55583e43a43595bc25de4b84",
+        "revision": "trust-remediation-tr4-2026-11-15"
+      },
+      "recovery": "Repeat malformed-config doctor, empty-verification explain, and scanner-error CLI scenarios and verify the named next action."
+    },
+    {
+      "id": "full-regression-and-quality",
+      "kind": "success",
+      "required": true,
+      "verdict": "confirmed",
+      "observed": "Ruff, the unexcluded 5106-test suite, committed-range pre-commit, generic completion validation, and Fettle scan all passed on clean committed head 5c94505.",
+      "evidence": {
+        "path": "docs/completion/evidence/trust-remediation-tr4/quality.json",
+        "sha256": "12d9a5bdc71832ec0f4f17e71888865aa2f829ff950121eb7e726a124c0edc7e",
+        "revision": "trust-remediation-tr4-2026-11-15"
+      },
+      "recovery": "Rerun the same isolated quality gates after the sequential merge gate permits the final rebase."
+    },
+    {
+      "id": "bounded-diagnostic-mutation-attempt",
+      "kind": "success",
+      "required": false,
+      "verdict": "indeterminate",
+      "observed": "The bounded non-authoritative preflight reached its 600-second wall-clock limit and retained a tool_error showing mutmut interrupted by signal 15. No replay was authorized and no mutation credit is claimed.",
+      "evidence": {
+        "path": "docs/completion/evidence/trust-remediation-tr4/mutation-summary.json",
+        "sha256": "98a0f7c56580f4c92417b7d312b2dfc52a93ee1e6f4733414475ca3580b666b8",
+        "revision": "trust-remediation-tr4-2026-11-15"
+      },
+      "recovery": "No TR-4 completion recovery is required. Authoritative pull-request advisory evidence is evaluated only after the sequential merge gate permits a push."
+    }
+  ]
+}
