@@ -5,8 +5,12 @@
   "expected_outcome": "The clean committed TR-4 candidate passes repository lint, the unexcluded full suite, committed-range hooks, completion validation, and the Fettle quality scan.",
   "observations": [
     "Current-head expanded targeted tests reported 342 passed at $TMPDIR/phase-hl/hl13/tr4-expanded-targeted-green.txt.",
-    "Current-head Ruff, full-suite, range pre-commit, strict completion, Fettle scan, and bounded mutation diagnostic are pending after this evidence checkpoint.",
-    "No current-head quality success is inferred from the stale 2026-11-15 run."
+    "Current-head Ruff at $TMPDIR/phase-hl/hl13/tr4-current-ruff.txt line 1 reported all checks passed.",
+    "The first full-suite run is retained as non-pass because 39 workflow fixtures invoked unavailable plain `python`; 5,308 tests passed and 23 skipped. The CI-command-compatible rerun at $TMPDIR/phase-hl/hl13/tr4-current-full-suite-with-ci-python-shim.txt lines 72-76 reported 5,347 passed and 23 skipped.",
+    "Committed-range pre-commit at $TMPDIR/phase-hl/hl13/tr4-current-range-precommit.txt lines 1-6 passed every applicable hook.",
+    "Fettle scan at $TMPDIR/phase-hl/hl13/tr4-current-fettle-scan-exact.txt lines 1-5 exited 0 with three warnings in unchanged files outside the TR-4 range.",
+    "Checkpoint completion validation is valid but incomplete because the post-merge canonical UNKNOWN installed-path criterion remains indeterminate; no completion is claimed.",
+    "The bounded mutation attempt timed out during preflight and is retained separately as tool_error; it is non-required and contributes no mutation credit."
   ],
-  "result": "indeterminate"
+  "result": "confirmed_for_checkpoint"
 }

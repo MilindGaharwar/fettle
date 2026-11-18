@@ -108,11 +108,11 @@
       "id": "full-regression-and-quality",
       "kind": "success",
       "required": true,
-      "verdict": "indeterminate",
-      "observed": "Current-head targeted tests pass, but Ruff, full suite, range pre-commit, strict completion, Fettle scan, and the bounded mutation diagnostic have not yet reached terminal current-head outcomes.",
+      "verdict": "confirmed",
+      "observed": "Current-head Ruff, the CI-command-compatible full suite (5,347 passed, 23 skipped), committed-range hooks, and Fettle scan are green. Checkpoint validation remains valid but incomplete only because canonical installed UNKNOWN awaits the TR-3 merge.",
       "evidence": {
         "path": "docs/completion/evidence/trust-remediation-tr4/quality.json",
-        "sha256": "88ca701c04c0d6e6833552513902a6e54eb9aa249a41fe42288ec41555f2e5d0",
+        "sha256": "cd80b17678938ddcb8af6f1c04326f0022b185947795d993d8845a1432975cb2",
         "revision": "trust-remediation-tr4-2026-11-18-checkpoint"
       },
       "recovery": "Rerun the same isolated quality gates after the sequential merge gate permits the final rebase."
@@ -122,10 +122,10 @@
       "kind": "success",
       "required": false,
       "verdict": "indeterminate",
-      "observed": "The one bounded current-head diagnostic has not run; stale 2026-11-15 mutation evidence is not reused.",
+      "observed": "The sole bounded preflight reached the 60-minute wall, exited 143, and retained tool_error. No replay, retry, or mutation credit is claimed.",
       "evidence": {
         "path": "docs/completion/evidence/trust-remediation-tr4/mutation-summary.json",
-        "sha256": "c0a582b6b17cac1500ccd0db5f46824004b60a0b0899c5ec7043342179c0c420",
+        "sha256": "2f282ff38a5aa7688a6d314a2bfb8a7dd907cdd77eb923a0d39b12af440a2018",
         "revision": "trust-remediation-tr4-2026-11-18-checkpoint"
       },
       "recovery": "No TR-4 completion recovery is required. Authoritative pull-request advisory evidence is evaluated only after the sequential merge gate permits a push."
