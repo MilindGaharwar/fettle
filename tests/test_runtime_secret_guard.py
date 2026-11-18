@@ -168,6 +168,50 @@ def test_shell_read_of_secret_file_is_blocked(tmp_path):
     assert SYNTHETIC_GITHUB_TOKEN not in result.message
 
 
+def test_unbalanced_trailing_text_does_not_bypass_secret_file_read(tmp_path):
+    target = tmp_path / "credentials.yaml"
+    target.write_text(f'token: "{SYNTHETIC_GITHUB_TOKEN}"\n')
+
+    result = run_check(
+        _ctx(tmp_path, "Bash", {"command": f"cat {target} # don't"})
+    )
+
+    assert result.decision is Decision.BLOCK
+    assert SYNTHETIC_GITHUB_TOKEN not in result.message
+
+
+@pytest.mark.parametrize("mode", ("plugin", "bridge"))
+def test_shipped_hook_blocks_secret_read_before_unbalanced_comment(mode, tmp_path):
+    (tmp_path / ".git").mkdir()
+    target = tmp_path / "credentials.yaml"
+    target.write_text(f'token: "{SYNTHETIC_GITHUB_TOKEN}"\n')
+    command = (
+        f"bash {shlex.quote(str(ROOT / 'fettle/run.sh'))} dispatcher.py"
+        if mode == "plugin"
+        else f"{shlex.quote(sys.executable)} -m fettle.dispatcher"
+    )
+    payload = {
+        "hook_event_name": "PreToolUse", "tool_name": "Bash",
+        "tool_input": {"command": f"cat {target} # don't"},
+        "cwd": str(tmp_path), "session_id": "tr4-comment-bypass",
+    }
+
+    result = subprocess.run(
+        command, cwd=tmp_path, input=json.dumps(payload), text=True,
+        capture_output=True, shell=True, timeout=15,
+        env={
+            **os.environ,
+            "PYTHONPATH": str(ROOT),
+            "XDG_STATE_HOME": str(tmp_path / "state"),
+        },
+    )
+
+    assert result.returncode == 2, result.stderr
+    output = json.loads(result.stdout)
+    assert output["decision"] == "block"
+    assert SYNTHETIC_GITHUB_TOKEN not in output["reason"]
+
+
 def test_nested_shell_read_of_secret_file_is_blocked(tmp_path):
     target = tmp_path / "credentials.yaml"
     target.write_text(f'token: "{SYNTHETIC_GITHUB_TOKEN}"\n')

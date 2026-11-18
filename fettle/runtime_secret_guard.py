@@ -105,7 +105,7 @@ def _block(location: SecretLocation) -> CheckResult:
 
 def _shell_paths(command: str, cwd: Path) -> list[Path]:
     try:
-        words = shlex.split(command)
+        words = shlex.split(command, comments=True)
     except ValueError:
         return []
     paths: list[Path] = []
