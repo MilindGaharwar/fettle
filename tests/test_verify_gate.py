@@ -982,6 +982,27 @@ class TestStopGate:
         assert result.decision == Decision.ADVISORY
         assert "2 failed" in result.message
 
+    def test_unknown_stamp_explains_missing_count_and_junit_recovery(self, tmp_path):
+        src = tmp_path / "src.py"
+        src.write_text("x = 1\n")
+        state = tmp_path / "state" / "sess-g"
+        _write_edits(state, [str(src)])
+        stamp = tmp_path / STAMP_RELPATH
+        stamp.parent.mkdir(parents=True)
+        stamp.write_text(json.dumps({
+            "ok": False,
+            "result_state": "unknown",
+            "session_id": "sess-g",
+            "scope": "full",
+        }))
+
+        with patch("fettle.config.state_dir", return_value=state):
+            result = run_check(_gate_ctx(tmp_path, _cfg(mode="enforce")))
+
+        assert result.decision == Decision.ADVISORY
+        assert "test command exited 0 but no test count is available" in result.message
+        assert "set [gates.verify] report to a JUnit XML path" in result.message
+
     def test_corrupt_stamp_advisory(self, tmp_path):
         src = tmp_path / "src.py"
         src.write_text("x = 1\n")

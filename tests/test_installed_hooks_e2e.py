@@ -560,7 +560,9 @@ def test_registered_stop_reports_but_does_not_block_uncounted_success(
     result = _stop_hook_session(mode, root, env, session)
 
     assert result.returncode == 0, result.stderr
-    assert "last verification evidence is unknown" in json.loads(result.stdout)["systemMessage"]
+    message = json.loads(result.stdout)["systemMessage"]
+    assert "test command exited 0 but no test count is available" in message
+    assert "set [gates.verify] report to a JUnit XML path" in message
 
 
 @pytest.mark.parametrize("mode", ("plugin", "bridge"))
