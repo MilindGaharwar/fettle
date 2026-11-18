@@ -1,21 +1,21 @@
 {
   "schema_version": 1,
   "milestone": "trust-remediation-tr4",
-  "revision": "trust-remediation-tr4-2026-11-15",
+  "revision": "trust-remediation-tr4-2026-11-18-checkpoint",
   "diagnostic_outcome": "Run one bounded, non-authoritative mutation preflight and retain its terminal outcome without changing mutation tooling or configuration.",
   "bounded_preflight": {
-    "status": "tool_error",
+    "status": "pending",
     "passed": false,
-    "terminal_outcome": "timeout",
-    "wall_clock_bound_seconds": 600,
-    "message": "Cannot execute mutmut preflight: mutation execution interrupted by signal 15",
-    "artifact_location": "$TMPDIR/phase-hl/hl6/tr4-mutation-preflight.json",
-    "artifact_lines": "1-7"
+    "terminal_outcome": "not_run_on_current_head",
+    "wall_clock_bound_seconds": 7200,
+    "message": "The required one-attempt current-head diagnostic has not run yet.",
+    "artifact_location": "",
+    "artifact_lines": ""
   },
   "narrow_replay": {
-    "status": "not_authorized",
-    "reason": "The bounded diagnostic preflight did not complete successfully."
+    "status": "pending",
+    "reason": "Await the current-head preflight outcome; do not infer authority from the stale 2026-11-15 timeout."
   },
   "result": "indeterminate",
-  "interpretation": "No mutation credit is claimed. The attempt is non-required for TR-4, and mutation configuration remains outside this package."
+  "interpretation": "No mutation credit is claimed. The diagnostic is non-required for TR-4, and mutation configuration remains outside this package."
 }

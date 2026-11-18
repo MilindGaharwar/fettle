@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "milestone": "trust-remediation-tr4",
-  "revision": "trust-remediation-tr4-2026-11-15",
-  "status": "complete",
-  "uat_decision": "SHIP",
+  "revision": "trust-remediation-tr4-2026-11-18-checkpoint",
+  "status": "in_progress",
+  "uat_decision": "FIX_FIRST",
   "behavior_surfaces": [
     "agent"
   ],
@@ -13,11 +13,11 @@
       "kind": "success",
       "required": true,
       "verdict": "confirmed",
-      "observed": "The original base failed all 14 intended assertions; the candidate passed 34 focused contracts, 8 shipped plugin/bridge cases, and 229 broader owning tests.",
+      "observed": "The c919605 base produced 24 failures and 86 passes; current head 14cd03f produced 342 targeted passes, and the adversarial secret-read bypass is fixed through both installed modes.",
       "evidence": {
         "path": "docs/completion/evidence/trust-remediation-tr4/verification.json",
-        "sha256": "84ed9c816565268bef06c8d0f6f6da49957b66cf243baabe16b5a58e406ae373",
-        "revision": "trust-remediation-tr4-2026-11-15"
+        "sha256": "9bb8dc220c884a2c4cf82bf5f2469448bb1277fe230cab311522e4ae91b71823",
+        "revision": "trust-remediation-tr4-2026-11-18-checkpoint"
       },
       "recovery": "Rerun the retained focused, installed-mode, and broader owning suites under isolated XDG state."
     },
@@ -27,11 +27,11 @@
       "required": true,
       "verdict": "confirmed",
       "evidence_type": "uat",
-      "observed": "Corrected candidate-bound UAT confirmed write-free profile previews, Ruff demo attribution, degraded doctor recovery, failed-verification guidance, and ordinary-safe plugin/bridge hook outcomes.",
+      "observed": "Fresh manual UAT confirmed whole-tree write-free previews, an offline built-wheel demo, robust explain states, malformed-config outcomes, paired secret-guard behavior, and the documented coverage limits.",
       "evidence": {
         "path": "docs/completion/evidence/trust-remediation-tr4/uat.json",
-        "sha256": "628248b2d751253017f65ca187c77030fa81b1de1bca502e5b830551d016d735",
-        "revision": "trust-remediation-tr4-2026-11-15"
+        "sha256": "af7a41d75aee2e18a7f658640a1badf73996b4cebcbf04c758f330652e9d6ac1",
+        "revision": "trust-remediation-tr4-2026-11-18-checkpoint"
       },
       "recovery": "Repeat the fresh-repository manual protocol and both candidate-bound installed launch modes."
     },
@@ -41,11 +41,11 @@
       "required": true,
       "verdict": "confirmed",
       "evidence_type": "persistence",
-      "observed": "Both plain and --force profile dry-runs preserved the pre-existing .fettle.toml byte digest while printing the generated preview.",
+      "observed": "Both profile dry-runs preserved the byte digest of the complete isolated project, home, and state trees; the read-only-directory probe also wrote nothing.",
       "evidence": {
         "path": "docs/completion/evidence/trust-remediation-tr4/uat.json",
-        "sha256": "628248b2d751253017f65ca187c77030fa81b1de1bca502e5b830551d016d735",
-        "revision": "trust-remediation-tr4-2026-11-15"
+        "sha256": "af7a41d75aee2e18a7f658640a1badf73996b4cebcbf04c758f330652e9d6ac1",
+        "revision": "trust-remediation-tr4-2026-11-18-checkpoint"
       },
       "recovery": "Rerun both profile dry-run variants against a fresh repository containing an existing config and compare SHA-256 before and after."
     },
@@ -55,11 +55,11 @@
       "required": true,
       "verdict": "confirmed",
       "evidence_type": "interruption",
-      "observed": "Profile dry-run performs no config write, so neither normal completion nor interruption can leave a profile-generated partial config.",
+      "observed": "Profile dry-run performs no write in normal, force, or read-only-directory cases, so it cannot leave a profile-generated partial replacement.",
       "evidence": {
         "path": "docs/completion/evidence/trust-remediation-tr4/error-paths.json",
-        "sha256": "416dc793140bed2b48a38c7094ce63003a3abf6a55583e43a43595bc25de4b84",
-        "revision": "trust-remediation-tr4-2026-11-15"
+        "sha256": "1429b47296b8c613e1ca1365c830b47217292a6990ea7f05dd4c8408f57e2c70",
+        "revision": "trust-remediation-tr4-2026-11-18-checkpoint"
       },
       "recovery": "Repeat the dry-run preservation protocol and inspect the existing config after process termination."
     },
@@ -69,11 +69,11 @@
       "required": true,
       "verdict": "confirmed",
       "evidence_type": "partial_write",
-      "observed": "The candidate prints computed profile content directly during dry-run and never invokes the config writer; retained digest checks confirm no partial or replacement file.",
+      "observed": "Whole-tree digest checks confirm no file, cache, lock, backup, home, or state mutation from either dry-run form.",
       "evidence": {
         "path": "docs/completion/evidence/trust-remediation-tr4/error-paths.json",
-        "sha256": "416dc793140bed2b48a38c7094ce63003a3abf6a55583e43a43595bc25de4b84",
-        "revision": "trust-remediation-tr4-2026-11-15"
+        "sha256": "1429b47296b8c613e1ca1365c830b47217292a6990ea7f05dd4c8408f57e2c70",
+        "revision": "trust-remediation-tr4-2026-11-18-checkpoint"
       },
       "recovery": "Rerun the write-free dry-run contracts and fresh-repository digest protocol."
     },
@@ -83,24 +83,37 @@
       "required": true,
       "verdict": "confirmed",
       "evidence_type": "recovery",
-      "observed": "Malformed configuration yields degraded doctor status and empty failed verification directs the operator to `fettle verify`; scanner findings remain visible before tool recovery guidance.",
+      "observed": "Malformed TOML degrades doctor, failed verification remains actionable, scanner failures retain Ruff findings, and canonical UNKNOWN recovery wording passed in a disposable exact-PR-82 integration.",
       "evidence": {
         "path": "docs/completion/evidence/trust-remediation-tr4/error-paths.json",
-        "sha256": "416dc793140bed2b48a38c7094ce63003a3abf6a55583e43a43595bc25de4b84",
-        "revision": "trust-remediation-tr4-2026-11-15"
+        "sha256": "1429b47296b8c613e1ca1365c830b47217292a6990ea7f05dd4c8408f57e2c70",
+        "revision": "trust-remediation-tr4-2026-11-18-checkpoint"
       },
       "recovery": "Repeat malformed-config doctor, empty-verification explain, and scanner-error CLI scenarios and verify the named next action."
+    },
+    {
+      "id": "canonical-unknown-installed-integration",
+      "kind": "success",
+      "required": true,
+      "verdict": "indeterminate",
+      "observed": "A disposable exact PR #82 source integration proved valid canonical UNKNOWN is advisory and forged UNKNOWN blocks, but the real merged-tree installed plugin and bridge paths have not run.",
+      "evidence": {
+        "path": "docs/completion/evidence/trust-remediation-tr4/verification.json",
+        "sha256": "9bb8dc220c884a2c4cf82bf5f2469448bb1277fe230cab311522e4ae91b71823",
+        "revision": "trust-remediation-tr4-2026-11-18-checkpoint"
+      },
+      "recovery": "After PR #82 merges with exact tree identity, rebase and run real canonical UNKNOWN creation through both installed launch modes."
     },
     {
       "id": "full-regression-and-quality",
       "kind": "success",
       "required": true,
-      "verdict": "confirmed",
-      "observed": "Ruff, the unexcluded 5106-test suite, committed-range pre-commit, generic completion validation, and Fettle scan all passed on clean committed head 5c94505.",
+      "verdict": "indeterminate",
+      "observed": "Current-head targeted tests pass, but Ruff, full suite, range pre-commit, strict completion, Fettle scan, and the bounded mutation diagnostic have not yet reached terminal current-head outcomes.",
       "evidence": {
         "path": "docs/completion/evidence/trust-remediation-tr4/quality.json",
-        "sha256": "12d9a5bdc71832ec0f4f17e71888865aa2f829ff950121eb7e726a124c0edc7e",
-        "revision": "trust-remediation-tr4-2026-11-15"
+        "sha256": "88ca701c04c0d6e6833552513902a6e54eb9aa249a41fe42288ec41555f2e5d0",
+        "revision": "trust-remediation-tr4-2026-11-18-checkpoint"
       },
       "recovery": "Rerun the same isolated quality gates after the sequential merge gate permits the final rebase."
     },
@@ -109,11 +122,11 @@
       "kind": "success",
       "required": false,
       "verdict": "indeterminate",
-      "observed": "The bounded non-authoritative preflight reached its 600-second wall-clock limit and retained a tool_error showing mutmut interrupted by signal 15. No replay was authorized and no mutation credit is claimed.",
+      "observed": "The one bounded current-head diagnostic has not run; stale 2026-11-15 mutation evidence is not reused.",
       "evidence": {
         "path": "docs/completion/evidence/trust-remediation-tr4/mutation-summary.json",
-        "sha256": "98a0f7c56580f4c92417b7d312b2dfc52a93ee1e6f4733414475ca3580b666b8",
-        "revision": "trust-remediation-tr4-2026-11-15"
+        "sha256": "c0a582b6b17cac1500ccd0db5f46824004b60a0b0899c5ec7043342179c0c420",
+        "revision": "trust-remediation-tr4-2026-11-18-checkpoint"
       },
       "recovery": "No TR-4 completion recovery is required. Authoritative pull-request advisory evidence is evaluated only after the sequential merge gate permits a push."
     }

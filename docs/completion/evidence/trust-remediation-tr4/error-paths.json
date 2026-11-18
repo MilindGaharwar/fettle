@@ -1,15 +1,15 @@
 {
   "schema_version": 1,
   "milestone": "trust-remediation-tr4",
-  "revision": "trust-remediation-tr4-2026-11-15",
+  "revision": "trust-remediation-tr4-2026-11-18-checkpoint",
   "expected_outcome": "TR-4 failure and interruption paths preserve user state and provide an accurate recovery action.",
   "observations": [
-    "Both profile dry-run variants exited 0 and preserved the exact pre-existing .fettle.toml digest, demonstrating that preview mode never starts a config write and cannot leave a profile-generated partial replacement.",
-    "The write-free dry-run contracts pass with and without --force and assert that the existing file content remains unchanged.",
-    "Malformed configuration made doctor exit 1, display degraded rather than healthy, and name configuration validation as the recovery direction.",
-    "An empty failed-verification trace no longer crashes; it states Verification failed and directs the operator to run `fettle verify`.",
-    "When Semgrep fails after Ruff reports a finding, the CLI displays the finding before the scanner error and exits 2, preserving both quality and recovery information.",
-    "The corrected manual transcript is retained at $TMPDIR/phase-hl/hl6/tr4-manual-uat-summary-corrected.txt lines 1-13; focused contracts are retained at $TMPDIR/phase-hl/hl6/tr4-green-contracts.txt lines 1-3."
+    "Both profile dry-run variants exited 0 and preserved the SHA-256 of the complete isolated project, home, and state trees; a read-only project also remained untouched.",
+    "Malformed TOML made doctor exit 1 and report degraded; check visibly warned but exited 0, an explicit limitation not represented as a pass for stricter config enforcement.",
+    "Missing, empty, malformed, non-object, invalid UTF-8, and directory traces do not crash explain; valid entries before a truncated line remain visible.",
+    "Missing and synthetically broken Semgrep retain Ruff BLE001 findings and produce a non-pass tool-error status.",
+    "Fable reproduced an unbalanced-comment secret-read bypass. The fix recognizes shell comments before tokenization; the owning suite now reports 36 passed, including both installed modes.",
+    "Forged UNKNOWN evidence remains a post-merge integration concern on the primary branch; a disposable exact PR #82 integration blocks it, but authoritative installed-path proof is still pending."
   ],
   "result": "confirmed"
 }
