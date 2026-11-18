@@ -762,7 +762,8 @@ No new current-hardening acceptance criterion or active-discipline change added.
 
 ## Phase E — Trust remediation (2026-11-13 audit)
 
-Plan: docs/trust-remediation-implementation-plan.md. Starts after D4 closes.
+Plan: docs/trust-remediation-implementation-plan.md. D4 is closed; delivery is
+in progress in the package order below.
 Order is priority order; each package is one pull request unless the plan says
 otherwise. Finding IDs refer to the plan's register.
 
@@ -784,11 +785,17 @@ otherwise. Finding IDs refer to the plan's register.
       config, state and hook wiring; fail-closed checks cannot be disabled from
       the repository layer; organisation, remote and capsule policy become
       floors; remote policy fails closed. Findings R-1 through R-6 from review
+<<<<<<< HEAD
       on 2026-11-17 were fixed on PR #81, which merged as tree-equivalent
       squash `c919605` on 2026-11-17.
+=======
+      were fixed and PR #81 merged on 2026-11-17.
+>>>>>>> e605ebc (docs(trust): record test discovery decision)
 - [ ] E3. TR-3 Truthful verification (P0: V2, V3a) — gates read the validated
       artifact, never the stamp's `ok`; test counts recorded and zero executed
-      tests is a non-pass; CI evidence bound to the assessed commit.
+      tests is a non-pass; CI evidence bound to the assessed commit. PR #82 is
+      under review. `unknown` remains advisory for one minor release; the owner
+      decides when that compatibility window starts blocking.
 - [ ] E4. TR-4 First-run correctness (P0: G3, P2, P3) — secret-guard false
       blocks; `init --dry-run` writes nothing; `explain` no longer crashes;
       the demo runs the real engine. Independent; may be pulled forward.
@@ -818,7 +825,10 @@ otherwise. Finding IDs refer to the plan's register.
 - [ ] E9. TR-9 Polish — all P3 items and survivor triage in trust-critical
       modules. Owner decision 2026-11-16: replace `kgraph` references in
       planning documents and agent instructions with advisory
-      `fettle graph impact`.
+      `fettle graph impact`. First-run decision needed: a Python project with a
+      `tests/` directory but no pytest configuration currently discovers the
+      test root but reports no test command. Reproduction retained for TR-4;
+      the owner decides in TR-9 whether directory presence should imply pytest.
 - [ ] After TR-9: contextual impact (P48). Owner decision 2026-11-16: begin
       with read-only analysis of misses in
       `docs/contextual-impact-corpus/evaluation.json`, improve the weak areas,
