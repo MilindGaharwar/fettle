@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import subprocess
 import sys
@@ -10,6 +11,8 @@ import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
+
+import pytest
 
 from fettle import ci_gate
 from fettle.dispatcher_types import HookContext, HookInput
@@ -56,6 +59,55 @@ def _ctx(cwd: Path, config: dict, *, event: str = "Stop",
 def _run(name: str, status: str = "completed", conclusion: str = "success") -> dict:
     return {"databaseId": 1, "workflowName": name, "status": status,
             "conclusion": conclusion, "url": f"https://x/{name}"}
+
+
+class _BoundedQueries:
+    """Return scripted CI answers without retaining unbounded call history."""
+
+    def __init__(self, *answers: tuple[list[dict] | None, str]) -> None:
+        self._answers = answers
+        self.call_count = 0
+
+    def __call__(self, *_args: object) -> tuple[list[dict] | None, str]:
+        if self.call_count >= len(self._answers):
+            raise AssertionError(
+                f"CI query exceeded its {len(self._answers)}-poll test budget"
+            )
+        answer = self._answers[self.call_count]
+        self.call_count += 1
+        return answer
+
+
+def _queries(*answers: tuple[list[dict] | None, str]) -> _BoundedQueries:
+    return _BoundedQueries(*answers)
+
+
+def test_ci_query_double_fails_on_first_unscripted_poll() -> None:
+    query = _queries(([_run("CI")], ""))
+
+    assert query("repo", "sha") == ([_run("CI")], "")
+    with pytest.raises(AssertionError, match="1-poll test budget"):
+        query("repo", "sha")
+    assert query.call_count == 1
+
+
+def test_ci_query_patches_do_not_use_recording_return_values() -> None:
+    tree = ast.parse(Path(__file__).read_text())
+    query_patches = [
+        node for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "object"
+        and len(node.args) >= 2
+        and isinstance(node.args[1], ast.Constant)
+        and node.args[1].value == "_query_runs"
+    ]
+
+    assert query_patches
+    assert all(
+        all(keyword.arg != "return_value" for keyword in node.keywords)
+        for node in query_patches
+    )
 
 
 # ── summarize ─────────────────────────────────────────────────────────────
@@ -124,7 +176,7 @@ class TestGithubRemote:
 class TestRunCIStatus:
     def test_green_writes_ok_stamp(self, tmp_path: Path) -> None:
         repo = _git_repo(tmp_path)
-        with patch.object(ci_gate, "_query_runs", return_value=([_run("CI")], "")):
+        with patch.object(ci_gate, "_query_runs", new=_queries(([_run("CI")], ""))):
             stamp = ci_gate.run_ci_status(str(repo), _cfg())
         assert stamp["ok"] is True
         assert stamp["overall"] == "success"
@@ -135,7 +187,7 @@ class TestRunCIStatus:
     def test_green_writes_independent_canonical_ci_evidence(self, tmp_path: Path) -> None:
         repo = _git_repo(tmp_path)
         config = _cfg()
-        with patch.object(ci_gate, "_query_runs", return_value=([_run("CI")], "")), \
+        with patch.object(ci_gate, "_query_runs", new=_queries(([_run("CI")], ""))), \
              patch.object(ci_gate, "log_decision") as log:
             stamp = ci_gate.run_ci_status(str(repo), config)
 
@@ -156,7 +208,7 @@ class TestRunCIStatus:
 
     def test_canonical_write_failure_cannot_leave_success_stamp(self, tmp_path: Path) -> None:
         repo = _git_repo(tmp_path)
-        with patch.object(ci_gate, "_query_runs", return_value=([_run("CI")], "")), \
+        with patch.object(ci_gate, "_query_runs", new=_queries(([_run("CI")], ""))), \
              patch.object(ci_gate, "_write_bytes_atomic", side_effect=OSError("disk full")):
             stamp = ci_gate.run_ci_status(str(repo), _cfg())
 
@@ -173,7 +225,7 @@ class TestRunCIStatus:
                 raise OSError("disk full")
             real_write(path, content)
 
-        with patch.object(ci_gate, "_query_runs", return_value=([_run("CI")], "")), \
+        with patch.object(ci_gate, "_query_runs", new=_queries(([_run("CI")], ""))), \
              patch.object(ci_gate, "_write_bytes_atomic", side_effect=fail_stamp), \
              patch.object(ci_gate, "log_decision") as log:
             stamp = ci_gate.run_ci_status(str(repo), _cfg())
@@ -186,7 +238,7 @@ class TestRunCIStatus:
     def test_red_stamp_has_detail(self, tmp_path: Path) -> None:
         repo = _git_repo(tmp_path)
         runs = [_run("CI", conclusion="failure")]
-        with patch.object(ci_gate, "_query_runs", return_value=(runs, "")), \
+        with patch.object(ci_gate, "_query_runs", new=_queries((runs, ""))), \
              patch.object(ci_gate, "_ingest_failure", return_value="python3 -m pytest --tb=short"):
             stamp = ci_gate.run_ci_status(str(repo), _cfg())
         assert stamp["ok"] is False
@@ -196,7 +248,7 @@ class TestRunCIStatus:
 
     def test_query_error_is_error_never_silent_pass(self, tmp_path: Path) -> None:
         repo = _git_repo(tmp_path)
-        with patch.object(ci_gate, "_query_runs", return_value=(None, "no network")):
+        with patch.object(ci_gate, "_query_runs", new=_queries((None, "no network"))):
             stamp = ci_gate.run_ci_status(str(repo), _cfg())
         assert stamp["ok"] is False
         assert stamp["overall"] == "error"
@@ -209,11 +261,11 @@ class TestRunCIStatus:
 
     def test_wait_polls_until_complete(self, tmp_path: Path) -> None:
         repo = _git_repo(tmp_path)
-        answers = iter([
+        queries = _queries(
             ([_run("CI", status="in_progress", conclusion="")], ""),
             ([_run("CI")], ""),
-        ])
-        with patch.object(ci_gate, "_query_runs", side_effect=lambda *a: next(answers)), \
+        )
+        with patch.object(ci_gate, "_query_runs", new=queries), \
              patch.object(ci_gate.time, "sleep"):
             stamp = ci_gate.run_ci_status(str(repo), _cfg(), wait=True)
         assert stamp["ok"] is True
@@ -221,19 +273,19 @@ class TestRunCIStatus:
     def test_status_does_not_poll(self, tmp_path: Path) -> None:
         repo = _git_repo(tmp_path)
         pending = ([_run("CI", status="queued", conclusion="")], "")
-        with patch.object(ci_gate, "_query_runs", return_value=pending) as q:
+        with patch.object(ci_gate, "_query_runs", new=_queries(pending)) as q:
             stamp = ci_gate.run_ci_status(str(repo), _cfg(), wait=False)
         assert stamp["overall"] == "pending"
         assert q.call_count == 1
 
     def test_wait_reports_progress(self, tmp_path: Path) -> None:
         repo = _git_repo(tmp_path)
-        answers = iter([
+        queries = _queries(
             ([_run("CI", status="in_progress", conclusion="")], ""),
             ([_run("CI")], ""),
-        ])
+        )
         lines: list[str] = []
-        with patch.object(ci_gate, "_query_runs", side_effect=lambda *a: next(answers)), \
+        with patch.object(ci_gate, "_query_runs", new=queries), \
              patch.object(ci_gate.time, "sleep"):
             stamp = ci_gate.run_ci_status(
                 str(repo), _cfg(), wait=True, progress=lines.append)
@@ -245,9 +297,9 @@ class TestRunCIStatus:
         # Right after a push GitHub hasn't created runs yet: wait mode must
         # keep polling through early no-runs instead of reporting no-runs.
         repo = _git_repo(tmp_path)
-        answers = iter([([], ""), ([_run("CI")], "")])
+        queries = _queries(([], ""), ([_run("CI")], ""))
         lines: list[str] = []
-        with patch.object(ci_gate, "_query_runs", side_effect=lambda *a: next(answers)), \
+        with patch.object(ci_gate, "_query_runs", new=queries), \
              patch.object(ci_gate.time, "sleep"):
             stamp = ci_gate.run_ci_status(
                 str(repo), _cfg(), wait=True, progress=lines.append)
@@ -256,7 +308,7 @@ class TestRunCIStatus:
 
     def test_status_no_runs_is_immediate(self, tmp_path: Path) -> None:
         repo = _git_repo(tmp_path)
-        with patch.object(ci_gate, "_query_runs", return_value=([], "")) as q:
+        with patch.object(ci_gate, "_query_runs", new=_queries(([], ""))) as q:
             stamp = ci_gate.run_ci_status(str(repo), _cfg(), wait=False)
         assert stamp["overall"] == "no-runs"
         assert q.call_count == 1
@@ -360,7 +412,8 @@ class TestStopGate:
         state.mkdir()
         config = _cfg(mode="enforce")
         with patch.object(
-            ci_gate, "_query_runs", return_value=([_run("CI", conclusion="failure")], ""),
+            ci_gate, "_query_runs",
+            new=_queries(([_run("CI", conclusion="failure")], "")),
         ):
             stamp = ci_gate.run_ci_status(str(repo), config)
         _record(state, stamp["sha"], ts=stamp["ts"] - 1)
@@ -418,7 +471,7 @@ class TestStopGate:
         state = tmp_path / "state"
         state.mkdir()
         config = _cfg()
-        with patch.object(ci_gate, "_query_runs", return_value=([_run("CI")], "")):
+        with patch.object(ci_gate, "_query_runs", new=_queries(([_run("CI")], ""))):
             stamp = ci_gate.run_ci_status(str(repo), config)
         _record(state, stamp["sha"], ts=stamp["ts"] - 1)
 
@@ -434,7 +487,7 @@ class TestStopGate:
         state = tmp_path / "state"
         state.mkdir()
         config = _cfg()
-        with patch.object(ci_gate, "_query_runs", return_value=([_run("CI")], "")):
+        with patch.object(ci_gate, "_query_runs", new=_queries(([_run("CI")], ""))):
             stamp = ci_gate.run_ci_status(str(repo), config)
         other_sha = "b" * 40
         stamp["sha"] = other_sha
@@ -452,7 +505,7 @@ class TestStopGate:
         state = tmp_path / "state"
         state.mkdir()
         config = _cfg()
-        with patch.object(ci_gate, "_query_runs", return_value=([_run("CI")], "")):
+        with patch.object(ci_gate, "_query_runs", new=_queries(([_run("CI")], ""))):
             stamp = ci_gate.run_ci_status(str(repo), config)
         stamp["canonical_observation_id"] = "ci-copied-occurrence"
         (repo / ci_gate.STAMP_RELPATH).write_text(json.dumps(stamp))
@@ -468,7 +521,7 @@ class TestStopGate:
         repo = _git_repo(tmp_path)
         state = tmp_path / "state"
         state.mkdir()
-        with patch.object(ci_gate, "_query_runs", return_value=([_run("CI")], "")):
+        with patch.object(ci_gate, "_query_runs", new=_queries(([_run("CI")], ""))):
             stamp = ci_gate.run_ci_status(str(repo), _cfg())
         _record(state, stamp["sha"], ts=stamp["ts"] - 1)
 
@@ -483,7 +536,7 @@ class TestStopGate:
         state = tmp_path / "state"
         state.mkdir()
         config = _cfg()
-        with patch.object(ci_gate, "_query_runs", return_value=([_run("CI")], "")):
+        with patch.object(ci_gate, "_query_runs", new=_queries(([_run("CI")], ""))):
             stamp = ci_gate.run_ci_status(str(repo), config)
         stamp["runs"].append({
             "id": 2, "name": "Copied", "status": "completed",
@@ -501,7 +554,7 @@ class TestStopGate:
     def test_incomplete_canonical_ci_evidence_is_non_pass(self, tmp_path: Path) -> None:
         repo = _git_repo(tmp_path)
         config = _cfg()
-        with patch.object(ci_gate, "_query_runs", return_value=([_run("CI")], "")):
+        with patch.object(ci_gate, "_query_runs", new=_queries(([_run("CI")], ""))):
             stamp = ci_gate.run_ci_status(str(repo), config)
         artifact = parse_artifact((repo / ci_gate.EVIDENCE_RELPATH).read_bytes())
         value = artifact.to_dict()
@@ -544,7 +597,7 @@ class TestStopGate:
         state.mkdir()
         pushed = ci_gate._head_sha(str(repo))
         config = _cfg(mode="enforce")
-        with patch.object(ci_gate, "_query_runs", return_value=([_run("CI")], "")):
+        with patch.object(ci_gate, "_query_runs", new=_queries(([_run("CI")], ""))):
             stamp = ci_gate.run_ci_status(str(repo), config)
         _record(state, pushed, ts=stamp["ts"] - 1)
         (repo / "later.py").write_text("value = 2\n")
@@ -716,7 +769,7 @@ class TestRegistryAndCLI:
         monkeypatch.chdir(repo)
         from fettle import cli
         args = argparse.Namespace(ci_action="wait", sha=None, json=True, root=".")
-        with patch.object(ci_gate, "_query_runs", return_value=([_run("CI")], "")):
+        with patch.object(ci_gate, "_query_runs", new=_queries(([_run("CI")], ""))):
             try:
                 cli.cmd_ci(args)
             except SystemExit as e:
@@ -730,7 +783,7 @@ class TestRegistryAndCLI:
         from fettle import cli
         args = argparse.Namespace(ci_action="status", sha=None, json=False, root=".")
         runs = [_run("CI", conclusion="failure")]
-        with patch.object(ci_gate, "_query_runs", return_value=(runs, "")), \
+        with patch.object(ci_gate, "_query_runs", new=_queries((runs, ""))), \
              patch.object(ci_gate, "_ingest_failure", return_value=""):
             try:
                 cli.cmd_ci(args)
@@ -743,7 +796,7 @@ class TestRegistryAndCLI:
         monkeypatch.chdir(repo)
         from fettle import cli
         args = argparse.Namespace(ci_action="status", sha=None, json=False, root=".")
-        with patch.object(ci_gate, "_query_runs", return_value=(None, "boom")):
+        with patch.object(ci_gate, "_query_runs", new=_queries((None, "boom"))):
             try:
                 cli.cmd_ci(args)
             except SystemExit as e:
