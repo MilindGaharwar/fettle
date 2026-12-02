@@ -809,7 +809,12 @@ otherwise. Finding IDs refer to the plan's register.
       the mutation programme. D2 was taken 2026-11-15: PR advisories omit
       `fettle/mutation_test.py` and `fettle/staged_preflight.py`, while deliberate
       full-corpus preparation keeps both. The observed ledger's old shard-index
-      contents remain an M7 limitation. Starts after D4 closes.
+      contents remain an M7 limitation. Starts after D4 closes. Retain two
+      follow-ups from the 2026-12-02 PR #82 incident: when bounded attempt
+      selection fails on one shard, the top-level aggregate currently masks it
+      as missing shard 0 even though selection is correct and enforcement stays
+      fail-closed; and abrupt shard shutdowns retain neither the current mutant
+      nor a bounded resource record.
 - [ ] E9. TR-9 Polish — all P3 items and survivor triage in trust-critical
       modules. Owner decision 2026-11-16: replace `kgraph` references in
       planning documents and agent instructions with advisory

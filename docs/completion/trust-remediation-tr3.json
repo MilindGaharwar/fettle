@@ -60,11 +60,24 @@
       "recovery": "Rerun the same committed-range gate after the sequential merge gate permits the final rebase."
     },
     {
+      "id": "shard-113-bounded-test-fixtures",
+      "kind": "success",
+      "required": true,
+      "verdict": "confirmed",
+      "observed": "The 2026-12-02 bounded diagnosis identified mutant 34 as the sole owner-test hang: recording mocks grew beyond 2 GB, while a plain function stayed flat. Finite non-recording query scripts now make the mutant fail by assertion in 5.439 seconds at 67.953 MB without relying on pytest -x.",
+      "evidence": {
+        "path": "docs/completion/evidence/trust-remediation-tr3/shard-113-diagnosis.json",
+        "sha256": "be4bcbf5a9170da1031bdce7eb36fe41566d40654943da658822b01b82d91808",
+        "revision": "trust-remediation-tr3-2026-11-18"
+      },
+      "recovery": "Rerun mutant fingerprint 844350375963921df448a1a1b5d2c95ead4f1f66e484d4b85a1e5d06463c3e98 under the retained process-group watchdog against tests/test_ci_gate.py."
+    },
+    {
       "id": "bounded-diagnostic-mutation-attempt",
       "kind": "success",
       "required": false,
       "verdict": "indeterminate",
-      "observed": "The bounded current-candidate preflight timed out after 900 seconds. No replay was authorized, no mutation credit is claimed, and mutation configuration remains out of scope.",
+      "observed": "The earlier bounded current-candidate preflight timed out after 900 seconds and remains a non-pass. The separately owner-authorized 2026-12-02 shard-113 diagnosis is non-evidentiary for the pull-request gate and claims no gate credit.",
       "evidence": {
         "path": "docs/completion/evidence/trust-remediation-tr3/mutation-summary.json",
         "sha256": "49a21613fd4cc96a9e913f6b1abc068f7c3c0ed12a4ed4c45fa9f34e7d547600",
