@@ -58,6 +58,15 @@ class TestRepoScaffolding:
         assert not (repo / ".fettle.toml").exists()
         assert not (repo / ".pre-commit-config.yaml").exists()
 
+    def test_dry_run_summary_does_not_claim_fettle_is_wired(self, capsys) -> None:
+        init_cmd.print_steps([
+            init_cmd.Step(".fettle.toml", "created", "(dry-run) would create")
+        ], dry_run=True)
+
+        output = capsys.readouterr().out
+        assert "Fettle is wired" not in output
+        assert "No changes made" in output
+
 
 class TestAgentDetection:
     def test_wheel_bridge_static_hook_asset_is_packaged(self) -> None:

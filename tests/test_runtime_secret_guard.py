@@ -168,6 +168,61 @@ def test_shell_read_of_secret_file_is_blocked(tmp_path):
     assert SYNTHETIC_GITHUB_TOKEN not in result.message
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        "sed -n 1p {target}",
+        "cat {parent}/*.yaml",
+        "cat ~/credentials.yaml",
+        "cat {target};",
+        "grep token {target}",
+        "echo ok\ncat {target}",
+        "cat ';' {target}",
+        "env cat {target}",
+        "sudo -u root cat {target}",
+        "cat <{target}",
+        "<{target} cat",
+    ],
+)
+def test_shell_read_variants_do_not_bypass_secret_file_scan(command, tmp_path, monkeypatch):
+    target = tmp_path / "credentials.yaml"
+    target.write_text(f'token: "{SYNTHETIC_GITHUB_TOKEN}"\n')
+    monkeypatch.setenv("HOME", str(tmp_path))
+    rendered = command.format(target=target, parent=tmp_path)
+
+    result = run_check(_ctx(tmp_path, "Bash", {"command": rendered}))
+
+    assert result.decision is Decision.BLOCK
+    assert SYNTHETIC_GITHUB_TOKEN not in result.message
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "printf '%s\\n' 'cat credentials.yaml'",
+        "echo grep token credentials.yaml",
+        "python -c 'print(\"sed credentials.yaml\")'",
+        "printf '%s\\n' ';' cat credentials.yaml",
+        "ls | grep credentials.yaml",
+    ],
+)
+def test_reader_names_outside_command_position_do_not_trigger_file_scan(command, tmp_path):
+    (tmp_path / "credentials.yaml").write_text(f'token: "{SYNTHETIC_GITHUB_TOKEN}"\n')
+
+    result = run_check(_ctx(tmp_path, "Bash", {"command": command}))
+
+    assert result.decision is Decision.ALLOW
+
+
+def test_input_redirection_of_non_secret_file_is_allowed(tmp_path):
+    target = tmp_path / "public.txt"
+    target.write_text("public information\n")
+
+    result = run_check(_ctx(tmp_path, "Bash", {"command": f"cat <{target}"}))
+
+    assert result.decision is Decision.ALLOW
+
+
 def test_unbalanced_trailing_text_does_not_bypass_secret_file_read(tmp_path):
     target = tmp_path / "credentials.yaml"
     target.write_text(f'token: "{SYNTHETIC_GITHUB_TOKEN}"\n')

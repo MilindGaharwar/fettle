@@ -161,6 +161,34 @@ def test_registered_hook_commands_block_baseline_cases(
 
 
 @pytest.mark.parametrize("mode", ("plugin", "bridge"))
+@pytest.mark.parametrize(
+    "command",
+    (
+        "sed -n 1p secret.txt",
+        "cat *.txt",
+        "cat $PWD/secret.txt;",
+        "grep token secret.txt",
+        "echo ok\ncat secret.txt",
+        "sudo -u root cat secret.txt",
+        "cat <secret.txt",
+    ),
+)
+def test_registered_hook_commands_block_secret_read_variants(
+    installed_hook_repo, mode, command,
+):
+    root, env = installed_hook_repo
+
+    result = _run(
+        _command(mode), _payload("claude_code", "pre_bash", root, command=command), root, env
+    )
+
+    assert result.returncode == 2, result.stderr
+    output = json.loads(result.stdout)
+    assert output["decision"] == "block"
+    assert "synthetic-test-credential" not in output["reason"]
+
+
+@pytest.mark.parametrize("mode", ("plugin", "bridge"))
 def test_registered_hook_commands_fail_closed_when_budget_expires(
     installed_hook_repo, mode,
 ):

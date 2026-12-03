@@ -1,13 +1,13 @@
 {
   "schema_version": 1,
   "milestone": "trust-remediation-tr4",
-  "revision": "trust-remediation-tr4-2026-12-03-final",
-  "expected_outcome": "TR-4 first-run paths fail on the original base and pass on the candidate through source-level and shipped-hook contracts.",
+  "revision": "trust-remediation-tr4-2026-12-03-hl16-repair",
+  "expected_outcome": "TR-4 first-run paths and reviewer-reported secret-read forms fail on the prior head and pass on the repaired candidate through source-level and shipped-hook contracts.",
   "observations": [
-    "The retained pre-rebase baseline and candidate history remain documented in the 2026-11-18 checkpoint.",
-    "After rebasing onto merged TR-3 commit 0297bf9, the artifact-backed canonical UNKNOWN unit flow passed at ~/.local/share/fettle/phases/hl15/tr4-canonical-unknown-unit.txt lines 1-2.",
-    "Both installed plugin and bridge launch modes created real canonical UNKNOWN evidence and remained advisory with the JUnit recovery action at ~/.local/share/fettle/phases/hl15/tr4-canonical-unknown-installed.txt lines 1-2.",
-    "The post-rebase expanded owning suites passed 370 tests at ~/.local/share/fettle/phases/hl15/tr4-expanded-targeted.txt lines 1-7."
+    "The prior PR head b9c552e reproduced all five retained secret-read bypasses at ~/.local/share/fettle/phases/hl16/tr4-before-secret-bypasses.json.",
+    "The repaired candidate passed 279 focused source and installed-mode regressions at ~/.local/share/fettle/phases/hl16/tr4-focused-final.txt.",
+    "The broader TR-4 owning suite passed 435 tests at ~/.local/share/fettle/phases/hl16/tr4-owning-tests.txt.",
+    "Two sanitized advisory rounds produced 20 exact probes: 12 reproduced and 8 were disproved; bounded fixes are tested and shell-language forms are retained verbatim for TR-6."
   ],
   "result": "confirmed"
 }

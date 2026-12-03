@@ -1,12 +1,13 @@
 {
   "schema_version": 1,
   "milestone": "trust-remediation-tr4",
-  "revision": "trust-remediation-tr4-2026-12-03-final",
-  "expected_outcome": "TR-4 failure and interruption paths preserve user state and provide an accurate recovery action.",
+  "revision": "trust-remediation-tr4-2026-12-03-hl16-repair",
+  "expected_outcome": "TR-4 error paths remain fail-closed or explicitly incomplete without false success wording or credential disclosure.",
   "observations": [
-    "The retained 2026-11-18 error-path protocol confirms write-free dry-runs, degraded malformed-TOML doctor output, robust explain parsing, retained Ruff findings when Semgrep fails, and the repaired unbalanced-comment secret-read bypass.",
-    "Forged UNKNOWN remains blocked by the merged TR-3 canonical boundary, while genuine canonical UNKNOWN is advisory with recovery text; the real installed plugin and bridge proof passed at ~/.local/share/fettle/phases/hl15/tr4-canonical-unknown-installed.txt lines 1-2.",
-    "The post-rebase expanded owning suites passed 370 tests at ~/.local/share/fettle/phases/hl15/tr4-expanded-targeted.txt lines 1-7."
+    "Required scanner failure exits 2, retains findings and diagnostics, and does not print No issues found.",
+    "Secret-file blocks name only value-free location and credential type; focused and installed tests assert the synthetic credential is absent.",
+    "Malformed shell-language categories outside bounded parsing remain documented under TR-6 rather than being claimed fixed.",
+    "The mandatory monolithic full-suite attempt timed out and was retained as non-pass; complete evidence comes only from all 5,459 uniquely accounted batched nodes passing under identical watchdog limits."
   ],
   "result": "confirmed"
 }

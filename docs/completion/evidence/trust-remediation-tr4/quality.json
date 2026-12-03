@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
   "milestone": "trust-remediation-tr4",
-  "revision": "trust-remediation-tr4-2026-12-03-final",
-  "expected_outcome": "The clean committed TR-4 candidate passes repository lint, the unexcluded full suite, committed-range hooks, completion validation, and the Fettle quality scan.",
+  "revision": "trust-remediation-tr4-2026-12-03-hl16-repair",
+  "expected_outcome": "The repaired TR-4 candidate passes repository lint, every collected repository test under the required watchdog, the Fettle quality scan, applicable hooks, and completion validation.",
   "observations": [
-    "Post-rebase expanded owning tests passed 370 tests at ~/.local/share/fettle/phases/hl15/tr4-expanded-targeted.txt lines 1-7.",
-    "The CI-command-compatible repository suite passed 5,406 tests with 20 skips at ~/.local/share/fettle/phases/hl15/tr4-full-suite.txt lines 70-77.",
-    "Ruff passed at ~/.local/share/fettle/phases/hl15/tr4-ruff.txt line 1.",
-    "Fettle scan retained three pre-existing warnings outside the TR-4 range at ~/.local/share/fettle/phases/hl15/tr4-fettle-scan.txt lines 1-5.",
-    "The bounded mutation attempt remains a non-required tool_error with no mutation credit; hosted pull-request advisory evidence is evaluated separately after push."
+    "Ruff passed for every edited Python file at ~/.local/share/fettle/phases/hl16/tr4-ruff.txt.",
+    "Pytest collected 5,459 node IDs; the deterministic 24-batch manifest listed 5,459 unique IDs exactly once, and every batch exited 0 under a 120-second/2-GB process-group watchdog at ~/.local/share/fettle/phases/hl16/full-suite-batches/validated-summary.json.",
+    "The slowest full-suite batch completed in 62.225 seconds and peak process-group RSS was 450.391 MB.",
+    "The Fettle changed-file scan passed with zero findings and zero tool errors at ~/.local/share/fettle/phases/hl16/tr4-fettle-scan.json.",
+    "The old hosted advisory run 47032316829 remains queued for prior head b9c552e; it is pending and supplies no repair evidence."
   ],
   "result": "confirmed"
 }

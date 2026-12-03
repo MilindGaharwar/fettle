@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import base64
 import binascii
+import glob
+import os
 import re
 import shlex
 from dataclasses import dataclass
@@ -33,7 +35,10 @@ _PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
 )
 _BASE64 = re.compile(r"(?<![A-Za-z0-9+/=])[A-Za-z0-9+/]{32,}={0,2}(?![A-Za-z0-9+/=])")
-_READ_COMMANDS = frozenset({"cat", "head", "tail", "less", "more", "strings"})
+_READ_COMMANDS = frozenset({"cat", "grep", "head", "less", "more", "sed", "strings", "tail"})
+_COMMAND_WRAPPERS = frozenset({"command", "env", "sudo", "xargs"})
+_SUDO_OPTIONS_WITH_VALUE = frozenset({"-C", "-D", "-g", "-h", "-p", "-R", "-r", "-T", "-t", "-u"})
+_INPUT_REDIRECTION = re.compile(r"^(?:\d*)<([^<].*)$")
 _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=.*$", re.DOTALL)
 
 
@@ -103,25 +108,111 @@ def _block(location: SecretLocation) -> CheckResult:
     return CheckResult.block(message)
 
 
+def _shell_segments(command: str) -> list[str]:
+    """Split commands at unquoted shell separators without interpreting shell state."""
+    segments: list[str] = []
+    start = 0
+    quote = ""
+    escaped = False
+    index = 0
+    while index < len(command):
+        char = command[index]
+        if escaped:
+            escaped = False
+        elif char == "\\" and quote != "'":
+            escaped = True
+        elif quote:
+            if char == quote:
+                quote = ""
+        elif char in {"'", '"'}:
+            quote = char
+        elif char == "#" and (index == 0 or command[index - 1].isspace()):
+            command = command[:index]
+            break
+        elif char == "\n" or char in ";&|":
+            segments.append(command[start:index])
+            if index + 1 < len(command) and command[index + 1] == char:
+                index += 1
+            start = index + 1
+        index += 1
+    segments.append(command[start:])
+    return segments
+
+
+def _reader_operands(words: list[str]) -> list[str]:
+    """Return possible file operands for one reader invocation."""
+    command_name = Path(words[0]).name
+    operands = [word for word in words[1:] if not word.startswith("-")]
+    if command_name in {"grep", "sed"} and operands:
+        operands.pop(0)
+    return operands
+
+
+def _unwrap_command(words: list[str]) -> list[str]:
+    """Remove bounded command wrappers and their options."""
+    while words and (_ASSIGNMENT.match(words[0]) or Path(words[0]).name in _COMMAND_WRAPPERS):
+        if _ASSIGNMENT.match(words[0]):
+            words.pop(0)
+            continue
+        wrapper = Path(words.pop(0)).name
+        while words and (words[0].startswith("-") or (wrapper == "env" and _ASSIGNMENT.match(words[0]))):
+            option = words.pop(0)
+            if wrapper == "sudo" and option in _SUDO_OPTIONS_WITH_VALUE and words:
+                words.pop(0)
+    return words
+
+
+def _input_redirections(words: list[str]) -> tuple[list[str], list[str]]:
+    """Separate bounded file-input redirections from simple-command words."""
+    command_words: list[str] = []
+    targets: list[str] = []
+    index = 0
+    while index < len(words):
+        word = words[index]
+        if word in {"<", "0<"} and index + 1 < len(words):
+            targets.append(words[index + 1])
+            index += 2
+            continue
+        match = _INPUT_REDIRECTION.match(word)
+        if match:
+            targets.append(match.group(1))
+        else:
+            command_words.append(word)
+        index += 1
+    return command_words, targets
+
+
+def _existing_paths(operands: list[str], cwd: Path) -> list[Path]:
+    paths: list[Path] = []
+    for word in operands:
+        expanded = os.path.expanduser(word.replace("$PWD", str(cwd)).replace("${PWD}", str(cwd)))
+        expanded = os.path.expandvars(expanded)
+        pattern = Path(expanded)
+        pattern = pattern if pattern.is_absolute() else cwd / pattern
+        matches = glob.glob(str(pattern))
+        paths.extend(Path(value) for value in matches or [str(pattern)] if Path(value).is_file())
+    return paths
+
+
 def _shell_paths(command: str, cwd: Path) -> list[Path]:
+    segments = _shell_segments(command)
+    words_by_segment: list[list[str]] = []
     try:
-        words = shlex.split(command, comments=True)
+        words_by_segment = [shlex.split(segment) for segment in segments if segment.strip()]
     except ValueError:
         return []
     paths: list[Path] = []
-    for index, word in enumerate(words[:-1]):
-        if Path(word).name in {"bash", "sh", "zsh"} and words[index + 1] == "-c":
-            if index + 2 < len(words):
-                paths.extend(_shell_paths(words[index + 2], cwd))
-    if not any(Path(word).name in _READ_COMMANDS for word in words):
-        return paths
-    for word in words:
-        candidate = Path(word)
-        if word.startswith("-"):
+    for words in words_by_segment:
+        words, redirections = _input_redirections(words)
+        paths.extend(_existing_paths(redirections, cwd))
+        for index, word in enumerate(words[:-1]):
+            if Path(word).name in {"bash", "sh", "zsh"} and words[index + 1] == "-c":
+                if index + 2 < len(words):
+                    paths.extend(_shell_paths(words[index + 2], cwd))
+        words = _unwrap_command(words)
+        if not words or Path(words[0]).name not in _READ_COMMANDS:
             continue
-        candidate = candidate if candidate.is_absolute() else cwd / candidate
-        if candidate.is_file():
-            paths.append(candidate)
+        paths.extend(_existing_paths(_reader_operands(words), cwd))
     return paths
 
 

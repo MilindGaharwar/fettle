@@ -1,13 +1,14 @@
 {
   "schema_version": 1,
   "milestone": "trust-remediation-tr4",
-  "revision": "trust-remediation-tr4-2026-12-03-final",
-  "expected_outcome": "A first-time operator receives safe, truthful, actionable behavior without hidden writes, false secret blocks, crashes, lost findings, or misleading health.",
+  "revision": "trust-remediation-tr4-2026-12-03-hl16-repair",
+  "expected_outcome": "A first-time operator receives truthful preview and scanner status while installed hooks block bounded secret-file reads without blocking safe prose.",
   "observations": [
-    "The 2026-11-18 manual protocol remains the retained first-run UX evidence for dry-run persistence, offline wheel demo, explain robustness, malformed configuration, scanner degradation, and paired secret-guard behavior.",
-    "Post-merge acceptance closed the sole pending scenario: both installed plugin and bridge modes created canonical UNKNOWN evidence and displayed actionable JUnit recovery text at ~/.local/share/fettle/phases/hl15/tr4-canonical-unknown-installed.txt lines 1-2.",
-    "The artifact-backed unit flow independently confirmed the same canonical UNKNOWN contract at ~/.local/share/fettle/phases/hl15/tr4-canonical-unknown-unit.txt lines 1-2.",
-    "This package changes terminal and agent-hook behavior only; browser, viewport, visual, and axe-core checks are not applicable."
+    "Dry-run summary regressions confirm previews say no changes were made rather than claiming Fettle is wired.",
+    "Scanner-failure regressions confirm an incomplete scan never prints No issues found and exits 2 with the scanner diagnostic.",
+    "Installed plugin and bridge paths block the retained reader variants, newline commands, sudo wrapper options, and attached input redirection without exposing the synthetic credential.",
+    "Positive controls allow quoted reader names, grep patterns, and non-secret input redirection.",
+    "Browser, viewport, keyboard, performance, and axe checks are not applicable to this terminal and agent-hook repair."
   ],
   "result": "confirmed"
 }

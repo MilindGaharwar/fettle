@@ -24,6 +24,9 @@ window and names the JUnit recovery action.
 | Ruff finding plus missing or broken Semgrep | Source CLI/engine | Pass: Ruff findings remain visible and aggregate status is non-pass |
 | Ordinary `env`, `/usr/bin/env`, heredoc apostrophe, and missing Read target | Installed plugin and bridge | Pass: allowed in both launch modes |
 | Secret read followed by malformed shell comment | Source, installed plugin and bridge | Pass after adversarial fix: blocked without exposing the credential |
+| `sed`, glob, `~`, trailing separator, `grep`, newline, wrapper options, and attached input-redirection secret reads | Source plus installed plugin and bridge | Pass: each existing credential file is blocked without exposing its value |
+| Reader names in quoted prose, `printf`, `echo`, Python text, and a `grep` pattern | Source | Pass: command-position controls remain allowed |
+| Dry-run summary and scanner-failure summary | Source CLI | Pass: preview says no changes were made; an incomplete scan never says no issues were found |
 | UNKNOWN verification recovery | Merged TR-3 tree, installed plugin and bridge | Pass: validated canonical UNKNOWN is advisory with recovery text in both modes; forged UNKNOWN without canonical evidence blocks |
 
 ## Adversarial review
@@ -48,6 +51,14 @@ The external advisory received only a sanitized behavior summary after explicit
 | Stale JUnit can create UNKNOWN/pass | Existing TR-3 regression proves stale counts remain UNKNOWN; no stale pass reproduced |
 | Malformed config lets `check` exit 0 after a warning | Reproduced limitation; not changed by TR-4 and listed below |
 | Malformed and absent traces share one empty state | Reproduced limitation; TR-4 prevents the crash but does not add corruption diagnostics |
+| Newline can hide a second reader command | Reproduced, fixed, and covered at source and through both installed launch modes |
+| Quoted `;` can hide a reader or create a false reader command | Both reproduced; quote-aware segmentation now blocks the real read and allows quoted prose |
+| `env` and `sudo -u` can hide command position | Reproduced, fixed with bounded wrapper normalization, and covered through installed modes |
+| `grep` pattern can be mistaken for a file | Reproduced as a false block, fixed with reader-specific operand positions, and covered by a positive control |
+| Attached and prefix input redirection can expose a credential file | Reproduced, fixed, and covered with a non-secret redirection control |
+| Path-qualified readers, detached redirection, and `grep -e` / `sed -e` option forms bypass | Did not reproduce; each protected file blocked |
+| Command substitution, backticks, local-variable data flow, brace expansion, and reserved-word grammar bypass | Reproduced and deferred verbatim to TR-6; TR-4 does not become a shell interpreter |
+| `cd sub && cat secrets.env` proves cwd tracking | Inconclusive because the same-named root fixture caused a conservative block; no cwd-tracking claim is made |
 
 ### Final post-rebase advisory
 
@@ -62,8 +73,9 @@ The external advisory received only a sanitized behavior summary after explicit
 ## What this does and does not cover
 
 This package covers the seven TR-4 findings, write-free first-run preview,
-installed command-position secret checks, and actionable UNKNOWN guidance. It
-does not implement TR-6's general shell data-flow guard, change pytest
+installed bounded command-position secret checks, and actionable UNKNOWN
+guidance. It does not implement TR-6's command substitution, variable data
+flow, brace expansion, reserved-word grammar, or general shell guard; change pytest
 discovery, make unsupported config keys fatal, or distinguish corrupt trace
 storage from no history. Browser, viewport, visual, performance, keyboard, and
 axe-core checks are not applicable to this terminal and agent-hook package.
