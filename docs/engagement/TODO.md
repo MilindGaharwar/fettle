@@ -785,17 +785,14 @@ otherwise. Finding IDs refer to the plan's register.
       config, state and hook wiring; fail-closed checks cannot be disabled from
       the repository layer; organisation, remote and capsule policy become
       floors; remote policy fails closed. Findings R-1 through R-6 from review
-<<<<<<< HEAD
       on 2026-11-17 were fixed on PR #81, which merged as tree-equivalent
       squash `c919605` on 2026-11-17.
-=======
-      were fixed and PR #81 merged on 2026-11-17.
->>>>>>> e605ebc (docs(trust): record test discovery decision)
-- [ ] E3. TR-3 Truthful verification (P0: V2, V3a) — gates read the validated
+- [x] E3. TR-3 Truthful verification (P0: V2, V3a) — gates read the validated
       artifact, never the stamp's `ok`; test counts recorded and zero executed
-      tests is a non-pass; CI evidence bound to the assessed commit. PR #82 is
-      under review. `unknown` remains advisory for one minor release; the owner
-      decides when that compatibility window starts blocking.
+      tests is a non-pass; CI evidence bound to the assessed commit. PR #82
+      merged as tree-equivalent squash `0297bf9` on 2026-12-03. `unknown`
+      remains advisory for one minor release; the owner decides when that
+      compatibility window starts blocking.
 - [ ] E4. TR-4 First-run correctness (P0: G3, P2, P3) — secret-guard false
       blocks; `init --dry-run` writes nothing; `explain` no longer crashes;
       the demo runs the real engine. Independent; may be pulled forward.
