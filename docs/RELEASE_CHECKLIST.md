@@ -8,6 +8,12 @@ assumed.
 
 - [ ] `CHANGELOG.md` `Unreleased` section finalized and renamed to the
       version + date.
+- [ ] Every change to a default, or to how policy layers resolve, has an
+      "Upgrade note" entry in the changelog that says what changed and how to
+      keep the previous behaviour, or states that there is no opt-out.
+- [ ] The release is one of the milestones in
+      [Phase E](engagement/TODO.md#sequencing-decision-2026-12-03), and
+      behaviour that newly blocks has shipped in shadow for one release.
 - [ ] `pyproject.toml` `version` bumped.
 - [ ] `fettle/__init__.py::__version__` bumped — **must match pyproject**
       (`tests/test_cli.py::test_version_metadata_aligned` enforces this).
@@ -19,6 +25,11 @@ assumed.
 - [ ] `uv run ruff check fettle tests` clean.
 - [ ] `uv run fettle check --changed` clean.
 - [ ] Completion evidence valid (`uv run fettle completion validate`).
+- [ ] Host evidence is current: every supported host in
+      `fettle/installed-host-evidence.json` has an `observed_at` less than 90
+      days before the tag. Checked by hand until the release preflight step
+      proposed as Phase E item E4c exists; `release.yml` does not check it
+      today.
 
 ## 3. Land via PR
 

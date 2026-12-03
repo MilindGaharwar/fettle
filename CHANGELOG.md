@@ -15,6 +15,37 @@
 - The installed Windows bridge CI path now exercises work-item imports, edit
   dispatch, and Stop dispatch. `fettle/mutation_baseline.py` is unchanged;
   broader Windows mutation-baseline behavior remains TR-9 scope.
+- **Upgrade note — hooks.** The command that `fettle init` registers with an
+  agent host is now the path that enforces. The dispatcher records edits and
+  the session start itself, resolves policy from the project root, treats
+  every file of a multi-file edit as a target, starts isolated from the
+  governed repository (`python -P`), and blocks malformed pre-tool input from
+  any host. Gates that were enabled but did not fire on the installed path now
+  fire; expect advisories and blocks that earlier versions did not produce.
+  There is no opt-out: disable a gate you do not want in `.fettle.toml`.
+- **Upgrade note — policy layers.** Organisation, remote and capsule policy
+  are now floors: a repository's `.fettle.toml` may tighten them and may not
+  loosen them. Repository policy can no longer disable a fail-closed check. A
+  declared remote policy that cannot be fetched blocks. There is no opt-out;
+  `fettle config --explain` shows which layer set each value and which
+  repository values were ignored.
+- Config protection now also covers Fettle's own policy, host hook settings
+  and session state when they are changed from inside a governed session, and
+  a policy change is reported at Stop, judged by the policy the session started
+  with. A broken policy file is repaired by the owner. The gate's default mode
+  is unchanged (`advisory`); it blocks only when `[gates.config_protect]` sets
+  `mode = "enforce"`. Known limit: a shell command that reaches these files
+  through a glob, a pipe to `xargs`, or a path computed by another program is
+  not stopped before it runs.
+- **Upgrade note — verification.** `fettle verify` and the verify and CI Stop
+  gates now decide from the validated evidence record, not from the stamp's
+  `ok` field. A run passes only when counted tests executed: a failing report,
+  an all-skipped run and a run that executed no tests are violations. Exit
+  code 0 with no test count is reported as unknown and is advisory at Stop for
+  this release. The default verify scope is now `full`; set
+  `[gates.verify] scope = "impacted"` to keep the previous default.
+  `fettle assurance` and `fettle brief` read the same validators, and CI
+  evidence is bound to the current commit and repository.
 - Require Semgrep 1.185 or later and limit full-project Semgrep scans to 600
   seconds.
 - Add `[mutation].advisory_exclude` for PR-only mutation scope exclusions while preserving deliberate full-corpus generation.

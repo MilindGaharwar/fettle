@@ -134,6 +134,33 @@ Packages run in this order. Each is one pull request unless noted.
 TR-4 is independent and small; it may be pulled forward whenever the pipeline
 is idle.
 
+**Amendments of 2026-12-03.** The owner's
+[sequencing decision of 2026-12-03](engagement/TODO.md#sequencing-decision-2026-12-03)
+followed an [independent review](reviews/2026-12-03/independent-review.md) of
+`main` at `0297bf9`. TR-0 to TR-3 are merged. The table above stays the record
+of package dependencies; the amendments are:
+
+| Change | Detail |
+|---|---|
+| TR-4 is next | It carries two small additions: the Stop lock-out fix and the Windows `fcntl` import fix in `fettle/work_items.py` |
+| Host evidence moves forward | Refreshing `fettle/installed-host-evidence.json` and checking its age at release was P17 in TR-9; it now precedes the first release |
+| Control-plane core is added | Files outside the repository, project-root pinning, interpreter pinning in `fettle/run.sh`, `gates.<name>.enabled` under `protected_from_repo_disable`, and messages that explain how to disable a gate. Runs with TR-6 |
+| Base-ref policy in CI moves forward | The "policy read from the base ref" part of TR-5 needs no signing; it runs with TR-6, ahead of the rest of TR-5 |
+| TR-5 follows TR-6 | TR-5's dependency on TR-3 is met; it is scheduled after the control-plane core so that the local path is closed before authority moves outside it |
+| TR-7 to TR-9 follow the releases | They run after the enablement release, except items pulled forward above |
+
+**Release milestones.** This plan had no release point, so merged fixes did
+not reach users. Releases are cut only at these milestones and follow
+[RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
+
+| Milestone | Contains | Condition |
+|---|---|---|
+| R1, v1.15.0 | TR-0 to TR-4, the Stop lock-out fix, the Windows import fix | Host evidence under 90 days old for each supported host; upgrade notes for every changed default; anything that newly blocks ships in shadow |
+| R2a, v1.16.0 | Control-plane core, TR-6, base-ref policy in CI | New blocking behaviour reports "would block" counts and does not block |
+| R2b, v1.17.0 | The narrow core enforces by default | R2a's counts meet the owner's false-block bar |
+| R3 | TR-5 | Fettle's own `main` requires a verified A2 attestation |
+| R4 | Evidence loop enabled in the team and enterprise profiles | Each enabled gate cites a result from the evals with a gates-off arm |
+
 **Pipeline cost.** Owner decision D2, taken 2026-11-15, removes
 `fettle/mutation_test.py` and `fettle/staged_preflight.py` from per-pull-request
 advisory scope while retaining them in deliberate full-corpus preparation. Other
@@ -990,5 +1017,6 @@ TR-9; T3 (survivor triage) is in TR-9.
 Each package closes with its manifest under `docs/completion/`, criteria of
 type `command` bound to the head commit, and the reviewer's re-run recorded in
 the pull request. The program closes when TR-0 to TR-8 are merged, the README
-claim predicates in section 9 pass, and Fettle's own `main` requires a
-verified A2 attestation.
+claim predicates in section 9 pass, Fettle's own `main` requires a
+verified A2 attestation, and releases R1 to R3 of section 4 are published, so
+that the fixes are in the package users install.
