@@ -1,13 +1,14 @@
 {
   "schema_version": 1,
   "milestone": "trust-remediation-tr4",
-  "revision": "trust-remediation-tr4-2026-12-03-hl16-repair",
-  "expected_outcome": "TR-4 first-run paths and reviewer-reported secret-read forms fail on the prior head and pass on the repaired candidate through source-level and shipped-hook contracts.",
+  "revision": "trust-remediation-tr4-2026-12-04-hl17-repair",
+  "expected_outcome": "TR-4 first-run paths and returned S-1/S-2/S-3 commands fail on head 578d763 and pass on the repaired candidate through source-level and shipped-hook contracts.",
   "observations": [
-    "The prior PR head b9c552e reproduced all five retained secret-read bypasses at ~/.local/share/fettle/phases/hl16/tr4-before-secret-bypasses.json.",
-    "The repaired candidate passed 279 focused source and installed-mode regressions at ~/.local/share/fettle/phases/hl16/tr4-focused-final.txt.",
-    "The broader TR-4 owning suite passed 435 tests at ~/.local/share/fettle/phases/hl16/tr4-owning-tests.txt.",
-    "Two sanitized advisory rounds produced 20 exact probes: 12 reproduced and 8 were disproved; bounded fixes are tested and shell-language forms are retained verbatim for TR-6."
+    "PR head 578d763 reproduced all 26 returned S-1/S-2/S-3 commands at ~/.local/share/fettle/phases/hl17/differential-red-578d763-regenerated.txt.",
+    "The repaired candidate passes 128 source guard tests and 34 focused installed plugin/bridge cases under fresh XDG state.",
+    "A 154-command corpus was recorded from archived main@0297bf9 with a fresh directory per command; all baseline blocks remain blocks except the explicit harmless false-block allowlist.",
+    "Five sanitized Fable rounds were reproduced locally; bounded misses were fixed, TR-6 mechanisms were recorded, and the final self-contained round returned NO REQUESTS.",
+    "The broader TR-4 owning suite passes 496 tests and the complete repository suite passes 5,534 tests with 20 skips."
   ],
   "result": "confirmed"
 }

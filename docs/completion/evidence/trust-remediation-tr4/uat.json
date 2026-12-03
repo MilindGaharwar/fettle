@@ -1,13 +1,14 @@
 {
   "schema_version": 1,
   "milestone": "trust-remediation-tr4",
-  "revision": "trust-remediation-tr4-2026-12-03-hl16-repair",
+  "revision": "trust-remediation-tr4-2026-12-04-hl17-repair",
   "expected_outcome": "A first-time operator receives truthful preview and scanner status while installed hooks block bounded secret-file reads without blocking safe prose.",
   "observations": [
     "Dry-run summary regressions confirm previews say no changes were made rather than claiming Fettle is wired.",
     "Scanner-failure regressions confirm an incomplete scan never prints No issues found and exits 2 with the scanner diagnostic.",
-    "Installed plugin and bridge paths block the retained reader variants, newline commands, sudo wrapper options, and attached input redirection without exposing the synthetic credential.",
-    "Positive controls allow quoted reader names, grep patterns, and non-secret input redirection.",
+    "Installed plugin and bridge paths block returned environment-dump, malformed-reader, wrapper, copy-source, and grep/sed option-file variants without exposing the synthetic credential.",
+    "Positive controls allow quoted reader names, grep patterns, terminal wrapper inspection, harmless grouping punctuation, and non-secret input redirection.",
+    "S-1, S-2, and S-3 are fixed by named source and installed-launch-mode regressions; retained TR-6 mechanisms are explicitly listed in docs/engagement/TODO.md.",
     "Browser, viewport, keyboard, performance, and axe checks are not applicable to this terminal and agent-hook repair."
   ],
   "result": "confirmed"

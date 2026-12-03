@@ -189,6 +189,42 @@ def test_registered_hook_commands_block_secret_read_variants(
 
 
 @pytest.mark.parametrize("mode", ("plugin", "bridge"))
+@pytest.mark.parametrize(
+    "command",
+    (
+        "ls; env",
+        "echo $(env)",
+        "bash -lc env",
+        "cat<creds.txt",
+        "cat creds.txt 'unterminated",
+        "bash -lc 'cat creds.txt'",
+        "time cat creds.txt",
+        "cp creds.txt x && cat x",
+        "grep -f creds.txt notes.txt",
+        "sed -f creds.txt notes.txt",
+    ),
+)
+def test_registered_hook_commands_block_returned_parser_bypasses(
+    installed_hook_repo, mode, command,
+):
+    root, env = installed_hook_repo
+    synthetic_key = "AKIA" + "1234567890ABCDEF"
+    (root / "creds.txt").write_text(
+        synthetic_key + "\n-----BEGIN PRIVATE KEY-----\n", encoding="utf-8"
+    )
+    (root / "notes.txt").write_text("harmless notes\n", encoding="utf-8")
+
+    result = _run(
+        _command(mode), _payload("claude_code", "pre_bash", root, command=command), root, env
+    )
+
+    assert result.returncode == 2, result.stderr
+    output = json.loads(result.stdout)
+    assert output["decision"] == "block"
+    assert synthetic_key not in output["reason"]
+
+
+@pytest.mark.parametrize("mode", ("plugin", "bridge"))
 def test_registered_hook_commands_fail_closed_when_budget_expires(
     installed_hook_repo, mode,
 ):

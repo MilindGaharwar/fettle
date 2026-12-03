@@ -809,9 +809,15 @@ otherwise. Finding IDs refer to the plan's register.
       is still reported at Stop; TR-6 owns prevention before execution. The
       2026-12-03 TR-4 repair also deferred exact secret-read forms that require
       shell-language analysis rather than bounded command-position parsing:
-      `echo "$(cat ./secrets.env)"`, ``echo `cat ./secrets.env` ``,
-      `f=./secrets.env; cat "$f"`, `cat {./secrets.env,/dev/null}`, and
-      `if cat ./secrets.env; then :; fi`.
+      `f=./secrets.env; cat "$f"`, `cat {./secrets.env,/dev/null}`,
+      `set -- ./secrets.env; cat "$1"`, heredoc/here-string interpreter input,
+      `eval`/`find -exec`/`timeout`/`nice` execution, `cd`/`pushd` path-state
+      changes, `ln`/`mv`/`install` producer flows, `xargs` standard-input
+      dataflow, recursive directory reads, sed-script `r`/`R`/`e` analysis,
+      ANSI-C quoted operands, and POSIX-class or negated glob expansion. The
+      bounded TR-4 repair now covers quoted substitutions, control/reserved-word
+      boundaries, shell `*c` option recursion, existing reader/copy operands,
+      and `grep`/`sed -f`; variable dataflow and brace expansion remain TR-6.
 - [ ] E7. TR-7 Coordination — worktree scanning, claim ownership and scope,
       worker attribution, session-bound plans.
 - [ ] E8. TR-8 Pipeline and mutation decisions — advisory serialisation guard,

@@ -1,6 +1,6 @@
 # UAT Report: TR-4 First-Run Correctness
 
-Date: 2026-12-03 (final candidate after verified TR-3 merge)
+Date: 2026-12-04 (HL-17 returned-review repair)
 
 ## User flow
 
@@ -28,6 +28,10 @@ window and names the JUnit recovery action.
 | Reader names in quoted prose, `printf`, `echo`, Python text, and a `grep` pattern | Source | Pass: command-position controls remain allowed |
 | Dry-run summary and scanner-failure summary | Source CLI | Pass: preview says no changes were made; an incomplete scan never says no issues were found |
 | UNKNOWN verification recovery | Merged TR-3 tree, installed plugin and bridge | Pass: validated canonical UNKNOWN is advisory with recovery text in both modes; forged UNKNOWN without canonical evidence blocks |
+| Returned S-1 environment-dump forms | Source plus installed plugin and bridge | Pass: separators, substitutions, wrappers, reserved words, redirection, newline, and shell `*c` recursion block |
+| Returned S-2 malformed/read forms | Source plus installed plugin and bridge | Pass: attached redirection, malformed quotes after a real read, and nested shell reads block |
+| Returned S-3 wrappers/copy forms | Source plus installed plugin and bridge | Pass: `time`, `nohup`, `exec`, and existing `cp` source operands block |
+| Frozen `main@0297bf9` differential corpus | Source, fresh directory per command | Pass: 154 decisions retained; every baseline block is preserved except the explicit harmless false-block allowlist |
 
 ## Adversarial review
 
@@ -57,7 +61,7 @@ The external advisory received only a sanitized behavior summary after explicit
 | `grep` pattern can be mistaken for a file | Reproduced as a false block, fixed with reader-specific operand positions, and covered by a positive control |
 | Attached and prefix input redirection can expose a credential file | Reproduced, fixed, and covered with a non-secret redirection control |
 | Path-qualified readers, detached redirection, and `grep -e` / `sed -e` option forms bypass | Did not reproduce; each protected file blocked |
-| Command substitution, backticks, local-variable data flow, brace expansion, and reserved-word grammar bypass | Reproduced and deferred verbatim to TR-6; TR-4 does not become a shell interpreter |
+| Command substitution, backticks, wrappers, and reserved-word boundaries bypass | Reproduced, fixed, and covered; variable dataflow and brace expansion remain recorded for TR-6 |
 | `cd sub && cat secrets.env` proves cwd tracking | Inconclusive because the same-named root fixture caused a conservative block; no cwd-tracking claim is made |
 
 ### Final post-rebase advisory
@@ -74,16 +78,32 @@ The external advisory received only a sanitized behavior summary after explicit
 
 This package covers the seven TR-4 findings, write-free first-run preview,
 installed bounded command-position secret checks, and actionable UNKNOWN
-guidance. It does not implement TR-6's command substitution, variable data
-flow, brace expansion, reserved-word grammar, or general shell guard; change pytest
-discovery, make unsupported config keys fatal, or distinguish corrupt trace
-storage from no history. Browser, viewport, visual, performance, keyboard, and
-axe-core checks are not applicable to this terminal and agent-hook package.
+guidance. It does not become a general shell interpreter. TR-6 retains variable
+and positional dataflow, brace expansion, interpreter input, indirect execution,
+directory-state tracking, producer flows, recursive reads, sed-script execution,
+ANSI-C operands, and extended glob semantics. It does not change pytest discovery,
+make unsupported config keys fatal, or distinguish corrupt trace storage from no
+history. Browser, viewport, visual, performance, keyboard, and axe-core checks
+are not applicable to this terminal and agent-hook package.
+
+## Returned-review disposition
+
+| Finding | Outcome |
+|---|---|
+| S-1 | fixed (`test_reviewer_returned_commands_are_blocked`, `test_registered_hook_commands_block_returned_parser_bypasses`) |
+| S-2 | fixed (`test_reviewer_returned_commands_are_blocked`, including attached redirection and malformed input) |
+| S-3 | fixed (`test_reviewer_returned_commands_are_blocked`, including wrappers and existing copy sources) |
+
+Five sanitized Fable rounds were treated as hypotheses. Round 1 supplied 64
+probes for the frozen corpus. Rounds 2–4 supplied 85 adjacent probes; every
+proposal was reproduced, bounded misses were fixed, and out-of-contract forms
+were recorded under TR-6. The self-contained round 5 returned `NO REQUESTS`.
 
 ## Decision
 
-SHIP. PR #82 merged with the exact tested tree, and the rebased candidate
-created real canonical UNKNOWN evidence through both installed launch modes.
-Each mode remained advisory during the compatibility window and named the
-JUnit XML recovery action. The retained first-run and adversarial scenarios,
-370 owning tests, and 5,406 repository tests pass.
+SHIP candidate. PR #82 merged with the exact tested tree, and the rebased
+candidate created real canonical UNKNOWN evidence through both installed launch
+modes. Each mode remained advisory during the compatibility window and named the
+JUnit XML recovery action. The returned-review repair passes 496 owning tests and
+the full repository run passes 5,534 tests with 20 skips. Merge remains under the
+independent reviewer’s authority.

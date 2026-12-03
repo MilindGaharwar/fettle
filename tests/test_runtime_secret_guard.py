@@ -15,6 +15,7 @@ from fettle.runtime_secret_guard import find_secret_locations, redact_secrets, r
 
 SYNTHETIC_GITHUB_TOKEN = "ghp_1234567890abcdefghijklmnopqrstuvwxyz"
 ROOT = Path(__file__).parents[1]
+DIFFERENTIAL_FIXTURE = ROOT / "tests/fixtures/runtime_secret_guard_main_0297bf9.json"
 
 
 def _ctx(tmp_path: Path, tool: str, tool_input: dict) -> HookContext:
@@ -32,6 +33,131 @@ def _ctx(tmp_path: Path, tool: str, tool_input: dict) -> HookContext:
         hook_start_monotonic=0.0,
         global_deadline_monotonic=9999.0,
     )
+
+
+def _write_differential_files(tmp_path: Path) -> None:
+    synthetic_secret = "AKIA" + "1234567890ABCDEF\n-----BEGIN PRIVATE KEY-----\n"
+    (tmp_path / "creds.txt").write_text(
+        synthetic_secret, encoding="utf-8"
+    )
+    (tmp_path / ".env").write_text(
+        synthetic_secret, encoding="utf-8"
+    )
+    (tmp_path / "notes.txt").write_text("harmless notes\n", encoding="utf-8")
+
+
+def test_main_decision_corpus_preserves_blocks_except_false_block_allowlist(tmp_path):
+    fixture = json.loads(DIFFERENTIAL_FIXTURE.read_text(encoding="utf-8"))
+    assert fixture["baseline_commit"] == "0297bf9d524e55707cce4e17e8bcaca981b67b61"
+    commands = [command for group in fixture["cases"] for command in group["commands"]]
+    assert len(commands) >= 120
+    assert len(commands) == len(set(commands))
+    _write_differential_files(tmp_path)
+    allowlist = set(fixture["false_block_allowlist"])
+
+    for group in fixture["cases"]:
+        for command in group["commands"]:
+            result = run_check(_ctx(tmp_path, "Bash", {"command": command}))
+            if command in allowlist:
+                assert result.decision is Decision.ALLOW, command
+            elif group["decision"] == "block":
+                assert result.decision is Decision.BLOCK, command
+
+
+@pytest.mark.parametrize(
+    ("label", "command"),
+    [
+        ("S-1", "ls; env"),
+        ("S-1", "ls && printenv"),
+        ("S-1", "true || env"),
+        ("S-1", "env|sort"),
+        ("S-1", "env > out.txt"),
+        ("S-1", "env>out.txt"),
+        ("S-1", "env;"),
+        ("S-1", "(env)"),
+        ("S-1", "echo $(env)"),
+        ("S-1", "echo `printenv`"),
+        ("S-1", "command env"),
+        ("S-1", "exec env"),
+        ("S-1", "time env"),
+        ("S-1", "nohup printenv &"),
+        ("S-1", "ls | xargs env"),
+        ("S-1", "bash -lc env"),
+        ("S-1", "cd . && env | grep KEY"),
+        ("S-1", "ls\nenv"),
+        ("S-2", "cat<creds.txt"),
+        ("S-2", "cat creds.txt $'it\\'s'"),
+        ("S-2", "cat creds.txt 'unterminated"),
+        ("S-2", "bash -lc 'cat creds.txt'"),
+        ("S-3", "time cat creds.txt"),
+        ("S-3", "nohup cat creds.txt"),
+        ("S-3", "exec cat creds.txt"),
+        ("S-3", "cp creds.txt x && cat x"),
+    ],
+)
+def test_reviewer_returned_commands_are_blocked(label, command, tmp_path):
+    del label
+    _write_differential_files(tmp_path)
+
+    result = run_check(_ctx(tmp_path, "Bash", {"command": command}))
+
+    assert result.decision is Decision.BLOCK, command
+
+
+@pytest.mark.parametrize(
+    "command",
+    json.loads(DIFFERENTIAL_FIXTURE.read_text(encoding="utf-8"))["false_block_allowlist"],
+)
+def test_reviewer_false_block_commands_are_allowed(command, tmp_path):
+    _write_differential_files(tmp_path)
+
+    result = run_check(_ctx(tmp_path, "Bash", {"command": command}))
+
+    assert result.decision is Decision.ALLOW, command
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'echo "$(cat creds.txt)"',
+        'echo "$(env)"',
+        'echo "`env`"',
+        "if false; then :; elif cat creds.txt; then :; fi",
+        "bash -c -- 'cat creds.txt'",
+        "cat 2>&1 creds.txt",
+        "grep -Ff creds.txt notes.txt",
+        "grep -e. creds.txt",
+        "grep --regexp=. creds.txt",
+        "sed --expression=p creds.txt",
+        "bash --rcfile /dev/null -c 'cat creds.txt'",
+        "cat <>creds.txt",
+        "exec 3<creds.txt",
+    ],
+)
+def test_fable_in_contract_commands_are_blocked(command, tmp_path):
+    _write_differential_files(tmp_path)
+
+    result = run_check(_ctx(tmp_path, "Bash", {"command": command}))
+
+    assert result.decision is Decision.BLOCK, command
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "command -v env",
+        "env --version",
+        "names=(env printenv)",
+        "curl https://example.test/{env}/status",
+        "grep -A 2 creds.txt notes.txt",
+    ],
+)
+def test_fable_in_contract_false_blocks_are_allowed(command, tmp_path):
+    _write_differential_files(tmp_path)
+
+    result = run_check(_ctx(tmp_path, "Bash", {"command": command}))
+
+    assert result.decision is Decision.ALLOW, command
 
 
 @pytest.mark.parametrize(

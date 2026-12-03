@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "milestone": "trust-remediation-tr4",
-  "revision": "trust-remediation-tr4-2026-12-03-hl16-repair",
+  "revision": "trust-remediation-tr4-2026-12-04-hl17-repair",
   "expected_outcome": "TR-4 error paths remain fail-closed or explicitly incomplete without false success wording or credential disclosure.",
   "observations": [
     "Required scanner failure exits 2, retains findings and diagnostics, and does not print No issues found.",

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "milestone": "trust-remediation-tr4",
-  "revision": "trust-remediation-tr4-2026-12-03-hl16-repair",
+  "revision": "trust-remediation-tr4-2026-12-04-hl17-repair",
   "diagnostic_outcome": "Run one bounded, non-authoritative mutation preflight and retain its terminal outcome without changing mutation tooling or configuration.",
   "bounded_preflight": {
     "status": "tool_error",
