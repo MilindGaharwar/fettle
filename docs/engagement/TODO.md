@@ -195,62 +195,77 @@ Order of work:
      insufficient.
 5. **Trust remediation TR-6 to TR-9.**
 6. **M-NC1** (P1-NC1), the first non-code milestone, after TR-5 merges.
+   (Superseded 2026-12-03: M-NC1 is held by owner decision.)
 7. **P0-XE, P0-IL, P2-FM and P3** remain proposed. None starts before TR-5
    merges. The P0-XE mechanisms are reviewed together with the mutation
    decisions D1 to D5 in TR-8.
 
 ### Sequencing decision (2026-12-03)
 
-Recorded by the owner on 2026-12-03, after an independent review of `main` at
-`0297bf9` and of an external advisory plan dated 2026-11-26. The review record
-is [independent-review.md](../reviews/2026-12-03/independent-review.md). This
-block amends the 2026-11-14 decision; where the two differ, this one governs.
-Packages already authorised under P0-TR stay authorised. Every new item below
-is proposed and needs its own authorisation before it starts.
+Recorded on 2026-12-03, after an independent review of `main` at `0297bf9` and
+of an external advisory plan dated 2026-11-26. The review record is
+[independent-review.md](../reviews/2026-12-03/independent-review.md). A second
+reviewer, in a separate session, checked that record and these plan changes on
+pull request #84; its corrections are applied here.
 
-Owner decisions:
+Owner decisions (three):
 
-- **Releases are scheduled.** The trust-remediation plan had no release point,
-  so merged fixes did not reach users. Releases R1, R2a, R2b, R3 and R4 are
-  now part of Phase E. The first is cut after TR-4.
-- **Code first.** M-NC1 is held until the code evals (E10) have reported. It no
-  longer follows TR-5 directly.
-- **Graph repair before graph detail.** Function-level graph detail is wanted,
-  but only after the file-level graph is repaired, and only in shadow mode
-  until a frozen corpus shows a gain.
+1. The first release is cut after TR-4, not before.
+2. M-NC1 is held and the focus stays on code for now.
+3. The plan and documents are updated accordingly, including release
+   milestones.
 
-Order of work, replacing items 2 to 6 of the 2026-11-14 order:
+The owner also accepted a recommendation to repair the file-level graph before
+adding function-level detail in shadow.
 
-1. **TR-4**, with the Stop lock-out fix (E4a) and the Windows import fix (E4b).
-2. **Release preparation**: refresh host evidence on all four hosts (E4c) and
-   write the upgrade notes for TR-1 to TR-4 (E4d).
-3. **R1.**
+Everything else in this block is proposed by the review author and is not
+authorised: the milestones after the first, the split of the second release,
+the order below, and the condition that M-NC1 waits for E10. Where this block
+differs from the 2026-11-14 decision, only the three owner decisions above
+govern. Packages already authorised under P0-TR stay authorised. Every new
+item needs its own authorisation before it starts.
+
+Proposed order of work:
+
+1. **TR-4** (pull request #83, open), with the Stop lock-out fix (E4a) and
+   the Windows import fix (E4b).
+2. **Release preparation**: bring host evidence up to date (E4c) and write
+   the upgrade notes for TR-1 to TR-4 (E4d).
+3. **REL-1**, the first release. This position is the owner's decision.
 4. **Control-plane core (E6a) and TR-6**, with CI policy from the base branch
    (E5a) pulled forward out of TR-5.
-5. **R2a**, the narrow core in shadow, then **R2b**, the narrow core enforced,
-   once the shadow counts meet the owner's false-block bar.
+5. **REL-2a**, the narrow core in shadow, then **REL-2b**, the narrow core
+   enforced, only when the conditions listed under REL-2b are met.
 6. **TR-5**, the trust root, with work-item lifecycle integrity inside it as
-   decided on 2026-11-14. It may proceed while R2a's counts accumulate.
-7. **R3.**
+   decided on 2026-11-14. It may proceed while REL-2a's evidence accumulates.
+7. **REL-3.**
 8. **Evals with a gates-off arm (E10).** Scenario writing may start at any time
    in parallel, because it touches no shipped code.
 9. **Graph repair (E11), then function-level evidence in shadow (E12).**
-10. **Enablement (E13), then R4.**
-11. **TR-7, TR-8 and TR-9.**
-12. **Disciplines**, as decided on 2026-11-14. TR-3 merged on 2026-12-03, so
-    the narrow update in the disciplines repository is unblocked; the opt-in
-    pack still waits for TR-4.
-13. **M-NC1**, after E10 reports.
+10. **Enablement (E13), then REL-4.**
+11. **TR-7, TR-8 and TR-9**, each followed by a release so that merged fixes
+    reach users.
+12. **M-NC1**, held by owner decision; proposed to wait until E10 reports.
 
-Release rules, applying to every release in Phase E:
+Disciplines keep the position and conditions decided on 2026-11-14. TR-3
+merged on 2026-12-03, so the sequencing precondition for the narrow
+disciplines update is met; it still needs its own authorisation.
+
+Proposed release rules:
 
 - One pull request per package, merged only after the independent re-run, as
-  now. A release is cut only at a milestone, never in the middle of a package.
+  now. Releases are cut at the milestones above, except defect and security
+  patch releases, which may be cut at any time.
 - Every change to a default, or to how policy layers resolve, has a changelog
   entry that says what changed and how to keep the old behaviour.
-- Host evidence for each supported host is under 90 days old at the tag.
-- Behaviour that newly blocks ships for one release in shadow, reporting
-  "would block" counts, before it enforces.
+- At the tag, every host whose claim requires live evidence in
+  `fettle/host-capabilities.json` has evidence under 90 days old.
+- Behaviour that newly blocks ships advisory or in shadow for one release
+  before it enforces. Exception, as section 3 of the trust-remediation plan
+  already states: repairing an enforcing check that failed open is defect
+  correction; it is listed in the upgrade notes instead. TR-1 to TR-3 are
+  such repairs.
+- Version numbers are decided at each release.
 
 ### Current priority order
 
@@ -549,8 +564,8 @@ require every optional coding-depth item to finish first.
 
 ### M-NC1: first non-code milestone (deferred)
 
-Owner decision 2026-12-03: held until the code evals (E10) have reported. The
-focus stays on code for now. See the
+Owner decision 2026-12-03: held; the focus stays on code for now. It is
+proposed, not decided, that it waits until the code evals (E10) have reported. See the
 [sequencing decision](#sequencing-decision-2026-12-03); the scope below is
 unchanged.
 
@@ -821,8 +836,11 @@ No new current-hardening acceptance criterion or active-discipline change added.
 ## Phase E — Trust remediation (2026-11-13 audit)
 
 Plan: docs/trust-remediation-implementation-plan.md. Starts after D4 closes.
-Order is priority order; each package is one pull request unless the plan says
-otherwise. Finding IDs refer to the plan's register.
+Order is priority order for E0 to E9; each package is one pull request unless
+the plan says otherwise. Items added on 2026-12-03 (E4a to E4d, E5a, E6a, E10
+to E14 and the REL milestones) follow the proposed order in the
+[sequencing decision of 2026-12-03](#sequencing-decision-2026-12-03), not
+their position in this list. Finding IDs refer to the plan's register.
 
 - [x] E0. TR-0 Baseline harness and required-check containment — end-to-end
       tests that run the hook command exactly as `fettle init` registers it,
@@ -853,41 +871,63 @@ otherwise. Finding IDs refer to the plan's register.
       from test results.
 - [ ] E4. TR-4 First-run correctness (P0: G3, P2, P3) — secret-guard false
       blocks; `init --dry-run` writes nothing; `explain` no longer crashes;
-      the demo runs the real engine. Next package (owner decision 2026-12-03).
-- [ ] E4a. Stop lock-out (proposed 2026-12-03; advisory finding A7, not
-      re-tested in the 2026-12-03 review). A policy tightening in the middle of
-      a session is reported to block every Stop, including a repeated Stop.
-      Confirm first. Then honour the host's repeated-Stop flag, cap repeated
-      blocks, block only when policy weakens, and label the message with the
-      gate that raised it. Delivered with TR-4 so that R1 cannot trap a
-      session.
+      the demo runs the real engine. Pull request #83 is open. The first release
+      follows it (owner decision 2026-12-03).
+- [ ] E4a. Stop lock-out (proposed 2026-12-03). Reproduced by the second
+      reviewer on `0297bf9` by piping events into the dispatcher; no live host
+      was run. With the policy-integrity check enforcing, any policy change in
+      the middle of a session, including the owner's own tightening, blocks
+      every later Stop, also when the host marks the Stop as repeated. A
+      session whose first event is Stop is blocked as "policy integrity
+      evidence is unavailable". Honour the host's repeated-Stop flag, cap
+      repeated blocks, block only when policy weakens, and label the message
+      with the gate that raised it. Proposed to ship with TR-4, and required
+      before anything in REL-2b enforces.
 - [ ] E4b. Windows import (proposed 2026-12-03; confirmed by reading).
       `fettle/work_items.py` imports `fcntl` at module level and
       `fettle/completion_gate.py` imports `work_items`, so the completion gate
-      cannot load on Windows. `fettle/mutation_baseline.py` has the same
+      cannot load on Windows. `fettle/assurance.py`,
+      `fettle/assurance_baseline.py` and
+      `fettle/providers/work_item_provider.py` import `work_items` at module
+      level too. Windows behaviour was read, not run.
+      `fettle/mutation_baseline.py` has the same
       import and stays in TR-9. Move the import inside the lock helper with a
       visible non-pass where locking is unavailable, and run the Stop and edit
       hook path in the Windows CI job.
-- [ ] E4c. Host evidence refresh and release freshness check (proposed
-      2026-12-03). `fettle/installed-host-evidence.json` records Claude Code
-      on 2026-08-17 at 2.1.233, Codex and OpenCode on 2026-08-16, and no
-      observation for Gemini; all are past the 90-day rule, and the Claude
-      Code version predates `onFailure`. Re-observe all four hosts, then add a
-      release preflight step that fails when any supported host's evidence is
-      missing or older than 90 days. Was P17 in TR-9; pulled forward because
-      it gates every release.
+- [ ] E4c. Host evidence before release (proposed 2026-12-03).
+      `fettle/installed-host-evidence.json` records Claude Code on 2026-08-17
+      at 2.1.233 and Codex and OpenCode on 2026-08-16. `release.yml` already
+      checks evidence age through `fettle.installed_artifact_contract`, but
+      only in the `public-canary` job, which runs after the wheel is
+      published. Run on 2026-12-03, that check fails for Claude Code, Codex
+      and OpenCode, so a release tagged today would publish and then fail.
+      Re-observe every host whose claim requires live evidence, and move the
+      age check ahead of the publish job. Gemini has never been observed; its
+      claim is recorded as not requiring live evidence and its evidence state
+      is `blocked`. Whether to change that is an owner decision.
 - [ ] E4d. Upgrade notes for TR-1 to TR-4 (proposed 2026-12-03). The
       changelog now lists what TR-1 to TR-3 changed for users; extend it for
-      TR-4 and add a `fettle doctor` notice that names the changed defaults
-      and how to keep the previous behaviour.
-- [ ] **R1. Release v1.15.0 — truthful local path.** Contains TR-0 to TR-4,
-      E4a and E4b. Needs E4c and E4d. Any behaviour that newly blocks ships in
-      shadow with "would block" counts. Follows
-      [RELEASE_CHECKLIST.md](../RELEASE_CHECKLIST.md).
+      TR-4. Also proposed: a `fettle doctor` notice that names the changed
+      defaults and detects a host registration written before `-P` was added,
+      which upgrading the package does not rewrite. Two defects found while
+      checking the notes are recorded here to be confirmed and fixed:
+      `fettle config --validate` warns that `gates.verify.report` is an
+      unknown key although the verify gate reads it; and
+      `fettle config --explain` reports a repository's
+      `dispatcher.disabled_checks` as ignored when an optional check in it is
+      in fact off, and still shows the repository list when a floor has
+      emptied it.
+- [ ] **REL-1. First release — truthful local path.** After TR-4 (owner
+      decision 2026-12-03). Contains TR-0 to TR-4, and E4a and E4b if they
+      are authorised and merged by then. Needs current host evidence (E4c)
+      and the upgrade notes (E4d). TR-1 to TR-3 repair checks that failed
+      open, so they ship without a shadow release and are listed in the
+      upgrade notes. Follows [RELEASE_CHECKLIST.md](../RELEASE_CHECKLIST.md).
 - [ ] E5. TR-5 Trust root — provider-neutral signed attestations, policy read
       from the base ref, assurance levels A0-A3, signed overrides, completion
-      manifests and ledger checkpoints. Four rollout steps. Runs after E6a
-      and TR-6; released as R3.
+      manifests and ledger checkpoints. Four rollout steps. Proposed
+      2026-12-03: schedule it after E6a and TR-6 and release it as REL-3. Its
+      dependency in the plan, TR-3, is met.
 - [ ] E5a. CI policy from the base branch (proposed 2026-12-03; confirmed by
       reading). `.github/workflows/fettle-reusable.yml` checks out the pull
       request and runs Fettle against the policy found there, so a pull
@@ -896,7 +936,7 @@ otherwise. Finding IDs refer to the plan's register.
       CODEOWNERS entry for policy files, and let a repository opt out
       explicitly. This is the "policy read from the base ref" part of TR-5,
       pulled forward because it needs no signing and is the only control
-      outside the agent's account. Runs with E6a, before R2a.
+      outside the agent's account. Proposed to run with E6a, before REL-2a.
 - [ ] E6. TR-6 Guards — secret boundary model, destructive guard, spawn gate,
       MCP gate, role separation, output guard. The 2026-11-18 TR-2 review also
       found these shell-analysis bypasses, which are not blocked before they
@@ -939,21 +979,35 @@ otherwise. Finding IDs refer to the plan's register.
       - `protected_from_repo_disable` also covers `gates.<name>.enabled` (A8).
       - Agent-facing messages stop explaining how to disable a gate (A9).
       - An owner edit path that runs outside the agent session.
-      Ships in shadow at R2a and enforces at R2b, measured against a
-      false-block corpus built from real audit and trace logs plus an
-      adversarial corpus per guard. The owner sets the false-block bar before
-      R2b.
-- [ ] **R2a. Release v1.16.0 — narrow core in shadow.** Contains E5a, E6 and
-      E6a. The new control-plane coverage and the catastrophic part of the
-      destructive guard report "would block" counts and do not yet block.
-- [ ] **R2b. Release v1.17.0 — narrow core enforced.** Config protection and
-      the catastrophic part of the destructive guard enforce by default;
-      every other gate keeps its mode. Cut only when R2a's counts meet the
-      owner's false-block bar. May be combined with R3 if TR-5 is ready.
-- [ ] **R3. Release — trust root.** Contains TR-5. Fettle's own `main`
-      requires a verified A2 attestation, as TR-5's acceptance already says.
-      The version number is decided at the time: a major version if a default
-      breaks an existing configuration.
+      Proposed to ship in shadow at REL-2a and to enforce at REL-2b. The owner
+      sets the false-block bar, and the corpus it is measured on is frozen,
+      before REL-2a ships; a bar chosen after the counts are seen is not
+      evidence.
+- [ ] **REL-2a. Release — narrow core in shadow (proposed).** Contains E5a,
+      E6 and E6a. The new control-plane coverage and the catastrophic part of
+      the destructive guard report what they would block and do not block.
+      No shadow mode exists today: a gate's `mode` accepts only `advisory`
+      and `enforce`, so the reporting is part of this work. Telemetry is off
+      by default and a repository cannot turn it on, so counts from users
+      will not arrive by themselves; the evidence is the frozen corpus plus
+      the owner's own sessions unless a way to collect more is designed.
+- [ ] **REL-2b. Release — narrow core enforced (proposed).** Protection of
+      Fettle's own policy, host settings and session state, and the
+      catastrophic part of the destructive guard, enforce by default; every
+      other gate keeps its mode. Cut only when all four hold:
+      1. The bar and corpus were fixed before REL-2a, and REL-2a's result
+         meets the bar.
+      2. The Stop lock-out (E4a) is fixed and tested.
+      3. A documented way to return to advisory exists, including the owner
+         edit path outside the session.
+      4. Protection of ordinary linter and tool configuration, such as
+         `tsconfig.json` and `pyproject.toml`, stays out of the enforcing
+         default. One `mode` key governs both today, so they must be
+         separated first.
+      May be combined with REL-3 if TR-5 is ready.
+- [ ] **REL-3. Release — trust root (proposed).** Contains TR-5. Fettle's own
+      `main` requires a verified A2 attestation, as TR-5's acceptance already
+      says.
 - [ ] E7. TR-7 Coordination — worktree scanning, claim ownership and scope,
       worker attribution, session-bound plans. The 2026-12-03 review confirmed
       C2 and C3 by reading and added three leads to confirm here:
@@ -982,15 +1036,18 @@ otherwise. Finding IDs refer to the plan's register.
       before the runs, a named host and runner, a cost budget, at least 20
       scenarios, and results saved and bound to commit digests. Report
       catch-rate gain, false-block rate and time per task for each gate.
-      Scenario writing may start at any time; the runs follow R3. Nothing is
+      Scenario writing may start at any time; the runs follow REL-3. Nothing is
       enabled by default (E13) without a result from here.
 - [ ] E11. Graph repair (proposed 2026-12-03; work item
       [graph-repair-function-evidence](../backlog/graph-repair-function-evidence.md)).
-      Measured on `main` at `0297bf9`: `fettle graph impact` returned the same
-      376 nodes for three unrelated files; the graph has 1,659 import edges,
-      2 `verifies` edges and no `implements` edge; 47 work items have no edge;
-      the build takes about 8 seconds, most of it recomputing one provider
-      digest per edge. In order:
+      Measured on `main` at `0297bf9`: every file in the main connected
+      component (377 of 486 modules) returns the rest of that component from
+      `fettle graph impact`, and 88 modules have no edge and return nothing.
+      The import provider emits 1,659 drafts, which assemble to 1,048 import
+      edges out of 1,055 in all; there are 2 `verifies` edges and no
+      `implements` edge; 47 work items have no edge; the build takes about
+      8 seconds, most of it recomputing one provider digest per edge. In
+      order:
       1. Compute the provider digest once per provider result.
       2. Resolve imports correctly, including modules loaded by name, at a
          lower confidence; report the provider as partial when a local import
@@ -1025,19 +1082,21 @@ otherwise. Finding IDs refer to the plan's register.
       enforcement; the enterprise profile turns on claims, whose ownership
       and scope checks are open in TR-7. After E10: enable verify in the team
       and enterprise profiles and in this repository, each choice citing its
-      eval result; either finish TR-7's claim fixes first or take claims out
-      of the enterprise profile. Ships with an upgrade note.
-- [ ] **R4. Release — evidence loop on in team and enterprise profiles.**
-      Contains E13 and whatever of E11 and E12 has been promoted.
+      eval result; take claims out of the enterprise profile until TR-7's
+      claim fixes have merged. Ships with an upgrade note.
+- [ ] **REL-4. Release — evidence loop on in team and enterprise profiles
+      (proposed).** Contains E13 and whatever of E11 and E12 has been
+      promoted.
 - [ ] E14. Property tests and a typing ratchet (proposed 2026-12-03). The
-      suite has no property-based test, and mypy runs in CI without blocking
-      except for the trust-boundary check at release. With each trust module
+      suite has no property-based test. The trust-boundary type check blocks
+      in CI and at release; whole-source mypy is non-blocking. With each trust module
       a package touches, add property tests for its pure functions (policy
       merge, the shell tokenisers in the guards, canonical digest) and make
       mypy blocking for that module. This also serves the open
       property-test criterion of P43. A solver-backed test backend is a
       separate trial on pure functions only; its support for the Python
-      versions in CI is unverified.
+      versions in CI is unverified. E14 has no fixed position in the order; it
+      rides with whichever package touches the module.
 
 ## Standing rules
 - No Claude/model-name attribution anywhere in Fettle docs or repo.

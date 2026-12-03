@@ -21,13 +21,17 @@ items E11 and E12 in the [to-do list](../engagement/TODO.md).
 
 Measured on `main` at `0297bf9`:
 
-- `fettle graph impact` returned the same 376 nodes for three unrelated files.
-  The default walk is undirected, so the answer does not depend on the change.
-- The graph has 1,659 import edges, 2 `verifies` edges and no `implements`
+- Every file in the main connected component (377 of 486 modules) gets the
+  rest of that component from `fettle graph impact`; three unrelated files
+  each returned 376 nodes. 88 modules have no edge and return nothing. The
+  default walk is undirected, so within the component the answer does not
+  depend on the change.
+- The import provider emits 1,659 drafts, which assemble to 1,048 import
+  edges out of 1,055 in all. There are 2 `verifies` edges and no `implements`
   edge. All 47 work-item nodes have no edge.
 - Modules that the dispatcher loads by name have no import edge from it.
-- The build takes about 8 seconds for 1,055 edges. Most of that time
-  recomputes one provider digest per edge.
+- The build takes about 8 seconds. Most of that time recomputes one provider
+  digest per edge.
 
 The graph therefore gives no guidance today, and adding detail to it would
 make it slower without making it more useful.
@@ -44,15 +48,22 @@ In this order:
    new block from `stop_quality_gate`, which reads the same import graph.
 3. Read trace markers from the syntax tree, not from string matches. Exclude
    fixtures and examples. Join the test node and the module node of one file.
-   Link work items to specs that exist.
+   Link work items to specs that exist; this item's own `spec:` is one of
+   nine that the graph reports as unknown today.
 4. Make the default `graph impact` a directed walk of dependents. Keep
    `--contextual` opt-in.
 
-Done when: two unrelated files give different answers;
-`fettle/dispatcher_registry.py` appears as a dependent of `fettle/tdd_gate.py`;
-no test node comes from a fixture; the build is at least four times faster on
-a pinned runner with an unchanged digest; and held-out recall and precision on
-a corpus frozen beforehand meet a bar the owner sets beforehand.
+Done when:
+
+1. After step 1 alone, the graph digest equals the digest before the change,
+   and the median build time over a stated number of runs on a named runner
+   is at most one quarter of the baseline at a named commit.
+2. With the directed walk, the impact of `fettle/tdd_gate.py` contains
+   `fettle/dispatcher_registry.py`, and the impact of `fettle/telemetry.py`
+   does not contain `fettle/tdd_gate.py`.
+3. No test node has a path under `examples/` or `tests/fixtures/`.
+4. Recall and precision meet a bar that is recorded in this file before the
+   held-out corpus is frozen.
 
 ## Part 2: function-level evidence, in shadow (E12)
 

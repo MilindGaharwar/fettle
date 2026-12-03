@@ -19,31 +19,52 @@
   agent host is now the path that enforces. The dispatcher records edits and
   the session start itself, resolves policy from the project root, treats
   every file of a multi-file edit as a target, starts isolated from the
-  governed repository (`python -P`), and blocks malformed pre-tool input from
-  any host. Gates that were enabled but did not fire on the installed path now
-  fire; expect advisories and blocks that earlier versions did not produce.
-  There is no opt-out: disable a gate you do not want in `.fettle.toml`.
-- **Upgrade note — policy layers.** Organisation, remote and capsule policy
-  are now floors: a repository's `.fettle.toml` may tighten them and may not
-  loosen them. Repository policy can no longer disable a fail-closed check. A
-  declared remote policy that cannot be fetched blocks. There is no opt-out;
-  `fettle config --explain` shows which layer set each value and which
-  repository values were ignored.
+  governed repository (`python -P`), and blocks malformed pre-tool input that
+  still names a pre-tool event, from any host. Gates that were enabled but did
+  not fire on the installed path now fire; expect advisories and blocks that
+  earlier versions did not produce. Re-run `fettle init` after upgrading:
+  `-P` is part of the registered command, and upgrading the package does not
+  rewrite an existing registration. There is no setting that restores the old
+  hook path. To stop a gate, set `enabled = false` for it in `.fettle.toml`.
+- **Upgrade note — policy layers.** Organisation, team and remote policy are
+  now floors for enforcement settings: gate `enabled` and `mode`, the
+  directed numeric thresholds, role, dispatcher disable controls and
+  Assurance Record release states. A repository's `.fettle.toml` may tighten
+  these and may not loosen them; it cannot opt out of a floor. All other keys,
+  including allow-lists, exempt paths, `gates.verify.scope` and timeouts,
+  still follow normal precedence, so a repository can change them. Capsule
+  policy was already tighten-only. Repository policy can no longer disable a
+  fail-closed check, and under any organisation, team or remote pack every
+  repository `dispatcher.disabled_checks` entry is ignored. `fettle config --explain` shows which layer set each
+  value.
+- **Upgrade note — remote policy.** If `.fettle.toml` declares `[extends]`
+  and the pinned policy is not in the local cache, every hook event, including
+  Stop, blocks until you run `fettle policy sync`. Run it once after
+  upgrading.
 - Config protection now also covers Fettle's own policy, host hook settings
-  and session state when they are changed from inside a governed session, and
-  a policy change is reported at Stop, judged by the policy the session started
-  with. A broken policy file is repaired by the owner. The gate's default mode
-  is unchanged (`advisory`); it blocks only when `[gates.config_protect]` sets
-  `mode = "enforce"`. Known limit: a shell command that reaches these files
-  through a glob, a pipe to `xargs`, or a path computed by another program is
-  not stopped before it runs.
+  and session state when they are changed from inside a governed session,
+  and it now inspects shell commands as well as file edits. The gate's default
+  mode is
+  unchanged (`advisory`). A policy change during a session is advisory at
+  Stop by default; in `enforce` mode it blocks every Stop for the rest of the
+  session, including after an owner's own edit. Known limits: shell commands
+  that reach these files through a glob, `find -delete`, a pipe to `xargs`,
+  git commands that rewrite the working tree (`git checkout <rev> -- .`,
+  `git diff --output=`), or a path computed by another program are not
+  stopped before they run. An agent running as the same OS user can remove
+  session state. A repository can still disable this gate.
 - **Upgrade note — verification.** `fettle verify` and the verify and CI Stop
   gates now decide from the validated evidence record, not from the stamp's
   `ok` field. A run passes only when counted tests executed: a failing report,
-  an all-skipped run and a run that executed no tests are violations. Exit
-  code 0 with no test count is reported as unknown and is advisory at Stop for
-  this release. The default verify scope is now `full`; set
-  `[gates.verify] scope = "impacted"` to keep the previous default.
+  an all-skipped run and a run that executed no tests are violations. A test
+  command that exits 0 without a test count is recorded as unknown:
+  `fettle verify` prints RED and exits 1, and the Stop gate is advisory for
+  this release even in enforce mode. pytest is counted automatically; for any
+  other runner set `[gates.verify] report` to a JUnit XML path. Known limits:
+  `fettle config --validate` wrongly warns that this key is unknown, and
+  nested workspaces do not read it. The default verify scope is now `full`;
+  set `[gates.verify] scope = "impacted"` to select impacted scope, which now
+  falls back to the full suite when an edited file has no matching test.
   `fettle assurance` and `fettle brief` read the same validators, and CI
   evidence is bound to the current commit and repository.
 - Require Semgrep 1.185 or later and limit full-project Semgrep scans to 600
@@ -58,12 +79,12 @@
 - Register D4 shard container workspaces as explicit Git safe directories.
 - Remove verification timing races and cover canonical non-drift and multi-workspace evidence states.
 - Add an isolated, lineage-bound `mode=d4` path for fresh 256-shard full-scope mutation evidence, retained indexing, and off-provider mirroring.
-- Fixed `fettle verify` and its Stop gate to fall back to full project or
-  workspace scope when any current implementation edit lacks a convention test
-  mapping, and to bind the fallback reason and unmapped files into evidence.
+- Fixed `fettle verify` and its Stop gate, when `scope = "impacted"` is set, to
+  fall back to full project or workspace scope when any current implementation
+  edit lacks a convention test mapping, and to bind the fallback reason and unmapped files into evidence.
 - Verification evidence now binds the source snapshot captured before tests.
   Source drift during the command, including tracked and untracked changes,
-  produces unknown, tool-error evidence and cannot satisfy the Stop gate.
+  produces tool-error evidence and cannot satisfy the Stop gate.
 
 ## v1.14.0 — PR Advisory Evidence Hardening
 

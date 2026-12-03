@@ -28,12 +28,13 @@ puts trust remediation first, delivers work-item lifecycle integrity inside
 its trust-root package, then updates the disciplines and offers them as an
 opt-in pack. The
 [sequencing decision of 2026-12-03](engagement/TODO.md#sequencing-decision-2026-12-03)
-adds release milestones R1 to R4, keeps the focus on code, and holds the first
-non-code milestone until the code evals have reported.
+cuts the first release after TR-4, keeps the focus on code, and holds the first
+non-code milestone. Later release milestones (REL-2a to REL-4) are proposed
+there and not yet authorised.
 
 Trust remediation packages TR-0 to TR-3 are merged on `main` and are not yet
-released; the published package is still v1.14.0. Release R1 (v1.15.0) follows
-TR-4.
+released; the published package is still v1.14.0. The first release, REL-1,
+follows TR-4.
 
 ## Priorities
 
@@ -43,19 +44,19 @@ TR-4.
 | Graduated | Canonical workspace and adapter substrate | Python, JS/TS, Go, and Rust pass dispatcher parity in mixed repositories |
 | Graduated | Change-integrity contracts and adversarial corpus (P44) | Immutable source, graph, provider, traversal, freshness, closure, and obligation records have deterministic identities and executable adversarial fixtures |
 | D4 closed on existing evidence; qualification `CLOSED_NON_PASS` | Mutation evidence integrity and quality ratchet (P34/P62-P65) | Run 1 passed; run 2 is a formal non-pass because its aggregate rejected a rescued shard, a defect fixed by the bounded selector. No third run was made. On 2026-11-14 the owner amended the criterion from three consecutive passing runs to the two executions measured here. No baseline or ratchet is proposed. Open mutation programme questions are deferred to TR-8 of the trust remediation plan. |
-| In progress; TR-0 to TR-3 merged, unreleased; R1 follows TR-4 | Trust remediation (TR-0 to TR-9) | Gates fire on the installed hook path, the agent cannot disable them unnoticed, verification records executed-test counts, and an independent verifier signs the Assurance Record under policy read from the base ref; see the [implementation plan](trust-remediation-implementation-plan.md) |
+| In progress; TR-0 to TR-3 merged, unreleased; first release follows TR-4 | Trust remediation (TR-0 to TR-9) | Gates fire on the installed hook path, the agent cannot disable them unnoticed, verification records executed-test counts, and an independent verifier signs the Assurance Record under policy read from the base ref; see the [implementation plan](trust-remediation-implementation-plan.md) |
 | In progress | Narrow formal verification (P43) | Policy Capsule and Work Item Claims are model-checked; Verify Gate, Dispatcher, and TDD Gate models plus implementation refinement evidence remain |
 | Graduated | Authorship separation (P52) | Role-based edit enforcement, TLA+ role invariants, adversarial path coverage, topology guidance, and an evidenced two-role flow are verified |
 | Proposed, priority | First-class portable evidence (P66-P71) | Consequential results bind producer, source, policy, scope, completeness, freshness, and occurrence; producers graduate independently with measured cost per verified change |
 | Next; evals proposed as Phase E item E10 | Seeded-defect controls, independent red/green evidence, expanded evals, and traceability | Evidence is reconstructed in CI, benchmark variance is measured, and PR critical path remains at or below 12 minutes. The evals gain a gates-off arm and at least 20 scenarios, and report catch-rate gain, false-block rate and time per task for each gate; no gate is enabled by default without a result |
 | Execution kernel complete; later surfaces gated | State consistency contracts (P53-P61) | P53-P56 contract authoring, bounded execution, and evaluation are complete; web/UAT, stateful sequences, evidence binding, and graduation remain independently gated without treating tool failure or intentional snapshots as defects |
-| Advisory implementation complete; promotion blocked; repair proposed | Runtime change-integrity snapshots, ephemeral graph, impact, shadow, and contextual ranking (P45-P48) | Contextual ranking remains explicit after 78.05% held-out required recall, 7/20 eligible cases, and inconclusive paired gain; any replacement experiment needs a new hypothesis and pre-frozen corpus. The file-level graph is repaired first (default impact currently returns the same closure for every file); function-level evidence is then tested in shadow as the new hypothesis and promoted only if it selects fewer tests with no missed regression |
+| Advisory implementation complete; promotion blocked; repair proposed | Runtime change-integrity snapshots, ephemeral graph, impact, shadow, and contextual ranking (P45-P48) | Contextual ranking remains explicit after 78.05% held-out required recall, 7/20 eligible cases, and inconclusive paired gain; any replacement experiment needs a new hypothesis and pre-frozen corpus. The file-level graph is repaired first (default impact currently returns the same closure for every file in the main connected component); function-level evidence is then tested in shadow as the new hypothesis and promoted only if it selects fewer tests with no missed regression |
 | Implemented; installed verification remains local | Runtime secret boundary | Pre-tool blocking is contract-tested on all four hosts; Claude Code/Gemini output protection is supported, while Codex/OpenCode output filtering remains explicitly unsupported |
 | Evidence-gated | Graph-bound CI, strict claim footprints, and optional persistence | P33/P35/P41 prerequisites pass; exact merge-candidate evidence and claim concurrency are proven; persistence is added only after measured recomputation cost justifies it |
 | Report-only; parity evidence pending | Agentic UAT strengthening (P72-P77) | Artifact-bound scenarios, exploration, web capture, stateful restart probes, and independent judgment are implemented; the canonical ten-seed harness exists, but real human evidence and an agreed discovery threshold remain required before any enforcement or parity claim |
 | Research proposed; blocked | Evidence-guided handoff pilot | After Assurance Integrity CS-6 and separate approval, 20 accepted matched pairs show candidate-bound handoffs and preservation obligations improve verified completion or regression detection within frozen integrity and cost thresholds |
 | Proposed; after trust remediation TR-4 | Disciplines as an opt-in pack | A trimmed discipline set is installed by `fettle init` only on request, on every supported host, and a test proves that every command and gate a skill names exists; see the [inventory](discipline-inventory-2026-11-14.md) |
-| Proposed; held until the code evals report (owner decision 2026-12-03) | [First non-code milestone: source tables to one XLSX](engagement/TODO.md#m-nc1-first-non-code-milestone-deferred) | A bounded workflow with frozen scope, authority and budget shows, on independently graded held-out tasks, whether advisory verification reduces false-ready outcomes; a null result completes the experiment |
+| Proposed; held (owner decision 2026-12-03); proposed to wait for the code evals | [First non-code milestone: source tables to one XLSX](engagement/TODO.md#m-nc1-first-non-code-milestone-deferred) | A bounded workflow with frozen scope, authority and budget shows, on independently graded held-out tasks, whether advisory verification reduces false-ready outcomes; a null result completes the experiment |
 | Later | Native web, enterprise adapters, advisory framework packs, semantic delta, MCP, and broader LSP | Each surface meets measured demand, latency, precision, and canonical-finding parity |
 | Later; parked | Symbol and call graphs for Java, Rust and .NET | Function-level evidence has passed its shadow evaluation for Python, a workspace adapter exists for the language, and demand is measured. Indexes are read through one common format, bound to the snapshot digest, and a missing toolchain is reported as unknown, never as no impact |
 

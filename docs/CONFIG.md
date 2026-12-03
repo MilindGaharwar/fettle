@@ -120,9 +120,10 @@ Every adapter operation has an explicit result state: `pass`, `violation`,
 not be interpreted as a pass.
 
 `fettle verify` groups session edits by affected workspace and records each
-workspace result in `.fettle/verify.json`. For Python workspaces it narrows to
-convention-matched impacted tests when that mapping is non-empty; otherwise it
-runs the discovered full test command. Deleted implementation and test files
+workspace result in `.fettle/verify.json`. The default scope is `full`. With
+`scope = "impacted"`, Python workspaces narrow to convention-matched impacted
+tests when every edited implementation file has such a mapping; otherwise the
+discovered full test command runs. Deleted implementation and test files
 still participate in workspace routing.
 
 A machine-readable schema is published at
@@ -402,7 +403,7 @@ mode = "advisory"     # advisory | enforce — enforce blocks launches composed
 [gates.verify]        # test suite verified green before Stop (fettle verify) — OFF by default
 enabled = false
 mode = "advisory"     # advisory | enforce
-scope = "impacted"    # impacted (edited files → tests by name) | full
+scope = "full"        # full | impacted (edited files → tests by name; falls back to full)
 timeout_s = 120       # 1–3600; timeouts surface as unverified, never silently
 parallel = false      # pytest-xdist when available
 
