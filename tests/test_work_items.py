@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 import subprocess
 import sys
 from pathlib import Path
@@ -49,6 +50,34 @@ def _init_repo(tmp_path: Path) -> Path:
     subprocess.run(["git", "add", "."], cwd=repo, check=True)
     subprocess.run(["git", "commit", "-qm", "init"], cwd=repo, check=True)
     return repo
+
+
+def test_work_item_consumers_import_without_fcntl(tmp_path):
+    script = tmp_path / "import_without_fcntl.py"
+    script.write_text(
+        "import builtins\n"
+        "real_import = builtins.__import__\n"
+        "def import_without_fcntl(name, *args, **kwargs):\n"
+        "    if name == 'fcntl':\n"
+        "        raise ModuleNotFoundError(\"No module named 'fcntl'\")\n"
+        "    return real_import(name, *args, **kwargs)\n"
+        "builtins.__import__ = import_without_fcntl\n"
+        "import fettle.work_items\n"
+        "import fettle.completion_gate\n"
+        "import fettle.assurance\n"
+        "import fettle.assurance_baseline\n"
+        "import fettle.providers.work_item_provider\n"
+    )
+
+    result = subprocess.run(
+        [sys.executable, "-P", str(script)],
+        cwd=Path(__file__).parent.parent,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
 
 
 @pytest.fixture
@@ -108,13 +137,66 @@ class TestFormat:
 
 
 class TestClaims:
+    def test_claim_fails_closed_when_file_locking_is_unavailable(self, repo, monkeypatch):
+        real_import = builtins.__import__
+
+        def import_without_fcntl(name, *args, **kwargs):
+            if name == "fcntl":
+                raise ModuleNotFoundError("No module named 'fcntl'")
+            return real_import(name, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, "__import__", import_without_fcntl)
+
+        error = claim_item(str(repo), "item-windows", "sess-1", str(repo))
+
+        assert error == "cannot lock claims file: fcntl is unavailable on this platform"
+        assert load_claims(str(repo)) == {}
+
+    def test_release_preserves_claim_when_file_locking_is_unavailable(self, repo, monkeypatch):
+        assert claim_item(str(repo), "item-windows", "sess-1", str(repo)) == ""
+        common_dir = Path(subprocess.run(
+            ["git", "rev-parse", "--git-common-dir"],
+            cwd=repo,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip())
+        common_dir = common_dir if common_dir.is_absolute() else repo / common_dir
+        claims_path = common_dir / "fettle" / "claims.json"
+        before = claims_path.read_bytes()
+        real_import = builtins.__import__
+
+        def import_without_fcntl(name, *args, **kwargs):
+            if name == "fcntl":
+                raise ModuleNotFoundError("No module named 'fcntl'")
+            return real_import(name, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, "__import__", import_without_fcntl)
+
+        error = release_item(str(repo), "item-windows")
+
+        assert error == "cannot lock claims file: fcntl is unavailable on this platform"
+        assert claims_path.read_bytes() == before
+
+    def test_claim_preserves_state_when_flock_fails(self, repo, monkeypatch):
+        fcntl = pytest.importorskip("fcntl")
+
+        def unavailable_lock(*_args):
+            raise OSError("locking unavailable")
+
+        monkeypatch.setattr(fcntl, "flock", unavailable_lock)
+
+        error = claim_item(str(repo), "item-posix-error", "sess-1", str(repo))
+
+        assert error == "cannot lock claims file: locking unavailable"
+        assert load_claims(str(repo)) == {}
+
     def test_claim_and_release_lifecycle(self, repo):
         assert claim_item(str(repo), "item-x", "sess-1", str(repo)) == ""
         claims = load_claims(str(repo))
         assert claims["item-x"]["session_id"] == "sess-1"
         assert release_item(str(repo), "item-x") == ""
         assert load_claims(str(repo)) == {}
-
     def test_live_claim_refused_for_other_worktree(self, repo):
         wt, _ = create_worktree(str(repo), "wt-a", {})
         assert claim_item(str(repo), "item-y", "sess-1", str(wt)) == ""
