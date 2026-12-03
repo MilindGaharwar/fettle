@@ -871,20 +871,31 @@ class TestStopGate:
         assert "canonical verification evidence is missing" in result.message
 
     def test_new_stamp_with_tampered_canonical_sidecar_is_rejected(self, tmp_path):
+        repo = _git_repo(tmp_path)
+        tests = repo / "tests"
+        tests.mkdir()
+        (tests / "test_pass.py").write_text("def test_pass():\n    assert True\n")
+        (repo / ".fettle.toml").write_text(
+            f'[profile]\ntest_command = "{sys.executable} -m pytest tests"\n'
+        )
         src = tmp_path / "src.py"
         src.write_text("x = 1\n")
+        _commit_all(repo)
+        src.write_text("x = 2\n")
         state = tmp_path / "state" / "sess-g"
-        _write_edits(state, [str(src)])
-        repo = _passing_project(tmp_path)
+        edits = _write_edits(state, [str(src)])
+        past = time.time() - 60
+        import os
+        os.utime(edits, (past, past))
         with patch("fettle.config.state_dir", return_value=state):
-            run_verify(str(repo), _cfg(), session_id="sess-g")
+            run_verify(str(repo), _cfg(scope="full"), session_id="sess-g")
         sidecar = repo / EVIDENCE_RELPATH
         artifact = json.loads(sidecar.read_text())
         artifact["payload"]["exit_code"] = 1
         sidecar.write_text(json.dumps(artifact, sort_keys=True, separators=(",", ":")))
 
         with patch("fettle.config.state_dir", return_value=state):
-            result = run_check(_gate_ctx(tmp_path, _cfg()))
+            result = run_check(_gate_ctx(tmp_path, _cfg(scope="full")))
 
         assert result.decision == Decision.ADVISORY
         assert "tampered" in result.message

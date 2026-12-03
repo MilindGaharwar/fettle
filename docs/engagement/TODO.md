@@ -793,9 +793,10 @@ otherwise. Finding IDs refer to the plan's register.
       merged as tree-equivalent squash `0297bf9` on 2026-12-03. `unknown`
       remains advisory for one minor release; the owner decides when that
       compatibility window starts blocking.
-- [ ] E4. TR-4 First-run correctness (P0: G3, P2, P3) — secret-guard false
-      blocks; `init --dry-run` writes nothing; `explain` no longer crashes;
-      the demo runs the real engine. Independent; may be pulled forward.
+- [ ] E4. TR-4 First-run correctness (P0: G3, P2, P3) — candidate complete
+      and ready for review after rebasing onto merged TR-3: secret-guard false
+      blocks are removed; `init --dry-run` writes nothing; `explain` no longer
+      crashes; the demo runs the real engine. Mark complete only after merge.
 - [ ] E5. TR-5 Trust root — provider-neutral signed attestations, policy read
       from the base ref, assurance levels A0-A3, signed overrides, completion
       manifests and ledger checkpoints. Four rollout steps.

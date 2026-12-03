@@ -1,6 +1,6 @@
 # UAT Report: TR-4 First-Run Correctness
 
-Date: 2026-11-18 (local checkpoint; TR-3 merge still pending)
+Date: 2026-12-03 (final candidate after verified TR-3 merge)
 
 ## User flow
 
@@ -24,7 +24,7 @@ window and names the JUnit recovery action.
 | Ruff finding plus missing or broken Semgrep | Source CLI/engine | Pass: Ruff findings remain visible and aggregate status is non-pass |
 | Ordinary `env`, `/usr/bin/env`, heredoc apostrophe, and missing Read target | Installed plugin and bridge | Pass: allowed in both launch modes |
 | Secret read followed by malformed shell comment | Source, installed plugin and bridge | Pass after adversarial fix: blocked without exposing the credential |
-| UNKNOWN verification recovery | Disposable exact PR #82 integration tree | Source-level pass: valid canonical UNKNOWN is advisory with recovery text; forged UNKNOWN without canonical evidence blocks |
+| UNKNOWN verification recovery | Merged TR-3 tree, installed plugin and bridge | Pass: validated canonical UNKNOWN is advisory with recovery text in both modes; forged UNKNOWN without canonical evidence blocks |
 
 ## Adversarial review
 
@@ -49,6 +49,16 @@ The external advisory received only a sanitized behavior summary after explicit
 | Malformed config lets `check` exit 0 after a warning | Reproduced limitation; not changed by TR-4 and listed below |
 | Malformed and absent traces share one empty state | Reproduced limitation; TR-4 prevents the crash but does not add corruption diagnostics |
 
+### Final post-rebase advisory
+
+| Point | Tested outcome |
+|---|---|
+| Retained UAT may not survive the rebase | The TR-4 product commits replayed unchanged except for the required TR-3 UNKNOWN integration; fresh post-rebase owning tests cover the retained behaviors. |
+| Missing, forged, stale, or tampered evidence may weaken enforcement | A 14-case installed and unit boundary matrix passed twice; genuine UNKNOWN stayed advisory, while invalid evidence remained non-pass. |
+| Completion may accept missing or indeterminate required evidence | Twelve completion negative controls passed; missing, stale, contradictory, malformed, timed-out, or blocked required evidence did not derive complete. |
+| Mutation timeout may hide weak decision tests | No mutation credit is claimed. The attempt was marked optional before it ran, and focused block/advisory decision regressions passed twice. |
+| Baseline or warning identity may have drifted | `origin/main` still equals verified predecessor `0297bf9`; the full run reports 5,406 passed and 20 skipped; all three scan warning paths are outside the TR-4 range. |
+
 ## What this does and does not cover
 
 This package covers the seven TR-4 findings, write-free first-run preview,
@@ -60,8 +70,8 @@ axe-core checks are not applicable to this terminal and agent-hook package.
 
 ## Decision
 
-FIX FIRST at this checkpoint. Local first-run and adversarial scenarios pass,
-but the authoritative branch cannot prove canonical UNKNOWN behavior until PR
-#82 is merged and its tree identity is verified. After that rebase, both
-installed launch modes must create real canonical UNKNOWN evidence and display
-the recovery text before the decision can become SHIP.
+SHIP. PR #82 merged with the exact tested tree, and the rebased candidate
+created real canonical UNKNOWN evidence through both installed launch modes.
+Each mode remained advisory during the compatibility window and named the
+JUnit XML recovery action. The retained first-run and adversarial scenarios,
+370 owning tests, and 5,406 repository tests pass.

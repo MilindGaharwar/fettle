@@ -1,15 +1,12 @@
 {
   "schema_version": 1,
   "milestone": "trust-remediation-tr4",
-  "revision": "trust-remediation-tr4-2026-11-18-checkpoint",
+  "revision": "trust-remediation-tr4-2026-12-03-final",
   "expected_outcome": "A first-time operator receives safe, truthful, actionable behavior without hidden writes, false secret blocks, crashes, lost findings, or misleading health.",
   "observations": [
-    "Whole-tree digest evidence at $TMPDIR/phase-hl/hl13/uat-dry-run-digests.txt records identical SHA-256 values before and after profile dry-run with and without --force, including isolated project, home, and state trees.",
-    "The fresh offline wheel evidence at $TMPDIR/phase-hl/hl13/demo-wheel-offline-summary.txt records exit 0, Ruff BLE001 detection, and four passing demo tests from an empty directory.",
-    "Explain evidence at $TMPDIR/phase-hl/hl13/explain-matrix-summary.txt and fable-explain-probes.txt covers missing, empty, malformed, non-object, invalid UTF-8, directory, and valid-then-truncated traces without a crash.",
-    "The paired guard evidence at $TMPDIR/phase-hl/hl13/secret-guard-adversarial-matrix.txt proves four ordinary-safe inputs beside four near-identical blocked secret inputs.",
-    "The malformed-config matrix at $TMPDIR/phase-hl/hl13/malformed-config-matrix-summary.txt records truthful outcomes for init, check, doctor, demo, and explain.",
-    "The complete adversarial table and coverage limits are retained in docs/uat/trust-remediation-tr4.md.",
+    "The 2026-11-18 manual protocol remains the retained first-run UX evidence for dry-run persistence, offline wheel demo, explain robustness, malformed configuration, scanner degradation, and paired secret-guard behavior.",
+    "Post-merge acceptance closed the sole pending scenario: both installed plugin and bridge modes created canonical UNKNOWN evidence and displayed actionable JUnit recovery text at ~/.local/share/fettle/phases/hl15/tr4-canonical-unknown-installed.txt lines 1-2.",
+    "The artifact-backed unit flow independently confirmed the same canonical UNKNOWN contract at ~/.local/share/fettle/phases/hl15/tr4-canonical-unknown-unit.txt lines 1-2.",
     "This package changes terminal and agent-hook behavior only; browser, viewport, visual, and axe-core checks are not applicable."
   ],
   "result": "confirmed"

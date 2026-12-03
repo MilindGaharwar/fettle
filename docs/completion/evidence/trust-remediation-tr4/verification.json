@@ -1,14 +1,13 @@
 {
   "schema_version": 1,
   "milestone": "trust-remediation-tr4",
-  "revision": "trust-remediation-tr4-2026-11-18-checkpoint",
+  "revision": "trust-remediation-tr4-2026-12-03-final",
   "expected_outcome": "TR-4 first-run paths fail on the original base and pass on the candidate through source-level and shipped-hook contracts.",
   "observations": [
-    "The rebased-base run at $TMPDIR/phase-hl/hl13/tr4-base-red-full-targeted.txt reported 24 failed and 86 passed on c919605, covering all seven findings and both installed launch modes.",
-    "The expanded candidate run at $TMPDIR/phase-hl/hl13/tr4-expanded-targeted-green.txt reported 342 passed on head 14cd03f.",
-    "The Stop UNKNOWN owning suites at $TMPDIR/phase-hl/hl13/tr4-stop-unknown-owning-suites.txt reported 222 passed; both installed launch modes exercised the recovery message on the TR-2 branch shape.",
-    "The exact PR #82 disposable integration run at $TMPDIR/phase-hl/hl13/tr4-tr3-integration-focused.txt reported 38 passed: valid canonical UNKNOWN stayed advisory with recovery text and a forged stamp without canonical evidence blocked.",
-    "The real post-merge installed-path canonical UNKNOWN proof remains pending and is not inferred from the disposable source-level integration."
+    "The retained pre-rebase baseline and candidate history remain documented in the 2026-11-18 checkpoint.",
+    "After rebasing onto merged TR-3 commit 0297bf9, the artifact-backed canonical UNKNOWN unit flow passed at ~/.local/share/fettle/phases/hl15/tr4-canonical-unknown-unit.txt lines 1-2.",
+    "Both installed plugin and bridge launch modes created real canonical UNKNOWN evidence and remained advisory with the JUnit recovery action at ~/.local/share/fettle/phases/hl15/tr4-canonical-unknown-installed.txt lines 1-2.",
+    "The post-rebase expanded owning suites passed 370 tests at ~/.local/share/fettle/phases/hl15/tr4-expanded-targeted.txt lines 1-7."
   ],
   "result": "confirmed"
 }

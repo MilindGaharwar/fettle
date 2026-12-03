@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "milestone": "trust-remediation-tr4",
-  "revision": "trust-remediation-tr4-2026-11-18-checkpoint",
-  "status": "in_progress",
-  "uat_decision": "FIX_FIRST",
+  "revision": "trust-remediation-tr4-2026-12-03-final",
+  "status": "complete",
+  "uat_decision": "SHIP",
   "behavior_surfaces": [
     "agent"
   ],
@@ -13,11 +13,11 @@
       "kind": "success",
       "required": true,
       "verdict": "confirmed",
-      "observed": "The c919605 base produced 24 failures and 86 passes; current head 14cd03f produced 342 targeted passes, and the adversarial secret-read bypass is fixed through both installed modes.",
+      "observed": "The retained base reproduced all seven findings; the rebased candidate passes 370 owning tests, including the repaired adversarial secret read and both installed launch modes.",
       "evidence": {
         "path": "docs/completion/evidence/trust-remediation-tr4/verification.json",
-        "sha256": "9bb8dc220c884a2c4cf82bf5f2469448bb1277fe230cab311522e4ae91b71823",
-        "revision": "trust-remediation-tr4-2026-11-18-checkpoint"
+        "sha256": "0aeac4bd2c4be3c36f18f0531f313c46c11df5aab5e4d9099a2b99a13c3e6768",
+        "revision": "trust-remediation-tr4-2026-12-03-final"
       },
       "recovery": "Rerun the retained focused, installed-mode, and broader owning suites under isolated XDG state."
     },
@@ -30,8 +30,8 @@
       "observed": "Fresh manual UAT confirmed whole-tree write-free previews, an offline built-wheel demo, robust explain states, malformed-config outcomes, paired secret-guard behavior, and the documented coverage limits.",
       "evidence": {
         "path": "docs/completion/evidence/trust-remediation-tr4/uat.json",
-        "sha256": "af7a41d75aee2e18a7f658640a1badf73996b4cebcbf04c758f330652e9d6ac1",
-        "revision": "trust-remediation-tr4-2026-11-18-checkpoint"
+        "sha256": "afda497bc41e939bdb6507b70b56c051fee09ef7817e7d3770a2fe458253515d",
+        "revision": "trust-remediation-tr4-2026-12-03-final"
       },
       "recovery": "Repeat the fresh-repository manual protocol and both candidate-bound installed launch modes."
     },
@@ -44,8 +44,8 @@
       "observed": "Both profile dry-runs preserved the byte digest of the complete isolated project, home, and state trees; the read-only-directory probe also wrote nothing.",
       "evidence": {
         "path": "docs/completion/evidence/trust-remediation-tr4/uat.json",
-        "sha256": "af7a41d75aee2e18a7f658640a1badf73996b4cebcbf04c758f330652e9d6ac1",
-        "revision": "trust-remediation-tr4-2026-11-18-checkpoint"
+        "sha256": "afda497bc41e939bdb6507b70b56c051fee09ef7817e7d3770a2fe458253515d",
+        "revision": "trust-remediation-tr4-2026-12-03-final"
       },
       "recovery": "Rerun both profile dry-run variants against a fresh repository containing an existing config and compare SHA-256 before and after."
     },
@@ -58,8 +58,8 @@
       "observed": "Profile dry-run performs no write in normal, force, or read-only-directory cases, so it cannot leave a profile-generated partial replacement.",
       "evidence": {
         "path": "docs/completion/evidence/trust-remediation-tr4/error-paths.json",
-        "sha256": "1429b47296b8c613e1ca1365c830b47217292a6990ea7f05dd4c8408f57e2c70",
-        "revision": "trust-remediation-tr4-2026-11-18-checkpoint"
+        "sha256": "bb4302532bd58a49a3d04f92511777f6beebe8f339b607fee10ce332d5b7f5dd",
+        "revision": "trust-remediation-tr4-2026-12-03-final"
       },
       "recovery": "Repeat the dry-run preservation protocol and inspect the existing config after process termination."
     },
@@ -72,8 +72,8 @@
       "observed": "Whole-tree digest checks confirm no file, cache, lock, backup, home, or state mutation from either dry-run form.",
       "evidence": {
         "path": "docs/completion/evidence/trust-remediation-tr4/error-paths.json",
-        "sha256": "1429b47296b8c613e1ca1365c830b47217292a6990ea7f05dd4c8408f57e2c70",
-        "revision": "trust-remediation-tr4-2026-11-18-checkpoint"
+        "sha256": "bb4302532bd58a49a3d04f92511777f6beebe8f339b607fee10ce332d5b7f5dd",
+        "revision": "trust-remediation-tr4-2026-12-03-final"
       },
       "recovery": "Rerun the write-free dry-run contracts and fresh-repository digest protocol."
     },
@@ -83,11 +83,11 @@
       "required": true,
       "verdict": "confirmed",
       "evidence_type": "recovery",
-      "observed": "Malformed TOML degrades doctor, failed verification remains actionable, scanner failures retain Ruff findings, and canonical UNKNOWN recovery wording passed in a disposable exact-PR-82 integration.",
+      "observed": "Malformed TOML degrades doctor, failed verification remains actionable, scanner failures retain Ruff findings, and canonical UNKNOWN recovery passes through both real installed launch modes.",
       "evidence": {
         "path": "docs/completion/evidence/trust-remediation-tr4/error-paths.json",
-        "sha256": "1429b47296b8c613e1ca1365c830b47217292a6990ea7f05dd4c8408f57e2c70",
-        "revision": "trust-remediation-tr4-2026-11-18-checkpoint"
+        "sha256": "bb4302532bd58a49a3d04f92511777f6beebe8f339b607fee10ce332d5b7f5dd",
+        "revision": "trust-remediation-tr4-2026-12-03-final"
       },
       "recovery": "Repeat malformed-config doctor, empty-verification explain, and scanner-error CLI scenarios and verify the named next action."
     },
@@ -95,27 +95,27 @@
       "id": "canonical-unknown-installed-integration",
       "kind": "success",
       "required": true,
-      "verdict": "indeterminate",
-      "observed": "A disposable exact PR #82 source integration proved valid canonical UNKNOWN is advisory and forged UNKNOWN blocks, but the real merged-tree installed plugin and bridge paths have not run.",
+      "verdict": "confirmed",
+      "observed": "Both real installed launch modes created validated canonical UNKNOWN evidence, stayed advisory in enforce mode, and named the JUnit XML recovery action.",
       "evidence": {
         "path": "docs/completion/evidence/trust-remediation-tr4/verification.json",
-        "sha256": "9bb8dc220c884a2c4cf82bf5f2469448bb1277fe230cab311522e4ae91b71823",
-        "revision": "trust-remediation-tr4-2026-11-18-checkpoint"
+        "sha256": "0aeac4bd2c4be3c36f18f0531f313c46c11df5aab5e4d9099a2b99a13c3e6768",
+        "revision": "trust-remediation-tr4-2026-12-03-final"
       },
-      "recovery": "After PR #82 merges with exact tree identity, rebase and run real canonical UNKNOWN creation through both installed launch modes."
+      "recovery": "Rerun the artifact-backed unit flow and both installed plugin and bridge launch modes under isolated XDG state."
     },
     {
       "id": "full-regression-and-quality",
       "kind": "success",
       "required": true,
       "verdict": "confirmed",
-      "observed": "Current-head Ruff, the CI-command-compatible full suite (5,347 passed, 23 skipped), committed-range hooks, and Fettle scan are green. Checkpoint validation remains valid but incomplete only because canonical installed UNKNOWN awaits the TR-3 merge.",
+      "observed": "Post-rebase evidence is green: 370 owning tests and 5,406 repository tests passed, Ruff passed, committed hooks passed, and Fettle scan retained only three pre-existing warnings outside the TR-4 range.",
       "evidence": {
         "path": "docs/completion/evidence/trust-remediation-tr4/quality.json",
-        "sha256": "cd80b17678938ddcb8af6f1c04326f0022b185947795d993d8845a1432975cb2",
-        "revision": "trust-remediation-tr4-2026-11-18-checkpoint"
+        "sha256": "e495f256a53f5cd07570ef338e2a714ce705ee0a3db6cf47f00400180b9aebdf",
+        "revision": "trust-remediation-tr4-2026-12-03-final"
       },
-      "recovery": "Rerun the same isolated quality gates after the sequential merge gate permits the final rebase."
+      "recovery": "Rerun the isolated owning and repository suites, Ruff, committed-range hooks, Fettle scan, and strict completion validation."
     },
     {
       "id": "bounded-diagnostic-mutation-attempt",
@@ -125,8 +125,8 @@
       "observed": "The sole bounded preflight reached the 60-minute wall, exited 143, and retained tool_error. No replay, retry, or mutation credit is claimed.",
       "evidence": {
         "path": "docs/completion/evidence/trust-remediation-tr4/mutation-summary.json",
-        "sha256": "2f282ff38a5aa7688a6d314a2bfb8a7dd907cdd77eb923a0d39b12af440a2018",
-        "revision": "trust-remediation-tr4-2026-11-18-checkpoint"
+        "sha256": "12fbb3fef4f64e302197ef360f6478b9ea30ce7b4af442cad55e5c1dcc08954f",
+        "revision": "trust-remediation-tr4-2026-12-03-final"
       },
       "recovery": "No TR-4 completion recovery is required. Authoritative pull-request advisory evidence is evaluated only after the sequential merge gate permits a push."
     }

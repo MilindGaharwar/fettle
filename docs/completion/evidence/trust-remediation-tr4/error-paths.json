@@ -1,15 +1,12 @@
 {
   "schema_version": 1,
   "milestone": "trust-remediation-tr4",
-  "revision": "trust-remediation-tr4-2026-11-18-checkpoint",
+  "revision": "trust-remediation-tr4-2026-12-03-final",
   "expected_outcome": "TR-4 failure and interruption paths preserve user state and provide an accurate recovery action.",
   "observations": [
-    "Both profile dry-run variants exited 0 and preserved the SHA-256 of the complete isolated project, home, and state trees; a read-only project also remained untouched.",
-    "Malformed TOML made doctor exit 1 and report degraded; check visibly warned but exited 0, an explicit limitation not represented as a pass for stricter config enforcement.",
-    "Missing, empty, malformed, non-object, invalid UTF-8, and directory traces do not crash explain; valid entries before a truncated line remain visible.",
-    "Missing and synthetically broken Semgrep retain Ruff BLE001 findings and produce a non-pass tool-error status.",
-    "Fable reproduced an unbalanced-comment secret-read bypass. The fix recognizes shell comments before tokenization; the owning suite now reports 36 passed, including both installed modes.",
-    "Forged UNKNOWN evidence remains a post-merge integration concern on the primary branch; a disposable exact PR #82 integration blocks it, but authoritative installed-path proof is still pending."
+    "The retained 2026-11-18 error-path protocol confirms write-free dry-runs, degraded malformed-TOML doctor output, robust explain parsing, retained Ruff findings when Semgrep fails, and the repaired unbalanced-comment secret-read bypass.",
+    "Forged UNKNOWN remains blocked by the merged TR-3 canonical boundary, while genuine canonical UNKNOWN is advisory with recovery text; the real installed plugin and bridge proof passed at ~/.local/share/fettle/phases/hl15/tr4-canonical-unknown-installed.txt lines 1-2.",
+    "The post-rebase expanded owning suites passed 370 tests at ~/.local/share/fettle/phases/hl15/tr4-expanded-targeted.txt lines 1-7."
   ],
   "result": "confirmed"
 }
