@@ -1,0 +1,2048 @@
+{
+  "adviser_points": [
+    {
+      "outcome": "confirmed by 256 MB mock versus 29.266 MB plain-function discriminator.",
+      "point": "MagicMock call history is the leading retention mechanism."
+    },
+    {
+      "outcome": "all terminated; complete 90-mutant owner-test enumeration found only mutant 34 hangs.",
+      "point": "Check loop-control mutants 22, 24, 27, 30, 31 and 33."
+    },
+    {
+      "outcome": "implemented with _BoundedQueries plus direct and AST regressions.",
+      "point": "Use finite non-recording query scripts and prove overrun."
+    },
+    {
+      "outcome": "initial run exposed one missed TR-3 multiline mock; after repair, all tests terminated in 5.439 seconds at 67.953 MB.",
+      "point": "Run mutant 34 without -x to exclude order dependence."
+    }
+  ],
+  "cause": {
+    "established": "Mutant 34 changes the polling-loop break to continue, skips sleep, and repeatedly calls test doubles. unittest.mock return_value doubles retain every call, causing linear memory growth. Direct replacement with a non-recording function keeps memory flat while CPU spins.",
+    "product_cause": "The non-terminating behavior exists only in the generated mutant; no product-code change is required or authorized.",
+    "test_cause": "Unbounded recording mocks in tests/test_ci_gate.py turn the non-terminating mutant into runner-threatening memory growth.",
+    "tr3_comparison": "The same first test grows beyond 2 GB on main. TR-3 added a second unsafe return_value mock in test_edited_ok_cannot_turn_canonical_ci_failure_green but did not introduce the original cause.",
+    "unknown": "The historical hosted-run shutdown initiator remains unproven because that run retained no current-mutant or resource telemetry."
+  },
+  "engine": "mutmut 2.5.1",
+  "evidence_root": "private incident archive hl14/",
+  "head_diagnosed": "9cfa58d84a8cb8f3187b35df70592908587dbf4f",
+  "lead_measurements": {
+    "main": {
+      "command": [
+        ".venv/bin/python",
+        "-m",
+        "pytest",
+        "-x",
+        "-vv",
+        "-s",
+        "--assert=plain",
+        "tests/test_ci_gate.py"
+      ],
+      "elapsed_s": 21.707,
+      "memory_limit_mb": 2048.0,
+      "peak_rss_mb": 2102.812,
+      "returncode": -9,
+      "sample_interval_s": 0.5,
+      "termination": "memory_limit",
+      "timeout_s": 30.0
+    },
+    "plain_function_15s": {
+      "command": [
+        ".venv/bin/python",
+        "<private-evidence>/mock-retention-probe.py"
+      ],
+      "elapsed_s": 15.063,
+      "memory_limit_mb": 256.0,
+      "peak_rss_mb": 29.266,
+      "returncode": -9,
+      "sample_interval_s": 0.5,
+      "termination": "timeout",
+      "timeout_s": 15.0
+    },
+    "pr_head": {
+      "command": [
+        ".venv/bin/python",
+        "-m",
+        "pytest",
+        "-x",
+        "-vv",
+        "-s",
+        "--assert=plain",
+        "tests/test_ci_gate.py"
+      ],
+      "elapsed_s": 21.766,
+      "memory_limit_mb": 2048.0,
+      "peak_rss_mb": 2089.219,
+      "returncode": -9,
+      "sample_interval_s": 0.5,
+      "termination": "memory_limit",
+      "timeout_s": 30.0
+    },
+    "recording_mock_256mb": {
+      "command": [
+        ".venv/bin/python",
+        "<private-evidence>/mock-retention-probe.py"
+      ],
+      "elapsed_s": 1.661,
+      "memory_limit_mb": 256.0,
+      "peak_rss_mb": 345.688,
+      "returncode": -9,
+      "sample_interval_s": 0.5,
+      "termination": "memory_limit",
+      "timeout_s": 15.0
+    }
+  },
+  "manifest_digest": "2a4bcc05f46395ab7aac74f7cd85f79a01f518f532d468a31cec09e91752f888",
+  "mapped_tests": {
+    "fettle/ci_gate.py": [
+      "tests/test_ci_gate.py",
+      "tests/test_assurance_integrity.py",
+      "tests/test_assurance_record.py",
+      "tests/test_brief.py",
+      "tests/test_dispatcher_failure_visibility.py",
+      "tests/test_installed_hooks_e2e.py"
+    ]
+  },
+  "mutants": [
+    {
+      "after": "'XXshaXX'",
+      "before": "'sha'",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "7f422dbdeffa6c460d0c563ea85c717eff3b0c968bd146ecf3bf2e89a2e5edea",
+      "id": 1,
+      "line": 241,
+      "mapped_suite_measurement": {
+        "elapsed_s": 2.215,
+        "evidence": "mutant-runs/001",
+        "peak_rss_mb": 58.266,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Constant",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "None",
+      "before": "sha",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "1932ca70a35859f23d6fd55b37704e4253a79da28b298418cddbaaa75e5bb0d4",
+      "id": 2,
+      "line": 241,
+      "mapped_suite_measurement": {
+        "elapsed_s": 1.657,
+        "evidence": "mutant-runs/002",
+        "peak_rss_mb": 53.875,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Name->Constant",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "time.monotonic() - timeout_s",
+      "before": "time.monotonic() + timeout_s",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "088a027cee0c79cf71194bf17e3faf67c267cbf3984ae1846035ba44c59f3493",
+      "id": 3,
+      "line": 243,
+      "mapped_suite_measurement": {
+        "elapsed_s": 2.737,
+        "evidence": "mutant-runs/003",
+        "peak_rss_mb": 54.391,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "BinOp",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "None",
+      "before": "time.monotonic() + timeout_s",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "6da95246f8201b0cba8dbf619acd8f6ea217c1c26cbc841ed3b6e47efadbf36e",
+      "id": 4,
+      "line": 243,
+      "mapped_suite_measurement": {
+        "elapsed_s": 2.163,
+        "evidence": "mutant-runs/004",
+        "peak_rss_mb": 52.75,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "BinOp->Constant",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "None",
+      "before": "time.monotonic()",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "50946859f3d81cae3be5a3351b68aa270cd9dd2144be073de9ee5601ec0c753d",
+      "id": 5,
+      "line": 244,
+      "mapped_suite_measurement": {
+        "elapsed_s": 2.756,
+        "evidence": "mutant-runs/005",
+        "peak_rss_mb": 48.562,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Call->Constant",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "time.monotonic() - 60",
+      "before": "time.monotonic() + 60",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "9b0afce63ca880c3566816321225255c4fa2268aac07708351670da4f509c95e",
+      "id": 6,
+      "line": 247,
+      "mapped_suite_measurement": {
+        "elapsed_s": 3.277,
+        "evidence": "mutant-runs/006",
+        "peak_rss_mb": 54.125,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "BinOp",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "61",
+      "before": "60",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "4c3af08f00bb8e210c134569758e236caca9a3200f7529c374e9637e21025f75",
+      "id": 7,
+      "line": 247,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.355,
+        "evidence": "mutant-runs/007",
+        "peak_rss_mb": 246.422,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "Constant",
+      "owner_test_recheck": {
+        "elapsed_s": 4.87,
+        "evidence": "owner-test-rechecks/007",
+        "peak_rss_mb": 52.0,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "None",
+      "before": "time.monotonic() + 60",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "a1906808614d9db8f38aac883beee59cbe79ecdea9c25dd166c685f0a4d6965b",
+      "id": 8,
+      "line": 247,
+      "mapped_suite_measurement": {
+        "elapsed_s": 3.298,
+        "evidence": "mutant-runs/008",
+        "peak_rss_mb": 52.484,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "BinOp->Constant",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "'XXpendingXX'",
+      "before": "'pending'",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "ea90e536e36ca408a73cfb0ca19a8b1cfad1ef795fb1e9d5fb594d8ee054c4b1",
+      "id": 9,
+      "line": 248,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.377,
+        "evidence": "mutant-runs/009",
+        "peak_rss_mb": 248.078,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "Constant",
+      "owner_test_recheck": {
+        "elapsed_s": 4.896,
+        "evidence": "owner-test-rechecks/009",
+        "peak_rss_mb": 52.266,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "'XXXX'",
+      "before": "''",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "9087285170f646aa6001d446133e3b461d773bfbe19f38c6944f813075fb4cbe",
+      "id": 10,
+      "line": 248,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.289,
+        "evidence": "mutant-runs/010",
+        "peak_rss_mb": 376.438,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "Constant",
+      "owner_test_recheck": {
+        "elapsed_s": 4.881,
+        "evidence": "owner-test-rechecks/010",
+        "peak_rss_mb": 52.297,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "None",
+      "before": "('pending', '')",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "33a80f04fa4ae36836616acfc77b4163123981559a6d866e4332c1e072764fdf",
+      "id": 11,
+      "line": 248,
+      "mapped_suite_measurement": {
+        "elapsed_s": 1.671,
+        "evidence": "mutant-runs/011",
+        "peak_rss_mb": 48.531,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Tuple->Constant",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "None",
+      "before": "[]",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "8745eb2064c65b75a7d762e7a1595eaa6e19ebe8d823695c5264bb0fa84819f0",
+      "id": 12,
+      "line": 249,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.537,
+        "evidence": "mutant-runs/012",
+        "peak_rss_mb": 325.781,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "List->Constant",
+      "owner_test_recheck": {
+        "elapsed_s": 4.876,
+        "evidence": "owner-test-rechecks/012",
+        "peak_rss_mb": 49.25,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "False",
+      "before": "True",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "8c6d8be8745490d8eb338e8ecb9d30bb8ee5e3dffac017b1010da796c70bed59",
+      "id": 13,
+      "line": 250,
+      "mapped_suite_measurement": {
+        "elapsed_s": 1.682,
+        "evidence": "mutant-runs/013",
+        "peak_rss_mb": 54.922,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Constant",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "None",
+      "before": "_query_runs(cwd, sha)",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "d8fcd043a5cb53b44995448b45346a16617179fc50ba90becd8325829b0fc989",
+      "id": 14,
+      "line": 251,
+      "mapped_suite_measurement": {
+        "elapsed_s": 1.684,
+        "evidence": "mutant-runs/014",
+        "peak_rss_mb": 47.609,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Call->Constant",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "queried is not None",
+      "before": "queried is None",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "4b814f0fd38aa4d1b0c46c4bbd7f8df3a7e21ece7090bff4bd636f048858b4d8",
+      "id": 15,
+      "line": 252,
+      "mapped_suite_measurement": {
+        "elapsed_s": 1.684,
+        "evidence": "mutant-runs/015",
+        "peak_rss_mb": 48.109,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Compare",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "'XXoverallXX'",
+      "before": "'overall'",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "50d7826d41b1952fcd1d9d602062acd3467604e40170c9449106941d84cf0498",
+      "id": 16,
+      "line": 253,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.528,
+        "evidence": "mutant-runs/016",
+        "peak_rss_mb": 288.984,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "Constant",
+      "owner_test_recheck": {
+        "elapsed_s": 4.881,
+        "evidence": "owner-test-rechecks/016",
+        "peak_rss_mb": 52.625,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "'XXerrorXX'",
+      "before": "'error'",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "cedf56d594373b110895e01a71a9b538acb4db01004e0095f6afb64dbe3eee1d",
+      "id": 17,
+      "line": 253,
+      "mapped_suite_measurement": {
+        "elapsed_s": 2.2,
+        "evidence": "mutant-runs/017",
+        "peak_rss_mb": 54.547,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Constant",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "'XXerrorXX'",
+      "before": "'error'",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "774527a67dd9e9ac2347c1d460aa7a0296c81eb5e8ac57bafd4431bf29b80f65",
+      "id": 18,
+      "line": 253,
+      "mapped_suite_measurement": {
+        "elapsed_s": 2.216,
+        "evidence": "mutant-runs/018",
+        "peak_rss_mb": 53.594,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Constant",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "None",
+      "before": "('error', err)",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "ef976c0538ef9541d76cd696d89e7469eb379b994f5b1ef72ef2b0976b152c75",
+      "id": 19,
+      "line": 253,
+      "mapped_suite_measurement": {
+        "elapsed_s": 2.22,
+        "evidence": "mutant-runs/019",
+        "peak_rss_mb": 48.188,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Tuple->Constant",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "None",
+      "before": "queried",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "e4a1c2f95900e98abb0e821bdb65a7d2db95345b150077e16525d595f0192cac",
+      "id": 20,
+      "line": 256,
+      "mapped_suite_measurement": {
+        "elapsed_s": 1.67,
+        "evidence": "mutant-runs/020",
+        "peak_rss_mb": 53.438,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Name->Constant",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "None",
+      "before": "summarize(runs)",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "3e42b281c2e9e993ea26a4277e66f22baa7cd6b5904706507042d7e6238bb95c",
+      "id": 21,
+      "line": 257,
+      "mapped_suite_measurement": {
+        "elapsed_s": 1.686,
+        "evidence": "mutant-runs/021",
+        "peak_rss_mb": 48.891,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Call->Constant",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "overall != 'pending'",
+      "before": "overall == 'pending'",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "cdcea8613d656f4bf8fd186e5fef54385e00cb6d8c7b00524f4ecebb041e9461",
+      "id": 22,
+      "line": 258,
+      "mapped_suite_measurement": {
+        "elapsed_s": 2.21,
+        "evidence": "mutant-runs/022",
+        "peak_rss_mb": 49.547,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Compare",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "'XXpendingXX'",
+      "before": "'pending'",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "b54a17e66e17b3b348e9dd493a417ecaeaba452f879b32c44053a1aca0040e84",
+      "id": 23,
+      "line": 258,
+      "mapped_suite_measurement": {
+        "elapsed_s": 2.202,
+        "evidence": "mutant-runs/023",
+        "peak_rss_mb": 48.594,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Constant",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "overall != 'no-runs'",
+      "before": "overall == 'no-runs'",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "6bc543d71a8b5502f87367d6032cd5849f6fad47cf3df4ba9983076d2a4737b1",
+      "id": 24,
+      "line": 259,
+      "mapped_suite_measurement": {
+        "elapsed_s": 2.186,
+        "evidence": "mutant-runs/024",
+        "peak_rss_mb": 48.422,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Compare",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "'XXno-runsXX'",
+      "before": "'no-runs'",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "488edb00ab6ac8a8606afc948478ae7ea792f6031cdb504900d406bd03f9aafd",
+      "id": 25,
+      "line": 259,
+      "mapped_suite_measurement": {
+        "elapsed_s": 2.753,
+        "evidence": "mutant-runs/025",
+        "peak_rss_mb": 47.734,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Constant",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "time.monotonic() <= no_runs_grace",
+      "before": "time.monotonic() < no_runs_grace",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "e950ae09271fbdd13aecbec697c0894d15e24e26517457685f7ee5c898a08176",
+      "id": 26,
+      "line": 259,
+      "mapped_suite_measurement": {
+        "elapsed_s": 98.424,
+        "evidence": "mutant-runs/026",
+        "peak_rss_mb": 107.734,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Compare",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "overall == 'no-runs' or time.monotonic() < no_runs_grace",
+      "before": "overall == 'no-runs' and time.monotonic() < no_runs_grace",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "4ce91cafad5f5b58c4fcf7e18a403b46f39cac062c0a7ffb9ecb9a8085874456",
+      "id": 27,
+      "line": 259,
+      "mapped_suite_measurement": {
+        "elapsed_s": 2.745,
+        "evidence": "mutant-runs/027",
+        "peak_rss_mb": 55.25,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "BoolOp",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "overall == 'pending' and (overall == 'no-runs' and time.monotonic() < no_runs_grace)",
+      "before": "overall == 'pending' or (overall == 'no-runs' and time.monotonic() < no_runs_grace)",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "7835114a4a358f2d62f937131a79832b628278161a895cb6550d21d1c8fd1165",
+      "id": 28,
+      "line": 258,
+      "mapped_suite_measurement": {
+        "elapsed_s": 2.761,
+        "evidence": "mutant-runs/028",
+        "peak_rss_mb": 51.172,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "BoolOp",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "None",
+      "before": "overall == 'pending' or (overall == 'no-runs' and time.monotonic() < no_runs_grace)",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "53c9c46db2dab7509d305f22148449afd04b173846b001e63da7a5a7b3622626",
+      "id": 29,
+      "line": 258,
+      "mapped_suite_measurement": {
+        "elapsed_s": 3.296,
+        "evidence": "mutant-runs/029",
+        "peak_rss_mb": 51.156,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "BoolOp->Constant",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "still_waiting",
+      "before": "not still_waiting",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "c030dbb0bc4fd6b22fc8d37c1965eebde80a31853e5fdca7f7bf5951a2fcbf53",
+      "id": 30,
+      "line": 261,
+      "mapped_suite_measurement": {
+        "elapsed_s": 2.197,
+        "evidence": "mutant-runs/030",
+        "peak_rss_mb": 50.312,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "UnaryOp->Name",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "wait",
+      "before": "not wait",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "c25859c78aeef360e9bbad4f4a91ed3a43d6fa09c750f33fc021d10949a1ea99",
+      "id": 31,
+      "line": 261,
+      "mapped_suite_measurement": {
+        "elapsed_s": 2.186,
+        "evidence": "mutant-runs/031",
+        "peak_rss_mb": 48.297,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "UnaryOp->Name",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "time.monotonic() > deadline",
+      "before": "time.monotonic() >= deadline",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "c0550046d86d873c4448076bfe9c5d48a809cf6681a9f77785f6c58a9bee4de7",
+      "id": 32,
+      "line": 261,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.506,
+        "evidence": "mutant-runs/032",
+        "peak_rss_mb": 266.734,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "Compare",
+      "owner_test_recheck": {
+        "elapsed_s": 4.875,
+        "evidence": "owner-test-rechecks/032",
+        "peak_rss_mb": 50.312,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "not still_waiting and (not wait) or time.monotonic() >= deadline",
+      "before": "not still_waiting or not wait or time.monotonic() >= deadline",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "c512be1555de1ea48fdef11708b6f42319cc32e7ad0c044024b2e941e631327f",
+      "id": 33,
+      "line": 261,
+      "mapped_suite_measurement": {
+        "elapsed_s": 2.75,
+        "evidence": "mutant-runs/033",
+        "peak_rss_mb": 53.734,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "BoolOp",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "continue",
+      "before": "break",
+      "classification": "hangs_with_memory_growth",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "844350375963921df448a1a1b5d2c95ead4f1f66e484d4b85a1e5d06463c3e98",
+      "id": 34,
+      "line": 262,
+      "mapped_suite_measurement": {
+        "elapsed_s": 21.766,
+        "evidence": "known-lead-direct-pytest",
+        "peak_rss_mb": 2089.219,
+        "returncode": -9,
+        "termination": "memory_limit"
+      },
+      "operator": "Break->Continue",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "progress is None",
+      "before": "progress is not None",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "e9c4cc005e0fe71afc32bf641afb57607f51f4e02144dd96fa2eb69394e708a6",
+      "id": 35,
+      "line": 263,
+      "mapped_suite_measurement": {
+        "elapsed_s": 2.197,
+        "evidence": "mutant-runs/035",
+        "peak_rss_mb": 52.5,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Compare",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "time.monotonic() + start",
+      "before": "time.monotonic() - start",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "01f2647856cbba1edecd97851cdf333ac82dad3e8cd3b0fb6e1773c97d95c29d",
+      "id": 36,
+      "line": 264,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.424,
+        "evidence": "mutant-runs/036",
+        "peak_rss_mb": 336.219,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "BinOp",
+      "owner_test_recheck": {
+        "elapsed_s": 4.871,
+        "evidence": "owner-test-rechecks/036",
+        "peak_rss_mb": 52.781,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "None",
+      "before": "int(time.monotonic() - start)",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "b218da8d9b04900f5dfa3c17a981355fdd6179b0522e1f027512803b4c52c2af",
+      "id": 37,
+      "line": 264,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.544,
+        "evidence": "mutant-runs/037",
+        "peak_rss_mb": 258.875,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "Call->Constant",
+      "owner_test_recheck": {
+        "elapsed_s": 4.837,
+        "evidence": "owner-test-rechecks/037",
+        "peak_rss_mb": 50.828,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "2",
+      "before": "1",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "471a4c2a88dfe347567aa211d030d67f6ca8d8b0657fdca556bc0307c593eb35",
+      "id": 38,
+      "line": 265,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.362,
+        "evidence": "mutant-runs/038",
+        "peak_rss_mb": 264.391,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "Constant",
+      "owner_test_recheck": {
+        "elapsed_s": 4.863,
+        "evidence": "owner-test-rechecks/038",
+        "peak_rss_mb": 52.562,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "'XXstatusXX'",
+      "before": "'status'",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "2fc84dc241d4aed4cdaf8f22e4639be62907ba4f05a793709ae27e7f6a5c33d3",
+      "id": 39,
+      "line": 265,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.544,
+        "evidence": "mutant-runs/039",
+        "peak_rss_mb": 389.391,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "Constant",
+      "owner_test_recheck": {
+        "elapsed_s": 4.849,
+        "evidence": "owner-test-rechecks/039",
+        "peak_rss_mb": 52.266,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "r.get('status') != 'completed'",
+      "before": "r.get('status') == 'completed'",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "0b6d0b9402392671493d7b6f44e078444c7d0b1a8825abf47e6cb3389a7a03c9",
+      "id": 40,
+      "line": 265,
+      "mapped_suite_measurement": {
+        "elapsed_s": 2.743,
+        "evidence": "mutant-runs/040",
+        "peak_rss_mb": 53.75,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Compare",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "'XXcompletedXX'",
+      "before": "'completed'",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "3882715f40df14cc40f768fcbc55fa7e41b03e90f8b06e2a615fdae6423baf65",
+      "id": 41,
+      "line": 265,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.341,
+        "evidence": "mutant-runs/041",
+        "peak_rss_mb": 253.875,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "Constant",
+      "owner_test_recheck": {
+        "elapsed_s": 4.885,
+        "evidence": "owner-test-rechecks/041",
+        "peak_rss_mb": 82.25,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "None",
+      "before": "sum((1 for r in runs if r.get('status') == 'completed'))",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "708997728d2b7f5c375e269d0083e0e89f6db13a52308a06e6aff795ddacae77",
+      "id": 42,
+      "line": 265,
+      "mapped_suite_measurement": {
+        "elapsed_s": 2.747,
+        "evidence": "mutant-runs/042",
+        "peak_rss_mb": 54.641,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Call->Constant",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "f'XX{done}/{len(runs)} runs completedXX'",
+      "before": "f'{done}/{len(runs)} runs completed'",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "df50d47352516ae81034aa0bbd5a72504e00476b800c7761e2995a15fbeda743",
+      "id": 43,
+      "line": 267,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.403,
+        "evidence": "mutant-runs/043",
+        "peak_rss_mb": 333.766,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "JoinedStr",
+      "owner_test_recheck": {
+        "elapsed_s": 4.851,
+        "evidence": "owner-test-rechecks/043",
+        "peak_rss_mb": 52.844,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "'XXwaiting for runs to appearXX'",
+      "before": "'waiting for runs to appear'",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "a3b55d84cc8941a89b41bca5c08ae85450a3a7bad2ac8a3a9576122957816341",
+      "id": 44,
+      "line": 268,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.449,
+        "evidence": "mutant-runs/044",
+        "peak_rss_mb": 344.875,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "Constant",
+      "owner_test_recheck": {
+        "elapsed_s": 4.854,
+        "evidence": "owner-test-rechecks/044",
+        "peak_rss_mb": 51.031,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "None",
+      "before": "f'{done}/{len(runs)} runs completed' if runs else 'waiting for runs to appear'",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "1477279f50dbf8fc7dc4099f8488f82cfac16031d4f874c3ecb8a20896dec962",
+      "id": 45,
+      "line": 266,
+      "mapped_suite_measurement": {
+        "elapsed_s": 2.744,
+        "evidence": "mutant-runs/045",
+        "peak_rss_mb": 48.188,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "IfExp->Constant",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "f'XX  \u2026 {state} ({elapsed}s elapsed, next poll in {poll_s}s)XX'",
+      "before": "f'  \u2026 {state} ({elapsed}s elapsed, next poll in {poll_s}s)'",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "e09dfbcb3ec0ac7ab2de7618f2ac65971359c4195b01ec667aab0020c3002adf",
+      "id": 46,
+      "line": 270,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.291,
+        "evidence": "mutant-runs/046",
+        "peak_rss_mb": 308.344,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "JoinedStr",
+      "owner_test_recheck": {
+        "elapsed_s": 4.877,
+        "evidence": "owner-test-rechecks/046",
+        "peak_rss_mb": 51.375,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "1.0",
+      "before": "0.0",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "61654b634949379bb35e25b5d2ed727fc3b822d3c18ab4072f0fa48b150bb33c",
+      "id": 47,
+      "line": 271,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.29,
+        "evidence": "mutant-runs/047",
+        "peak_rss_mb": 331.828,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "Constant",
+      "owner_test_recheck": {
+        "elapsed_s": 4.869,
+        "evidence": "owner-test-rechecks/047",
+        "peak_rss_mb": 51.75,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "deadline + time.monotonic()",
+      "before": "deadline - time.monotonic()",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "2a1340c0ded7a7748c0cd5f58a716f9b9a99e511650a0f9972dbb4a1b51c0852",
+      "id": 48,
+      "line": 271,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.142,
+        "evidence": "mutant-runs/048",
+        "peak_rss_mb": 256.156,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "BinOp",
+      "owner_test_recheck": {
+        "elapsed_s": 4.863,
+        "evidence": "owner-test-rechecks/048",
+        "peak_rss_mb": 50.812,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "overall != 'pending'",
+      "before": "overall == 'pending'",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "b29a688676625d8e39f74d63c93c6aa9bb0a6036fcc66092c7124ba47e672f05",
+      "id": 49,
+      "line": 273,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.17,
+        "evidence": "mutant-runs/049",
+        "peak_rss_mb": 252.672,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "Compare",
+      "owner_test_recheck": {
+        "elapsed_s": 4.852,
+        "evidence": "owner-test-rechecks/049",
+        "peak_rss_mb": 46.609,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "'XXpendingXX'",
+      "before": "'pending'",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "05d1b6b742f495d6cc1798d687e2829e5e6aa92f7f416bc04aa8de200c43ab5e",
+      "id": 50,
+      "line": 273,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.159,
+        "evidence": "mutant-runs/050",
+        "peak_rss_mb": 292.25,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "Constant",
+      "owner_test_recheck": {
+        "elapsed_s": 4.878,
+        "evidence": "owner-test-rechecks/050",
+        "peak_rss_mb": 52.828,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "overall == 'pending' or wait",
+      "before": "overall == 'pending' and wait",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "0ae1305d02d77f35c85d9c527fb07edaa3a1aadf21b9fd5f824000d34ac6fe81",
+      "id": 51,
+      "line": 273,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.113,
+        "evidence": "mutant-runs/051",
+        "peak_rss_mb": 272.422,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "BoolOp",
+      "owner_test_recheck": {
+        "elapsed_s": 4.886,
+        "evidence": "owner-test-rechecks/051",
+        "peak_rss_mb": 51.031,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "f'XXCI still pending after {timeout_s}s \u2014 {detail}XX'",
+      "before": "f'CI still pending after {timeout_s}s \u2014 {detail}'",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "b095e9062ba43e156ad49f2050401b7edb50a299560b08649a4990109b47fd0c",
+      "id": 52,
+      "line": 274,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.371,
+        "evidence": "mutant-runs/052",
+        "peak_rss_mb": 282.422,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "JoinedStr",
+      "owner_test_recheck": {
+        "elapsed_s": 4.861,
+        "evidence": "owner-test-rechecks/052",
+        "peak_rss_mb": 47.922,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "None",
+      "before": "f'CI still pending after {timeout_s}s \u2014 {detail}'",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "049c348138bb6c9e29ab3bc8d14662fda4d880288d6e2bb217fb83f9a1c4216a",
+      "id": 53,
+      "line": 274,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.107,
+        "evidence": "mutant-runs/053",
+        "peak_rss_mb": 320.203,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "JoinedStr->Constant",
+      "owner_test_recheck": {
+        "elapsed_s": 4.846,
+        "evidence": "owner-test-rechecks/053",
+        "peak_rss_mb": 51.5,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "'XXoverallXX'",
+      "before": "'overall'",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "13a28c26c5962929a84b95c1ba35e87bcf53fbbb744ceb9c9f56ee4c0b5387de",
+      "id": 54,
+      "line": 276,
+      "mapped_suite_measurement": {
+        "elapsed_s": 1.688,
+        "evidence": "mutant-runs/054",
+        "peak_rss_mb": 50.719,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Constant",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "None",
+      "before": "overall",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "2a1798872fb25949007d4d04970a9382e93f65381b153bfdbb95f402759746b8",
+      "id": 55,
+      "line": 276,
+      "mapped_suite_measurement": {
+        "elapsed_s": 1.671,
+        "evidence": "mutant-runs/055",
+        "peak_rss_mb": 47.578,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Name->Constant",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "'XXokXX'",
+      "before": "'ok'",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "359845fcb239a13c3001f2597407044b6a9002b6ee819334101902048fe124ce",
+      "id": 56,
+      "line": 277,
+      "mapped_suite_measurement": {
+        "elapsed_s": 1.668,
+        "evidence": "mutant-runs/056",
+        "peak_rss_mb": 47.906,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Constant",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "overall != 'success'",
+      "before": "overall == 'success'",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "4ce8ff94a19a6ab584b23cbd1bc543ac0c410d54b49912f023f4303c9f9f3440",
+      "id": 57,
+      "line": 277,
+      "mapped_suite_measurement": {
+        "elapsed_s": 1.683,
+        "evidence": "mutant-runs/057",
+        "peak_rss_mb": 50.953,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Compare",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "'XXsuccessXX'",
+      "before": "'success'",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "166ec1cd38ed081d7ef523f496a2ad27f6398ef44c9841e9f8b2f4290f59f7d4",
+      "id": 58,
+      "line": 277,
+      "mapped_suite_measurement": {
+        "elapsed_s": 1.684,
+        "evidence": "mutant-runs/058",
+        "peak_rss_mb": 52.938,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Constant",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "None",
+      "before": "overall == 'success'",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "66fc94be947dac74920d4011f8e57141512b07389b5345b33ffdec2386f821b3",
+      "id": 59,
+      "line": 277,
+      "mapped_suite_measurement": {
+        "elapsed_s": 1.685,
+        "evidence": "mutant-runs/059",
+        "peak_rss_mb": 51.078,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Compare->Constant",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "'XXrunsXX'",
+      "before": "'runs'",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "b21d84b44c1647cd6254402252a6b8e6a4c8e68134d64788ac354db8288bee4e",
+      "id": 60,
+      "line": 278,
+      "mapped_suite_measurement": {
+        "elapsed_s": 1.678,
+        "evidence": "mutant-runs/060",
+        "peak_rss_mb": 47.984,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Constant",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "'XXidXX'",
+      "before": "'id'",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "294372860a81da015a5a32ae4d967fa5dd4a18a63eff2a743046eb80c21c9999",
+      "id": 61,
+      "line": 280,
+      "mapped_suite_measurement": {
+        "elapsed_s": 1.671,
+        "evidence": "mutant-runs/061",
+        "peak_rss_mb": 47.938,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Constant",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "'XXdatabaseIdXX'",
+      "before": "'databaseId'",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "eff6059626188d73cac2dd7bff967db7b7b8bf0b5d8317f3ef596ffcb2d766d7",
+      "id": 62,
+      "line": 280,
+      "mapped_suite_measurement": {
+        "elapsed_s": 1.681,
+        "evidence": "mutant-runs/062",
+        "peak_rss_mb": 53.766,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Constant",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "'XXnameXX'",
+      "before": "'name'",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "b203e01e835f91880690ce1b1ab05c9e4b5c06cd9efbca857ce1b77512673e25",
+      "id": 63,
+      "line": 281,
+      "mapped_suite_measurement": {
+        "elapsed_s": 4.868,
+        "evidence": "mutant-runs/063",
+        "peak_rss_mb": 59.531,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Constant",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "'XXworkflowNameXX'",
+      "before": "'workflowName'",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "f95acbc0af387def1d74b71454ece451b10781f52e164423455f976cb4b9f465",
+      "id": 64,
+      "line": 281,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.106,
+        "evidence": "mutant-runs/064",
+        "peak_rss_mb": 252.812,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "Constant",
+      "owner_test_recheck": {
+        "elapsed_s": 4.885,
+        "evidence": "owner-test-rechecks/064",
+        "peak_rss_mb": 52.547,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "'XXXX'",
+      "before": "''",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "2bd7e0b1bb5fa502e672a0939efcd8bdb8dadfd47accc5932cdc4d70b5aa876d",
+      "id": 65,
+      "line": 281,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.103,
+        "evidence": "mutant-runs/065",
+        "peak_rss_mb": 339.562,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "Constant",
+      "owner_test_recheck": {
+        "elapsed_s": 5.582,
+        "evidence": "owner-test-rechecks/065",
+        "peak_rss_mb": 53.562,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "'XXstatusXX'",
+      "before": "'status'",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "63adf0c17cd454f4e3af96fd13892e39d256a3fd9e9756e305065b2c5ec07eca",
+      "id": 66,
+      "line": 282,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.574,
+        "evidence": "mutant-runs/066",
+        "peak_rss_mb": 381.312,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "Constant",
+      "owner_test_recheck": {
+        "elapsed_s": 4.88,
+        "evidence": "owner-test-rechecks/066",
+        "peak_rss_mb": 46.438,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "'XXstatusXX'",
+      "before": "'status'",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "237811055bb613b226a04560d352eef9ee6e90661e4098ea86f70a6bca063732",
+      "id": 67,
+      "line": 282,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.147,
+        "evidence": "mutant-runs/067",
+        "peak_rss_mb": 238.531,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "Constant",
+      "owner_test_recheck": {
+        "elapsed_s": 4.857,
+        "evidence": "owner-test-rechecks/067",
+        "peak_rss_mb": 48.516,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "'XXXX'",
+      "before": "''",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "ae807fc0b25e97d9045bbc197118097088853adadcb0b0ccef8b1f897a150dbf",
+      "id": 68,
+      "line": 282,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.089,
+        "evidence": "mutant-runs/068",
+        "peak_rss_mb": 382.047,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "Constant",
+      "owner_test_recheck": {
+        "elapsed_s": 4.868,
+        "evidence": "owner-test-rechecks/068",
+        "peak_rss_mb": 52.422,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "'XXconclusionXX'",
+      "before": "'conclusion'",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "d3ae1e4ed1080144d32afa29ab9e3c171a63fa5689d948e4bb981f59c2ddb00b",
+      "id": 69,
+      "line": 283,
+      "mapped_suite_measurement": {
+        "elapsed_s": 5.452,
+        "evidence": "mutant-runs/069",
+        "peak_rss_mb": 61.172,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Constant",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "'XXconclusionXX'",
+      "before": "'conclusion'",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "458f8cc08bea1ec737f30eb6694ad094d72412aa0b57e86d28b82904af350e62",
+      "id": 70,
+      "line": 283,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.181,
+        "evidence": "mutant-runs/070",
+        "peak_rss_mb": 262.578,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "Constant",
+      "owner_test_recheck": {
+        "elapsed_s": 4.889,
+        "evidence": "owner-test-rechecks/070",
+        "peak_rss_mb": 50.344,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "'XXXX'",
+      "before": "''",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "066dc01bf6fb13d51d3fb6f33ceffb321dd5e049871858f4748b895c29dbd771",
+      "id": 71,
+      "line": 283,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.256,
+        "evidence": "mutant-runs/071",
+        "peak_rss_mb": 327.078,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "Constant",
+      "owner_test_recheck": {
+        "elapsed_s": 4.867,
+        "evidence": "owner-test-rechecks/071",
+        "peak_rss_mb": 52.359,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "'XXurlXX'",
+      "before": "'url'",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "bbcd8349d7379dd132a200df62df8d95ec16c5ab7e1242605af879a1a9a70138",
+      "id": 72,
+      "line": 284,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.031,
+        "evidence": "mutant-runs/072",
+        "peak_rss_mb": 324.25,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "Constant",
+      "owner_test_recheck": {
+        "elapsed_s": 4.867,
+        "evidence": "owner-test-rechecks/072",
+        "peak_rss_mb": 46.516,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "'XXurlXX'",
+      "before": "'url'",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "a82ab76c51d3b1c43b4ec5ef85c9668710c6c96a85d68e2021289de3a5585f8d",
+      "id": 73,
+      "line": 284,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.035,
+        "evidence": "mutant-runs/073",
+        "peak_rss_mb": 259.75,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "Constant",
+      "owner_test_recheck": {
+        "elapsed_s": 4.88,
+        "evidence": "owner-test-rechecks/073",
+        "peak_rss_mb": 52.078,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "'XXXX'",
+      "before": "''",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "f94da79d0884dacdd0ff4ee8627be4774ca52ec9dcff35255b91a9a6df7b7724",
+      "id": 74,
+      "line": 284,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.367,
+        "evidence": "mutant-runs/074",
+        "peak_rss_mb": 328.0,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "Constant",
+      "owner_test_recheck": {
+        "elapsed_s": 4.87,
+        "evidence": "owner-test-rechecks/074",
+        "peak_rss_mb": 51.062,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "None",
+      "before": "[{'id': r.get('databaseId'), 'name': r.get('workflowName', ''), 'status': r.get('status', ''), 'conclusion': r.get('conclusion', ''), 'url': r.get('url', '')} for r in runs]",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "7ec597211bc463f808f7160231ba490b669d2bd54fec3e878a94430f070e7f98",
+      "id": 75,
+      "line": 278,
+      "mapped_suite_measurement": {
+        "elapsed_s": 1.675,
+        "evidence": "mutant-runs/075",
+        "peak_rss_mb": 47.766,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "ListComp->Constant",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "overall == 'success'",
+      "before": "overall != 'success'",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "5a0c63251d6822e6c21dc83190ada95394fca4fab774bdf76eb2f5d8bf688cfb",
+      "id": 76,
+      "line": 288,
+      "mapped_suite_measurement": {
+        "elapsed_s": 2.216,
+        "evidence": "mutant-runs/076",
+        "peak_rss_mb": 53.359,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Compare",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "'XXsuccessXX'",
+      "before": "'success'",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "8e4a22b39691feba1e6f57c35e9e312985b165ffde5bc97f7e53aa9f75bef438",
+      "id": 77,
+      "line": 288,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.342,
+        "evidence": "mutant-runs/077",
+        "peak_rss_mb": 338.953,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "Constant",
+      "owner_test_recheck": {
+        "elapsed_s": 4.876,
+        "evidence": "owner-test-rechecks/077",
+        "peak_rss_mb": 52.391,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "'XXerrorXX'",
+      "before": "'error'",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "2f9bdbef8fdbdfec09eff330af848add7c9b3280b673bf8f16c10767d6268a37",
+      "id": 78,
+      "line": 289,
+      "mapped_suite_measurement": {
+        "elapsed_s": 2.218,
+        "evidence": "mutant-runs/078",
+        "peak_rss_mb": 59.844,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Constant",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "None",
+      "before": "detail",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "e7ce83495bbfb5729490dd651bfce06c8312e82c4ced9410b3d30f6f02fa62f4",
+      "id": 79,
+      "line": 289,
+      "mapped_suite_measurement": {
+        "elapsed_s": 2.211,
+        "evidence": "mutant-runs/079",
+        "peak_rss_mb": 53.672,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Name->Constant",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "overall != 'failure'",
+      "before": "overall == 'failure'",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "1ec65c1136a62f347af5dbe79bb2f26c70a0f34b97ffeeff5a80aef237cfdac9",
+      "id": 80,
+      "line": 290,
+      "mapped_suite_measurement": {
+        "elapsed_s": 2.189,
+        "evidence": "mutant-runs/080",
+        "peak_rss_mb": 48.094,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Compare",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "'XXfailureXX'",
+      "before": "'failure'",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "d1bee4d2c06206487a7e650d94b15bcf633e73c71700b8c7d0a9e7ddd4b9e914",
+      "id": 81,
+      "line": 290,
+      "mapped_suite_measurement": {
+        "elapsed_s": 2.196,
+        "evidence": "mutant-runs/081",
+        "peak_rss_mb": 48.188,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Constant",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "'XXconclusionXX'",
+      "before": "'conclusion'",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "ee9020a9971e9d7dca8c63526c8c66013c0a37ecaf20dd0fca567aca90f57b6d",
+      "id": 82,
+      "line": 292,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.414,
+        "evidence": "mutant-runs/082",
+        "peak_rss_mb": 254.938,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "Constant",
+      "owner_test_recheck": {
+        "elapsed_s": 5.408,
+        "evidence": "owner-test-rechecks/082",
+        "peak_rss_mb": 50.75,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "r.get('conclusion') in _GREEN_CONCLUSIONS",
+      "before": "r.get('conclusion') not in _GREEN_CONCLUSIONS",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "2f87458939f9df7babece64232ca0e9dd2f6fc049ebd65cec20d31fbdf5bd1bf",
+      "id": 83,
+      "line": 292,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.411,
+        "evidence": "mutant-runs/083",
+        "peak_rss_mb": 257.953,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "Compare",
+      "owner_test_recheck": {
+        "elapsed_s": 4.862,
+        "evidence": "owner-test-rechecks/083",
+        "peak_rss_mb": 52.812,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "None",
+      "before": "next((r for r in runs if r.get('conclusion') not in _GREEN_CONCLUSIONS), None)",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "0fbbb1859404093005d0803badce79920a19bda284edfa269f1e068ee75de781",
+      "id": 84,
+      "line": 291,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.476,
+        "evidence": "mutant-runs/084",
+        "peak_rss_mb": 316.844,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "Call->Constant",
+      "owner_test_recheck": {
+        "elapsed_s": 4.883,
+        "evidence": "owner-test-rechecks/084",
+        "peak_rss_mb": 51.672,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "'XXreproduceXX'",
+      "before": "'reproduce'",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "d53383d8b46769bee697a7821461776947f318a125a9ff5f602f1abcb97ac0c3",
+      "id": 85,
+      "line": 295,
+      "mapped_suite_measurement": {
+        "elapsed_s": 2.209,
+        "evidence": "mutant-runs/085",
+        "peak_rss_mb": 53.656,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Constant",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "red and {}",
+      "before": "red or {}",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "849553ae1b47cd1ec797420c69b9422b4ff10925493bca5ba44a9afe06aefea7",
+      "id": 86,
+      "line": 295,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.418,
+        "evidence": "mutant-runs/086",
+        "peak_rss_mb": 252.781,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "BoolOp",
+      "owner_test_recheck": {
+        "elapsed_s": 4.855,
+        "evidence": "owner-test-rechecks/086",
+        "peak_rss_mb": 51.344,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "'XXdatabaseIdXX'",
+      "before": "'databaseId'",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "bb7c2ef8a74e359ea97b2fd690aba02e988ee6aa4a05fef4e352922a4652d254",
+      "id": 87,
+      "line": 295,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.391,
+        "evidence": "mutant-runs/087",
+        "peak_rss_mb": 264.078,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "Constant",
+      "owner_test_recheck": {
+        "elapsed_s": 5.403,
+        "evidence": "owner-test-rechecks/087",
+        "peak_rss_mb": 47.094,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "None",
+      "before": "_ingest_failure(cwd, (red or {}).get('databaseId'))",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "5667d2f5ac79999d8559bead891584daf5a69c810510309b40feb8e553c631c5",
+      "id": 88,
+      "line": 295,
+      "mapped_suite_measurement": {
+        "elapsed_s": 2.227,
+        "evidence": "mutant-runs/088",
+        "peak_rss_mb": 54.656,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Call->Constant",
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "'XXtsXX'",
+      "before": "'ts'",
+      "classification": "terminates_owner_tests_mapped_tail_truncated",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "6f9fcde31ffec5501a3b750cd930b3d61e4d683fa41d2212eb9b35fba225a4cf",
+      "id": 89,
+      "line": 296,
+      "mapped_suite_measurement": {
+        "elapsed_s": 120.297,
+        "evidence": "mutant-runs/089",
+        "peak_rss_mb": 256.484,
+        "returncode": -9,
+        "termination": "timeout"
+      },
+      "operator": "Constant",
+      "owner_test_recheck": {
+        "elapsed_s": 5.422,
+        "evidence": "owner-test-rechecks/089",
+        "peak_rss_mb": 51.281,
+        "returncode": 0,
+        "termination": "exited"
+      },
+      "symbol": "run_ci_status"
+    },
+    {
+      "after": "None",
+      "before": "time.time()",
+      "classification": "terminates",
+      "file": "fettle/ci_gate.py",
+      "fingerprint": "8ff4a04bbc087d72443e3ca6397771ad62c824213a00e197ea66b880df5208ec",
+      "id": 90,
+      "line": 296,
+      "mapped_suite_measurement": {
+        "elapsed_s": 3.243,
+        "evidence": "mutant-runs/090",
+        "peak_rss_mb": 54.562,
+        "returncode": 1,
+        "termination": "exited"
+      },
+      "operator": "Call->Constant",
+      "symbol": "run_ci_status"
+    }
+  ],
+  "repair": {
+    "acceptance": "All known hanging paths terminate below 30 seconds and 500 MB with failing assertions.",
+    "commit": "2cf107b",
+    "description": "Replace every _query_runs recording mock with a finite non-recording scripted callable; add direct budget and AST regression tests.",
+    "mutant34_mapped_x_result": {
+      "command": [
+        ".venv/bin/python",
+        "-m",
+        "pytest",
+        "-x",
+        "-q",
+        "--assert=plain",
+        "tests/test_ci_gate.py",
+        "tests/test_assurance_integrity.py",
+        "tests/test_assurance_record.py",
+        "tests/test_brief.py",
+        "tests/test_dispatcher_failure_visibility.py",
+        "tests/test_installed_hooks_e2e.py"
+      ],
+      "elapsed_s": 1.649,
+      "memory_limit_mb": 2048.0,
+      "peak_rss_mb": 48.953,
+      "returncode": 1,
+      "sample_interval_s": 0.5,
+      "termination": "exited",
+      "timeout_s": 120.0
+    },
+    "mutant34_owner_no_x_result": {
+      "command": [
+        ".venv/bin/python",
+        "-m",
+        "pytest",
+        "-q",
+        "--assert=plain",
+        "tests/test_ci_gate.py"
+      ],
+      "elapsed_s": 5.439,
+      "memory_limit_mb": 2048.0,
+      "peak_rss_mb": 67.953,
+      "returncode": 1,
+      "sample_interval_s": 0.5,
+      "termination": "exited",
+      "timeout_s": 120.0
+    }
+  },
+  "revision": "trust-remediation-tr3-2026-11-18",
+  "schema_version": 1,
+  "watchdog": {
+    "memory_limit_mb": 2048,
+    "proof": "hl14/watchdog-proof/result.json",
+    "sample_interval_s": 0.5,
+    "timeout_s": 120
+  }
+}

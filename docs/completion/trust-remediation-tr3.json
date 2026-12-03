@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "milestone": "trust-remediation-tr3",
+  "revision": "trust-remediation-tr3-2026-11-18",
+  "scope_digest_version": 2,
+  "scope_digest": "e196b8aaf115e3c9319d7b2d429ad2052e30e3a502ea7e9f4d3e188a6e5b8845",
+  "status": "complete",
+  "uat_decision": "SHIP",
+  "criteria": [
+    {
+      "id": "canonical-counted-verification",
+      "kind": "success",
+      "required": true,
+      "verdict": "confirmed",
+      "observed": "Canonical evidence owns verification and CI outcomes; the post-Fable focused suite reports 402 passed, including both installed launch modes.",
+      "evidence": {
+        "path": "docs/completion/evidence/trust-remediation-tr3/verification.json",
+        "sha256": "4add5988bd0af99b9f55adad47b3d8a78f2038051e734ea5be54057aab688a33",
+        "revision": "trust-remediation-tr3-2026-11-18"
+      },
+      "recovery": "Rerun the focused TR-3, verify, CI, assurance, brief, quality, baseline, and installed-hook suites under isolated XDG state."
+    },
+    {
+      "id": "installed-and-cli-uat",
+      "kind": "success",
+      "required": true,
+      "verdict": "confirmed",
+      "observed": "Automated installed-path attacks pass in both modes, all 20 Fable outcomes are retained, and current-candidate manual CLI UAT passes counted, skipped, uncounted, and stale-status flows.",
+      "evidence": {
+        "path": "docs/completion/evidence/trust-remediation-tr3/uat.json",
+        "sha256": "844c1f93e3b3e17380c49b37ec29308fe3f246d1cd879ca570c2ce798c39939c",
+        "revision": "trust-remediation-tr3-2026-11-18"
+      },
+      "recovery": "Repeat the manual protocol in docs/uat/trust-remediation-tr3.md and retain the transcript under the phase evidence directory."
+    },
+    {
+      "id": "full-regression-and-quality",
+      "kind": "success",
+      "required": true,
+      "verdict": "confirmed",
+      "observed": "Focused and full tests, CI-pinned Ruff, diff checks, committed-range pre-commit, and Fettle scan pass; the scan retains only three inherited warning-level findings.",
+      "evidence": {
+        "path": "docs/completion/evidence/trust-remediation-tr3/quality.json",
+        "sha256": "3f8f3ff657e21718567a4de7decb593b2b6a7f42d7e9d9a66ea5e2757680b5eb",
+        "revision": "trust-remediation-tr3-2026-11-18"
+      },
+      "recovery": "Rerun the same isolated gates after the sequential merge gate permits the final rebase."
+    },
+    {
+      "id": "candidate-range-precommit",
+      "kind": "success",
+      "required": true,
+      "verdict": "confirmed",
+      "observed": "pre-commit run --from-ref origin/main --to-ref f21b4c7b3faca14f55574c7650958e1f9fa5f256 passed on the final evidence candidate range.",
+      "evidence": {
+        "path": "docs/completion/evidence/trust-remediation-tr3/quality.json",
+        "sha256": "3f8f3ff657e21718567a4de7decb593b2b6a7f42d7e9d9a66ea5e2757680b5eb",
+        "revision": "trust-remediation-tr3-2026-11-18"
+      },
+      "recovery": "Rerun the same committed-range gate after the sequential merge gate permits the final rebase."
+    },
+    {
+      "id": "shard-113-bounded-test-fixtures",
+      "kind": "success",
+      "required": true,
+      "verdict": "confirmed",
+      "observed": "The 2026-12-02 bounded diagnosis identified mutant 34 as the sole owner-test hang: recording mocks grew beyond 2 GB, while a plain function stayed flat. Finite non-recording query scripts now make the mutant fail by assertion in 5.439 seconds at 67.953 MB without relying on pytest -x.",
+      "evidence": {
+        "path": "docs/completion/evidence/trust-remediation-tr3/shard-113-diagnosis.json",
+        "sha256": "be4bcbf5a9170da1031bdce7eb36fe41566d40654943da658822b01b82d91808",
+        "revision": "trust-remediation-tr3-2026-11-18"
+      },
+      "recovery": "Rerun mutant fingerprint 844350375963921df448a1a1b5d2c95ead4f1f66e484d4b85a1e5d06463c3e98 under the retained process-group watchdog against tests/test_ci_gate.py."
+    },
+    {
+      "id": "bounded-diagnostic-mutation-attempt",
+      "kind": "success",
+      "required": false,
+      "verdict": "indeterminate",
+      "observed": "The earlier bounded current-candidate preflight timed out after 900 seconds and remains a non-pass. The separately owner-authorized 2026-12-02 shard-113 diagnosis is non-evidentiary for the pull-request gate and claims no gate credit.",
+      "evidence": {
+        "path": "docs/completion/evidence/trust-remediation-tr3/mutation-summary.json",
+        "sha256": "49a21613fd4cc96a9e913f6b1abc068f7c3c0ed12a4ed4c45fa9f34e7d547600",
+        "revision": "trust-remediation-tr3-2026-11-18"
+      },
+      "recovery": "No TR-3 completion recovery is required. Authoritative pull-request advisory evidence is evaluated only after the sequential merge gate permits a push."
+    }
+  ]
+}
