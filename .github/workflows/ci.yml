@@ -251,7 +251,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "ledger concurrency and interruption tests failed" }
           & $python -m pytest tests/test_mutation_test.py -q -k "mutmut_process_timeout_restores or mutmut_process_stops_descendants_after_leader_exits or windows_ or unconfirmed_tree_termination"
           if ($LASTEXITCODE -ne 0) { throw "mutation worker lifecycle tests failed" }
-          & $python -m pytest tests/test_work_items.py -q -k "imports_without_fcntl or locking_is_unavailable"
+          & $python -m pytest tests/test_work_items.py -q -k "work_item_consumers_import_without_fcntl or claim_fails_closed_when_file_locking_is_unavailable"
           if ($LASTEXITCODE -ne 0) { throw "Windows work-item import and lock tests failed" }
           & $python -m fettle demo
           if ($LASTEXITCODE -ne 0) { throw "offline demo failed" }
