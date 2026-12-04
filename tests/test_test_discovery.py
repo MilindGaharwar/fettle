@@ -31,6 +31,18 @@ def test_discovers_test_directory(tmp_path):
     assert "tests" in config.test_roots
 
 
+def test_test_directory_without_pytest_configuration_has_no_command(tmp_path):
+    tests_dir = tmp_path / "tests"
+    tests_dir.mkdir()
+    (tests_dir / "test_app.py").write_text("def test_x(): pass\n")
+
+    config = discover_test_config(str(tmp_path))
+
+    assert config.test_roots == ["tests"]
+    assert config.framework is None
+    assert config.command == ""
+
+
 def test_discovers_tox_configuration(tmp_path):
     (tmp_path / "tox.ini").write_text("[tox]\nenvlist = py311\n[testenv]\ncommands = pytest\n")
     config = discover_test_config(str(tmp_path))

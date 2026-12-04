@@ -161,6 +161,70 @@ def test_registered_hook_commands_block_baseline_cases(
 
 
 @pytest.mark.parametrize("mode", ("plugin", "bridge"))
+@pytest.mark.parametrize(
+    "command",
+    (
+        "sed -n 1p secret.txt",
+        "cat *.txt",
+        "cat $PWD/secret.txt;",
+        "grep token secret.txt",
+        "echo ok\ncat secret.txt",
+        "sudo -u root cat secret.txt",
+        "cat <secret.txt",
+    ),
+)
+def test_registered_hook_commands_block_secret_read_variants(
+    installed_hook_repo, mode, command,
+):
+    root, env = installed_hook_repo
+
+    result = _run(
+        _command(mode), _payload("claude_code", "pre_bash", root, command=command), root, env
+    )
+
+    assert result.returncode == 2, result.stderr
+    output = json.loads(result.stdout)
+    assert output["decision"] == "block"
+    assert "synthetic-test-credential" not in output["reason"]
+
+
+@pytest.mark.parametrize("mode", ("plugin", "bridge"))
+@pytest.mark.parametrize(
+    "command",
+    (
+        "ls; env",
+        "echo $(env)",
+        "bash -lc env",
+        "cat<creds.txt",
+        "cat creds.txt 'unterminated",
+        "bash -lc 'cat creds.txt'",
+        "time cat creds.txt",
+        "cp creds.txt x && cat x",
+        "grep -f creds.txt notes.txt",
+        "sed -f creds.txt notes.txt",
+    ),
+)
+def test_registered_hook_commands_block_returned_parser_bypasses(
+    installed_hook_repo, mode, command,
+):
+    root, env = installed_hook_repo
+    synthetic_key = "AKIA" + "1234567890ABCDEF"
+    (root / "creds.txt").write_text(
+        synthetic_key + "\n-----BEGIN PRIVATE KEY-----\n", encoding="utf-8"
+    )
+    (root / "notes.txt").write_text("harmless notes\n", encoding="utf-8")
+
+    result = _run(
+        _command(mode), _payload("claude_code", "pre_bash", root, command=command), root, env
+    )
+
+    assert result.returncode == 2, result.stderr
+    output = json.loads(result.stdout)
+    assert output["decision"] == "block"
+    assert synthetic_key not in output["reason"]
+
+
+@pytest.mark.parametrize("mode", ("plugin", "bridge"))
 def test_registered_hook_commands_fail_closed_when_budget_expires(
     installed_hook_repo, mode,
 ):
@@ -560,7 +624,9 @@ def test_registered_stop_reports_but_does_not_block_uncounted_success(
     result = _stop_hook_session(mode, root, env, session)
 
     assert result.returncode == 0, result.stderr
-    assert "last verification evidence is unknown" in json.loads(result.stdout)["systemMessage"]
+    message = json.loads(result.stdout)["systemMessage"]
+    assert "test command exited 0 but no test count is available" in message
+    assert "set [gates.verify] report to a JUnit XML path" in message
 
 
 @pytest.mark.parametrize("mode", ("plugin", "bridge"))

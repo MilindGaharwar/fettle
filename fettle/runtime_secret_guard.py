@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import base64
 import binascii
+import glob
+import os
 import re
-import shlex
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -33,8 +34,18 @@ _PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
 )
 _BASE64 = re.compile(r"(?<![A-Za-z0-9+/=])[A-Za-z0-9+/]{32,}={0,2}(?![A-Za-z0-9+/=])")
-_ENV_DUMP = re.compile(r"(?<![\w-])(?:[\w./-]*/)?(?:env|printenv)(?![\w-])", re.IGNORECASE)
-_READ_COMMANDS = frozenset({"cat", "head", "tail", "less", "more", "strings"})
+_READ_COMMANDS = frozenset({"cat", "grep", "head", "less", "more", "sed", "strings", "tail"})
+_COMMAND_WRAPPERS = frozenset({"command", "env", "exec", "nohup", "sudo", "time", "xargs"})
+_SUDO_OPTIONS_WITH_VALUE = frozenset({"-C", "-D", "-g", "-h", "-p", "-R", "-r", "-T", "-t", "-u"})
+_WRAPPER_OPTIONS_WITH_VALUE = {
+    "env": frozenset({"-C", "--chdir", "-S", "--split-string", "-u", "--unset"}),
+    "exec": frozenset({"-a"}),
+    "sudo": _SUDO_OPTIONS_WITH_VALUE,
+    "xargs": frozenset({"-a", "--arg-file", "-d", "--delimiter", "-E", "--eof", "-I", "--replace", "-L", "--max-lines", "-n", "--max-args", "-P", "--max-procs", "-s", "--max-chars"}),
+}
+_RESERVED_WORDS = frozenset({"!", "do", "elif", "else", "if", "then", "until", "while"})
+_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=.*$", re.DOTALL)
+_DEFERRED_ENV_EXPANSION = re.compile(r"\$(?:env\b|\{env(?:\W|$))")
 
 
 @dataclass(frozen=True)
@@ -90,7 +101,7 @@ def redact_secrets(text: str) -> str:
 
 
 def _scan_file(path: Path) -> list[SecretLocation]:
-    if path.is_dir():
+    if not path.is_file():
         return []
     return find_secret_locations(path.read_text(encoding="utf-8", errors="replace"), str(path))
 
@@ -103,26 +114,322 @@ def _block(location: SecretLocation) -> CheckResult:
     return CheckResult.block(message)
 
 
-def _shell_paths(command: str, cwd: Path) -> list[Path]:
-    try:
-        words = shlex.split(command)
-    except ValueError as exc:
-        raise ValueError("malformed shell command") from exc
-    paths: list[Path] = []
-    for index, word in enumerate(words[:-1]):
-        if Path(word).name in {"bash", "sh", "zsh"} and words[index + 1] == "-c":
-            if index + 2 < len(words):
-                paths.extend(_shell_paths(words[index + 2], cwd))
-    if not any(Path(word).name in _READ_COMMANDS for word in words):
-        return paths
-    for word in words:
-        candidate = Path(word)
-        if word.startswith("-"):
+def _shell_segments(command: str) -> list[list[str]]:
+    """Tokenize bounded shell segments, retaining useful words after malformed quotes."""
+    segments: list[list[str]] = []
+    words: list[str] = []
+    word: list[str] = []
+    quote = ""
+    escaped = False
+    output_redirect = False
+    redirect_has_text = False
+    grouping_depth = 0
+
+    def finish_word() -> None:
+        if word and not output_redirect:
+            words.append("".join(word))
+        word.clear()
+
+    def finish_segment() -> None:
+        finish_word()
+        if words:
+            segments.append(words.copy())
+        words.clear()
+
+    index = 0
+    while index < len(command):
+        char = command[index]
+        if escaped:
+            if not output_redirect:
+                word.append(char)
+            escaped = False
+            index += 1
             continue
-        candidate = candidate if candidate.is_absolute() else cwd / candidate
-        if candidate.is_file():
-            paths.append(candidate)
+        if char == "\\" and quote != "'":
+            escaped = True
+            index += 1
+            continue
+        if quote:
+            if char == quote:
+                quote = ""
+            elif quote == '"' and command.startswith("$(", index):
+                finish_segment()
+                quote = ""
+                grouping_depth += 1
+                index += 2
+                continue
+            elif quote == '"' and char == "`":
+                finish_segment()
+                quote = ""
+                index += 1
+                continue
+            elif not output_redirect:
+                word.append(char)
+            index += 1
+            continue
+        if char in {"'", '"'}:
+            quote = char
+            index += 1
+            continue
+        if char == "#" and (index == 0 or command[index - 1].isspace()):
+            finish_segment()
+            while index < len(command) and command[index] != "\n":
+                index += 1
+            output_redirect = False
+            continue
+        if command.startswith("$(", index):
+            finish_segment()
+            output_redirect = False
+            redirect_has_text = False
+            grouping_depth += 1
+            index += 2
+            continue
+        if char == "`":
+            finish_segment()
+            output_redirect = False
+            redirect_has_text = False
+            index += 1
+            continue
+        if char in "({" and not word:
+            finish_segment()
+            output_redirect = False
+            redirect_has_text = False
+            grouping_depth += 1
+            index += 1
+            continue
+        if (
+            char == ")"
+            and (grouping_depth or not word or (words and words[0] == "case"))
+        ) or (char == "}" and grouping_depth):
+            finish_segment()
+            output_redirect = False
+            redirect_has_text = False
+            grouping_depth = max(0, grouping_depth - 1)
+            index += 1
+            continue
+        if char in ";&|\n":
+            finish_segment()
+            output_redirect = False
+            index += 1
+            continue
+        if char == ">":
+            if word and all(part.isdigit() for part in word):
+                word.clear()
+            else:
+                finish_word()
+            output_redirect = True
+            redirect_has_text = False
+            index += 1
+            if index < len(command) and command[index] == ">":
+                index += 1
+            if index < len(command) and command[index] == "&":
+                index += 1
+                while index < len(command) and command[index].isdigit():
+                    index += 1
+                output_redirect = False
+            continue
+        if char == "<":
+            finish_word()
+            output_redirect = False
+            redirect_has_text = False
+            index += 1
+            read_write = index < len(command) and command[index] == ">"
+            if read_write:
+                index += 1
+            heredoc = index < len(command) and command[index] == "<"
+            while heredoc and index < len(command) and command[index] == "<":
+                index += 1
+            if heredoc:
+                output_redirect = True
+            else:
+                words.append("<")
+            continue
+        if char.isspace():
+            finish_word()
+            if not output_redirect or redirect_has_text:
+                output_redirect = False
+                redirect_has_text = False
+        elif not output_redirect:
+            word.append(char)
+        else:
+            redirect_has_text = True
+        index += 1
+    finish_segment()
+    return segments
+
+
+def _reader_operands(words: list[str]) -> list[str]:
+    """Return possible file operands for one reader invocation."""
+    command_name = Path(words[0]).name
+    if command_name not in {"grep", "sed"}:
+        return [word for word in words[1:] if not word.startswith("-")]
+
+    file_options: list[str] = []
+    positional: list[str] = []
+    explicit_expression = False
+    options_with_value = frozenset({"-A", "-B", "-C", "-d", "-D", "-m", "--after-context", "--before-context", "--context", "--devices", "--directories", "--max-count"})
+    index = 1
+    while index < len(words):
+        word = words[index]
+        if word == "--":
+            positional.extend(words[index + 1 :])
+            break
+        if word in {"-f", "--file"} and index + 1 < len(words):
+            file_options.append(words[index + 1])
+            explicit_expression = True
+            index += 2
+            continue
+        if word.startswith("--file="):
+            file_options.append(word.split("=", 1)[1])
+            explicit_expression = True
+            index += 1
+            continue
+        if word.startswith("-f") and len(word) > 2:
+            file_options.append(word[2:])
+            explicit_expression = True
+            index += 1
+            continue
+        if word.startswith("-") and not word.startswith("--") and "f" in word[1:]:
+            file_options.append(words[index + 1])
+            explicit_expression = True
+            index += 2
+            continue
+        if word in {"-e", "--regexp", "--expression"} and index + 1 < len(words):
+            explicit_expression = True
+            index += 2
+            continue
+        if word.startswith(("--regexp=", "--expression=")):
+            explicit_expression = True
+            index += 1
+            continue
+        if word.startswith("-e") and len(word) > 2:
+            explicit_expression = True
+            index += 1
+            continue
+        if word.startswith("-") and not word.startswith("--") and "e" in word[1:]:
+            explicit_expression = True
+            if word.endswith("e") and index + 1 < len(words):
+                index += 2
+            else:
+                index += 1
+            continue
+        option_name = word.split("=", 1)[0]
+        if option_name in options_with_value:
+            index += 1 if "=" in word else 2
+            continue
+        if word.startswith("-"):
+            index += 1
+            continue
+        positional.append(word)
+        index += 1
+    if positional and not explicit_expression:
+        positional.pop(0)
+    return [*file_options, *positional]
+
+
+def _input_redirections(words: list[str]) -> tuple[list[str], list[str]]:
+    """Separate bounded input-redirection targets from command words."""
+    command_words: list[str] = []
+    targets: list[str] = []
+    index = 0
+    while index < len(words):
+        if words[index] == "<" and index + 1 < len(words):
+            targets.append(words[index + 1])
+            index += 2
+            continue
+        command_words.append(words[index])
+        index += 1
+    return command_words, targets
+
+
+def _unwrap_command(words: list[str]) -> list[str]:
+    """Remove bounded command wrappers and their options."""
+    words = words.copy()
+    while words and (_ASSIGNMENT.match(words[0]) or words[0] in _RESERVED_WORDS or Path(words[0]).name in _COMMAND_WRAPPERS):
+        if _ASSIGNMENT.match(words[0]) or words[0] in _RESERVED_WORDS:
+            words.pop(0)
+            continue
+        wrapper = Path(words.pop(0)).name
+        original = words.copy()
+        if wrapper == "command" and words and words[0] in {"-v", "-V"}:
+            return []
+        if wrapper == "env" and words and words[0] in {"--help", "--version"}:
+            return []
+        while words and (words[0].startswith("-") or (wrapper == "env" and _ASSIGNMENT.match(words[0]))):
+            option = words.pop(0)
+            option_name = option.split("=", 1)[0]
+            if option_name in _WRAPPER_OPTIONS_WITH_VALUE.get(wrapper, ()) and "=" not in option and words:
+                words.pop(0)
+        if wrapper == "env" and not words:
+            return ["env", *original]
+    return words
+
+
+def _existing_paths(operands: list[str], cwd: Path) -> list[Path]:
+    paths: list[Path] = []
+    for word in operands:
+        expanded = os.path.expanduser(word.replace("$PWD", str(cwd)).replace("${PWD}", str(cwd)))
+        expanded = os.path.expandvars(expanded)
+        pattern = Path(expanded)
+        pattern = pattern if pattern.is_absolute() else cwd / pattern
+        matches = glob.glob(str(pattern))
+        paths.extend(Path(value) for value in matches or [str(pattern)] if Path(value).is_file())
     return paths
+
+
+def _shell_paths(command: str, cwd: Path) -> list[Path]:
+    words_by_segment = _shell_segments(command)
+    paths: list[Path] = []
+    for words in words_by_segment:
+        command_words, redirections = _input_redirections(words)
+        paths.extend(_existing_paths(redirections, cwd))
+        normalized = _unwrap_command(command_words)
+        if not normalized:
+            continue
+        command_name = Path(normalized[0]).name
+        if command_name in {"bash", "sh", "zsh"}:
+            for index, option in enumerate(normalized[1:-1], start=1):
+                if option.startswith("-") and not option.startswith("--") and "c" in option[1:]:
+                    nested = next((word for word in normalized[index + 1 :] if word != "--" and not word.startswith("-")), None)
+                    if nested is not None:
+                        paths.extend(_shell_paths(nested, cwd))
+                    break
+            continue
+        if command_name in _READ_COMMANDS:
+            paths.extend(_existing_paths(_reader_operands(normalized), cwd))
+        elif command_name == "cp":
+            paths.extend(_existing_paths(command_words[1:], cwd))
+    return paths
+
+
+def _environment_dump(command: str) -> bool:
+    """Return whether any bounded shell segment dumps the environment."""
+    if _DEFERRED_ENV_EXPANSION.search(command):
+        return True
+    for segment in _shell_segments(command):
+        command_words, _redirections = _input_redirections(segment)
+        words = _unwrap_command(command_words)
+        if not words:
+            continue
+        command_name = Path(words[0]).name.lower()
+        if command_name in {"bash", "sh", "zsh"}:
+            for index, option in enumerate(words[1:-1], start=1):
+                if option.startswith("-") and not option.startswith("--") and "c" in option[1:]:
+                    nested = next((word for word in words[index + 1 :] if word != "--" and not word.startswith("-")), None)
+                    if nested is not None and _environment_dump(nested):
+                        return True
+                    break
+            continue
+        operands = words[1:]
+        if command_name in {"env", "printenv"}:
+            return True
+        if (
+            (command_name == "export" and operands == ["-p"])
+            or (command_name == "set" and not operands)
+            or (command_name == "declare" and operands in (["-p"], ["-x"]))
+        ):
+            return True
+    return False
 
 
 def _input_paths(ctx: HookContext) -> list[Path]:
@@ -154,7 +461,7 @@ def run_check(ctx: HookContext) -> CheckResult:
             command = ctx.tool_input.get("command")
             if not isinstance(command, str):
                 raise ValueError("shell request has no command")
-            if _ENV_DUMP.search(command):
+            if _environment_dump(command):
                 return _block(SecretLocation("<environment>", 1, "Environment credential dump"))
             inline = find_secret_locations(command, "<command>")
             if inline:

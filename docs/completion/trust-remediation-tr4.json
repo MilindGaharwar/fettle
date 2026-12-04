@@ -1,0 +1,134 @@
+{
+  "schema_version": 1,
+  "milestone": "trust-remediation-tr4",
+  "revision": "trust-remediation-tr4-2026-12-04-hl17-repair",
+  "status": "complete",
+  "uat_decision": "SHIP",
+  "behavior_surfaces": [
+    "agent"
+  ],
+  "criteria": [
+    {
+      "id": "first-run-contracts",
+      "kind": "success",
+      "required": true,
+      "verdict": "confirmed",
+      "observed": "Head 578d763 reproduced all 26 returned S-1/S-2/S-3 commands; the repair passes 128 source guard tests, 34 focused installed-mode cases, a 154-command differential corpus, and 496 broader owning tests.",
+      "evidence": {
+        "path": "docs/completion/evidence/trust-remediation-tr4/verification.json",
+        "sha256": "85fb9c3f792000f5b24bdeb4dd22954f565a7717b0a19438c1404429672cee13",
+        "revision": "trust-remediation-tr4-2026-12-04-hl17-repair"
+      },
+      "recovery": "Rerun the retained focused, installed-mode, and broader owning suites under isolated XDG state."
+    },
+    {
+      "id": "manual-cli-and-hook-uat",
+      "kind": "success",
+      "required": true,
+      "verdict": "confirmed",
+      "evidence_type": "uat",
+      "observed": "Fresh terminal and installed-hook UAT confirms truthful dry-run and scan status, bounded secret-read blocks, safe-command controls, and documented TR-6 limits.",
+      "evidence": {
+        "path": "docs/completion/evidence/trust-remediation-tr4/uat.json",
+        "sha256": "50a60b0179473d4929858641446ccc8f0cab42e6b9a44a083ff4bd67f4388488",
+        "revision": "trust-remediation-tr4-2026-12-04-hl17-repair"
+      },
+      "recovery": "Repeat the fresh-repository manual protocol and both candidate-bound installed launch modes."
+    },
+    {
+      "id": "dry-run-persistence",
+      "kind": "success",
+      "required": true,
+      "verdict": "confirmed",
+      "evidence_type": "persistence",
+      "observed": "Both profile dry-runs preserved the byte digest of the complete isolated project, home, and state trees; the read-only-directory probe also wrote nothing.",
+      "evidence": {
+        "path": "docs/completion/evidence/trust-remediation-tr4/uat.json",
+        "sha256": "50a60b0179473d4929858641446ccc8f0cab42e6b9a44a083ff4bd67f4388488",
+        "revision": "trust-remediation-tr4-2026-12-04-hl17-repair"
+      },
+      "recovery": "Rerun both profile dry-run variants against a fresh repository containing an existing config and compare SHA-256 before and after."
+    },
+    {
+      "id": "interruption-and-partial-write-safety",
+      "kind": "error_path",
+      "required": true,
+      "verdict": "confirmed",
+      "evidence_type": "interruption",
+      "observed": "Profile dry-run performs no write in normal, force, or read-only-directory cases, so it cannot leave a profile-generated partial replacement.",
+      "evidence": {
+        "path": "docs/completion/evidence/trust-remediation-tr4/error-paths.json",
+        "sha256": "ff21efde1d7d6d982ad32698d5df00e63a0ab27d6502f8ebde361a17f50d74bb",
+        "revision": "trust-remediation-tr4-2026-12-04-hl17-repair"
+      },
+      "recovery": "Repeat the dry-run preservation protocol and inspect the existing config after process termination."
+    },
+    {
+      "id": "partial-write-avoidance",
+      "kind": "error_path",
+      "required": true,
+      "verdict": "confirmed",
+      "evidence_type": "partial_write",
+      "observed": "Whole-tree digest checks confirm no file, cache, lock, backup, home, or state mutation from either dry-run form.",
+      "evidence": {
+        "path": "docs/completion/evidence/trust-remediation-tr4/error-paths.json",
+        "sha256": "ff21efde1d7d6d982ad32698d5df00e63a0ab27d6502f8ebde361a17f50d74bb",
+        "revision": "trust-remediation-tr4-2026-12-04-hl17-repair"
+      },
+      "recovery": "Rerun the write-free dry-run contracts and fresh-repository digest protocol."
+    },
+    {
+      "id": "actionable-recovery",
+      "kind": "error_path",
+      "required": true,
+      "verdict": "confirmed",
+      "evidence_type": "recovery",
+      "observed": "Scanner failure is explicitly incomplete without false clean wording; malformed configuration and canonical UNKNOWN recovery remain actionable.",
+      "evidence": {
+        "path": "docs/completion/evidence/trust-remediation-tr4/error-paths.json",
+        "sha256": "ff21efde1d7d6d982ad32698d5df00e63a0ab27d6502f8ebde361a17f50d74bb",
+        "revision": "trust-remediation-tr4-2026-12-04-hl17-repair"
+      },
+      "recovery": "Repeat malformed-config doctor, empty-verification explain, and scanner-error CLI scenarios and verify the named next action."
+    },
+    {
+      "id": "canonical-unknown-installed-integration",
+      "kind": "success",
+      "required": true,
+      "verdict": "confirmed",
+      "observed": "Both real installed launch modes created validated canonical UNKNOWN evidence, stayed advisory in enforce mode, and named the JUnit XML recovery action.",
+      "evidence": {
+        "path": "docs/completion/evidence/trust-remediation-tr4/verification.json",
+        "sha256": "85fb9c3f792000f5b24bdeb4dd22954f565a7717b0a19438c1404429672cee13",
+        "revision": "trust-remediation-tr4-2026-12-04-hl17-repair"
+      },
+      "recovery": "Rerun the artifact-backed unit flow and both installed plugin and bridge launch modes under isolated XDG state."
+    },
+    {
+      "id": "full-regression-and-quality",
+      "kind": "success",
+      "required": true,
+      "verdict": "confirmed",
+      "observed": "Fresh repair evidence is green: 496 owning tests, all 5,554 collected repository tests accounted for as 5,534 passed and 20 skipped, and Ruff passed under isolated state; remaining local shipping gates are run before push.",
+      "evidence": {
+        "path": "docs/completion/evidence/trust-remediation-tr4/quality.json",
+        "sha256": "0294780f1f843fd225747ea1d4ff6edd2b28df85dc588adcce028db4df2994a5",
+        "revision": "trust-remediation-tr4-2026-12-04-hl17-repair"
+      },
+      "recovery": "Rerun the isolated owning and repository suites, Ruff, committed-range hooks, Fettle scan, and strict completion validation."
+    },
+    {
+      "id": "bounded-diagnostic-mutation-attempt",
+      "kind": "success",
+      "required": false,
+      "verdict": "indeterminate",
+      "observed": "The sole bounded preflight reached the 60-minute wall, exited 143, and retained tool_error. No replay, retry, or mutation credit is claimed.",
+      "evidence": {
+        "path": "docs/completion/evidence/trust-remediation-tr4/mutation-summary.json",
+        "sha256": "1a3c07199f0ba0c40549538aa1d7de8447c621dcc8c7a7eae413df966ebe32c4",
+        "revision": "trust-remediation-tr4-2026-12-04-hl17-repair"
+      },
+      "recovery": "No TR-4 completion recovery is required. Authoritative pull-request advisory evidence is evaluated only after the sequential merge gate permits a push."
+    }
+  ]
+}

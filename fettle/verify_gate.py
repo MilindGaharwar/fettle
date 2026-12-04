@@ -958,9 +958,15 @@ def run_check(ctx: HookContext) -> CheckResult:
                 evidence_result = validate_canonical_evidence(str(ctx.cwd), ctx.config, stamp)
                 if evidence_result.validity != Validity.VALID:
                     problem = f"canonical verification evidence is {evidence_result.validity.value}"
+                elif evidence_result.result_state == ResultState.UNKNOWN:
+                    advisory_unknown = True
+                    problem = (
+                        "last verification evidence is unknown: the test command "
+                        "exited 0 but no test count is available; set "
+                        "[gates.verify] report to a JUnit XML path"
+                    )
                 elif evidence_result.result_state != ResultState.PASS:
                     problem = f"last verification evidence is {evidence_result.result_state.value}"
-                    advisory_unknown = evidence_result.result_state == ResultState.UNKNOWN
 
     if not problem:
         return CheckResult.allow()

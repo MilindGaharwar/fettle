@@ -35,6 +35,15 @@ class TestExplainEntry:
         assert "Tool error" in output
         assert "fettle doctor" in output
 
+    def test_failed_verification_without_findings_has_recovery(self):
+        entry = {"hook": "verify", "status": "violation", "tool": "pytest",
+                 "timestamp": "2026-01-01T00:00:00", "findings": []}
+
+        output = explain_entry(entry)
+
+        assert "Verification failed" in output
+        assert "fettle verify" in output
+
     def test_config_error_entry(self):
         entry = {"hook": "dispatcher", "status": "config_error",
                  "timestamp": "2026-01-01T00:00:00", "findings": []}

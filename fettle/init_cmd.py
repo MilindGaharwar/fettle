@@ -472,12 +472,14 @@ def run_init(repo_root: Path, *, tools: bool = False, dry_run: bool = False) -> 
 _MARKS = {"ok": "ok ", "created": "new", "skipped": "-- ", "action": "!! ", "error": "ERR"}
 
 
-def print_steps(steps: list[Step]) -> None:
+def print_steps(steps: list[Step], *, dry_run: bool = False) -> None:
     print("── fettle init ──\n")
     for s in steps:
         print(f"[{_MARKS.get(s.status, '?')}] {s.name:<20} {s.detail}")
     actions = [s for s in steps if s.status == "action"]
     if actions:
         print(f"\n{len(actions)} step(s) need your attention (marked !!).")
+    elif dry_run:
+        print("\n✓ Preview complete. No changes made.")
     else:
         print("\n✓ Fettle is wired. `fettle doctor` verifies the environment.")

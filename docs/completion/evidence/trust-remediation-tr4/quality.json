@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "milestone": "trust-remediation-tr4",
+  "revision": "trust-remediation-tr4-2026-12-04-hl17-repair",
+  "expected_outcome": "The repaired TR-4 candidate passes repository lint, every collected repository test under the required watchdog, the Fettle quality scan, applicable hooks, and completion validation.",
+  "observations": [
+    "Ruff passed for every edited Python file under the worktree virtual environment.",
+    "Pytest collected 5,554 tests; the corrected full run passed 5,534 with 20 skips under fresh XDG state and source-first PYTHONPATH at ~/.local/share/fettle/phases/hl17/full-suite-2.txt.",
+    "The broader TR-4 owning suite passed 496 tests at ~/.local/share/fettle/phases/hl17/tr4-owning-suite-3.txt.",
+    "The first full run's 39 failures were classified as a missing virtualenv PATH for workflow subprocesses; the unchanged suite passed after the environment correction and no product code was changed for them.",
+    "Fettle boundary scan reports the same 12 canonical fixture findings as archived main@0297bf9 and zero new identities at ~/.local/share/fettle/phases/hl17/fettle-check-differential.json; committed-range and pre-push hooks remain required after commit."
+  ],
+  "result": "confirmed"
+}

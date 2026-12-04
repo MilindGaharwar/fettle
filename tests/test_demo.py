@@ -5,6 +5,8 @@ import sys
 from pathlib import Path
 
 from fettle import demo
+from fettle.quality_scan import ToolScanResult
+from fettle.result import ResultStatus
 
 
 EXPECTED_OUTPUT = """\
@@ -19,7 +21,7 @@ EXPECTED_OUTPUT = """\
 
 [2/4] VIOLATION DETECTED
    broad-except-no-reraise  demo_project/calculator.py:4
-   Rule: rules/llm-antipatterns.yml
+   Engine: Ruff (BLE001)
 
 [3/4] REPAIR APPLIED
 
@@ -39,10 +41,31 @@ def test_demo_completes_with_stable_output(capsys):
     assert capsys.readouterr().out == EXPECTED_OUTPUT
 
 
+def test_demo_detection_comes_from_scan_engine(monkeypatch, capsys):
+    calls = []
+
+    def detect(target):
+        calls.append(target)
+        findings = (
+            [{"file": str(target), "line": 4, "rule": "BLE001", "message": "broad exception"}]
+            if "except Exception:" in Path(target).read_text()
+            else []
+        )
+        status = ResultStatus.VIOLATION if findings else ResultStatus.PASS
+        return ToolScanResult("ruff", status, findings)
+
+    monkeypatch.setattr(demo, "execute_ruff", detect)
+
+    assert demo.run_demo() == 0
+    assert len(calls) == 2
+    assert "Engine: Ruff (BLE001)" in capsys.readouterr().out
+
+
 def test_demo_output_is_byte_identical_across_processes(tmp_path):
     command = [sys.executable, "-m", "fettle", "demo"]
-    first = subprocess.run(command, cwd=tmp_path, capture_output=True, check=False, timeout=20)
-    second = subprocess.run(command, cwd=tmp_path, capture_output=True, check=False, timeout=20)
+    env = {**os.environ, "PYTHONPATH": str(Path(__file__).parents[1])}
+    first = subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, check=False, timeout=20)
+    second = subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, check=False, timeout=20)
 
     assert first.returncode == second.returncode == 0
     assert first.stdout == second.stdout == EXPECTED_OUTPUT.encode()

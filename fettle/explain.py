@@ -43,6 +43,10 @@ def explain_entry(entry: dict, *, detailed: bool = False, json_output: bool = Fa
     if status == "pass":
         lines.append("  Outcome: No issues found — edit was allowed.")
     elif status == "violation":
+        if hook == "verify" and not findings:
+            lines.append("  Outcome: Verification failed.")
+            lines.append("  To recover: run `fettle verify` and fix the reported test failure.")
+            return "\n".join(lines)
         lines.append(f"  Outcome: {len(findings)} violation(s) found.")
         for f in findings[:5]:
             code = f.get("code", "")
