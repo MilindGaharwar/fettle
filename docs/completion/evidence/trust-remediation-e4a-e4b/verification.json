@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "milestone": "trust-remediation-e4a-e4b",
+  "revision": "trust-remediation-e4a-e4b-2026-12-04",
+  "expected_outcome": "Changed policy blocks one Stop per valid session and digest before converging to advisory, while Windows can import work-item consumers without POSIX fcntl.",
+  "observations": [
+    "Archived main@f16a99e fails the no-fcntl import probe; the rebased candidate imports all five named work-item consumers.",
+    "The final owning suite passes 293 policy-integrity, work-item, prior trust-remediation, and installed-hook tests through source, installed plugin, and installed bridge paths.",
+    "L-1 through L-10 include active-first, new-digest, restoration, unavailable evidence, advisory, trace, write-failure, interrupt, invalid-session, and non-regular-marker regressions.",
+    "Four sanitized Fable review rounds were reproduced; the final round returned NO REQUESTS."
+  ],
+  "result": "confirmed"
+}

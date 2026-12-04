@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "milestone": "trust-remediation-e4a-e4b",
+  "revision": "trust-remediation-e4a-e4b-2026-12-04",
+  "expected_outcome": "Marker and trace failures never convert a required first block into a durable advisory state, and recovery remains actionable.",
+  "observations": [
+    "Injected open, write, and fsync failures return block unless the host is already processing a recursive Stop; partial markers are absent afterwards.",
+    "Malformed, oversized, non-regular, symlinked, unreadable, or mismatched markers remain blocks and are never accepted as prior-block evidence.",
+    "An injected trace failure returns block and removes the convergence marker; KeyboardInterrupt propagates after marker cleanup and the next Stop blocks.",
+    "Invalid or missing session identities never share convergence state and block every inactive Stop.",
+    "Messages direct the repository owner to fettle config --explain and a new session, or to fettle doctor when integrity evidence is unavailable."
+  ],
+  "result": "confirmed"
+}

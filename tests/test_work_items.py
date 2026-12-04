@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import builtins
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -53,6 +54,9 @@ def _init_repo(tmp_path: Path) -> Path:
 
 
 def test_work_item_consumers_import_without_fcntl(tmp_path):
+    root = Path(__file__).parent.parent
+    candidate = root / ".venv" / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+    interpreter = candidate if candidate.is_file() else Path(sys.executable)
     script = tmp_path / "import_without_fcntl.py"
     script.write_text(
         "import builtins\n"
@@ -70,8 +74,9 @@ def test_work_item_consumers_import_without_fcntl(tmp_path):
     )
 
     result = subprocess.run(
-        [sys.executable, "-P", str(script)],
-        cwd=Path(__file__).parent.parent,
+        [str(interpreter), "-P", str(script)],
+        cwd=root,
+        env={**os.environ, "PYTHONPATH": str(root)},
         capture_output=True,
         text=True,
         check=False,

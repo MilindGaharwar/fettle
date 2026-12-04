@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "milestone": "trust-remediation-e4a-e4b",
+  "revision": "trust-remediation-e4a-e4b-2026-12-04",
+  "expected_outcome": "An agent sees an actionable first Stop block without gaining policy-acceptance authority, then can terminate on a repeated Stop while the decision remains trace-visible.",
+  "observations": [
+    "Unchanged and restored policy allow Stop without a config-protection message.",
+    "A first changed digest blocks with owner recovery; active and repeated Stops advise; a new digest blocks again.",
+    "Missing or malformed start evidence directs the owner to fettle doctor and never synthesizes session-start evidence.",
+    "Installed plugin and bridge subprocesses exercise the complete L-1 through L-10 flow.",
+    "Browser, viewport, keyboard, performance, and axe checks are not applicable to this terminal and agent-hook change."
+  ],
+  "result": "confirmed"
+}

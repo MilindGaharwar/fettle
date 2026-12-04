@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "milestone": "trust-remediation-e4a-e4b",
+  "revision": "trust-remediation-e4a-e4b-2026-12-04",
+  "expected_outcome": "The candidate passes repository tests and lint and introduces no new Fettle scan identity relative to archived main.",
+  "observations": [
+    "The final complete suite passes 5,563 tests with 20 skips under fresh XDG state, source-first PYTHONPATH, and the worktree virtual environment first on PATH.",
+    "The final owning suite passes 293 tests.",
+    "Ruff passes the complete repository.",
+    "The candidate and archived main@f16a99e Fettle all-file scans report the same three warning identities outside the changed files and no tool errors.",
+    "Native Windows execution remains a required hosted protected-check observation before REVIEW READY; it is not claimed by this local evidence."
+  ],
+  "result": "confirmed"
+}

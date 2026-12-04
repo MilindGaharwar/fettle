@@ -251,6 +251,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "ledger concurrency and interruption tests failed" }
           & $python -m pytest tests/test_mutation_test.py -q -k "mutmut_process_timeout_restores or mutmut_process_stops_descendants_after_leader_exits or windows_ or unconfirmed_tree_termination"
           if ($LASTEXITCODE -ne 0) { throw "mutation worker lifecycle tests failed" }
+          & $python -m pytest tests/test_work_items.py -q -k "imports_without_fcntl or locking_is_unavailable"
+          if ($LASTEXITCODE -ne 0) { throw "Windows work-item import and lock tests failed" }
           & $python -m fettle demo
           if ($LASTEXITCODE -ne 0) { throw "offline demo failed" }
           $bridgeRoot = Join-Path $env:LOCALAPPDATA "fettle\bridge"
@@ -277,6 +279,35 @@ jobs:
             $recovered = & $python -m fettle doctor --json | ConvertFrom-Json
             $recoveredExit = $LASTEXITCODE
             if (($recoveredExit -ne 0 -and $recoveredExit -ne 1) -or -not ($recovered.checks | Where-Object { $_.name -eq "bridge" -and $_.ok })) { throw "bridge recovery failed" }
+
+            $editPayload = @{
+              hook_event_name = "PreToolUse"
+              tool_name = "Edit"
+              tool_input = @{ file_path = (Join-Path $project "app.py"); old_string = "a"; new_string = "b" }
+              cwd = $project
+              session_id = "windows-installed-bridge"
+            } | ConvertTo-Json -Compress -Depth 4
+            $editOutput = $editPayload | & $python -P -m fettle.dispatcher | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or $editOutput.decision -eq "block") { throw "installed bridge edit path failed" }
+
+            $startPayload = @{
+              hook_event_name = "PreToolUse"
+              tool_name = "Bash"
+              tool_input = @{ command = "Write-Output safe" }
+              cwd = $project
+              session_id = "windows-installed-bridge-stop"
+            } | ConvertTo-Json -Compress -Depth 4
+            $startOutput = $startPayload | & $python -P -m fettle.dispatcher | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or $startOutput.decision -eq "block") { throw "installed bridge session start failed" }
+
+            $stopPayload = @{
+              hook_event_name = "Stop"
+              tool_input = @{}
+              cwd = $project
+              session_id = "windows-installed-bridge-stop"
+            } | ConvertTo-Json -Compress -Depth 4
+            $stopOutput = $stopPayload | & $python -P -m fettle.dispatcher | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or $stopOutput.decision -eq "block") { throw "installed bridge Stop path failed" }
           } finally {
             Pop-Location
           }
