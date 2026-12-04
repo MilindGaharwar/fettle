@@ -138,15 +138,15 @@ is idle.
 [independent review](reviews/2026-12-03/independent-review.md) of `main` at
 `0297bf9` led to the
 [sequencing decision of 2026-12-03](engagement/TODO.md#sequencing-decision-2026-12-03).
-TR-0 to TR-3 are merged. The table and the order above stay the plan of
+TR-0 to TR-4 are merged. The table and the order above stay the plan of
 record. The owner decided one thing that affects this plan: the first release
 is cut after TR-4. The rest is proposed and each row needs its own
 authorisation.
 
 | Change | Detail |
 |---|---|
-| Decided: first release after TR-4 | TR-4 is pull request #83 |
-| Proposed: two additions with TR-4 | The Stop lock-out fix and the Windows `fcntl` import fix in `fettle/work_items.py` |
+| Decided: first release after TR-4 | TR-4 pull request #83 merged as `f16a99e` on 2026-12-04 |
+| Subsequently authorised additions after TR-4 | The Stop lock-out fix and the Windows `fcntl` import fix in `fettle/work_items.py` are combined in pull request #85, pending independent review |
 | Proposed: host evidence before release | Bring `fettle/installed-host-evidence.json` up to date and move the existing age check in `release.yml` ahead of the publish job |
 | Proposed: control-plane core | Files outside the repository, project-root pinning, interpreter pinning in `fettle/run.sh`, `gates.<name>.enabled` under `protected_from_repo_disable`, and messages that explain how to disable a gate. Runs with TR-6 |
 | Proposed: base-ref policy in CI moves forward | The "policy read from the base ref" part of TR-5 needs no signing; it would run with TR-6, ahead of the rest of TR-5 |

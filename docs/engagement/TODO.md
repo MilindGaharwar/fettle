@@ -227,8 +227,8 @@ item needs its own authorisation before it starts.
 
 Proposed order of work:
 
-1. **TR-4** (pull request #83, open), with the Stop lock-out fix (E4a) and
-   the Windows import fix (E4b).
+1. **TR-4** (pull request #83, merged as `f16a99e`), followed by the combined
+   Stop lock-out and Windows import candidate (E4a and E4b, pull request #85).
 2. **Release preparation**: bring host evidence up to date (E4c) and write
    the upgrade notes for TR-1 to TR-4 (E4d).
 3. **REL-1**, the first release. This position is the owner's decision.
@@ -869,21 +869,24 @@ their position in this list. Finding IDs refer to the plan's register.
       request: same-user forgery of a complete evidence record waits for TR-5,
       and a test-support file written to swallow failures is not detectable
       from test results.
-- [ ] E4. TR-4 First-run correctness (P0: G3, P2, P3) — secret-guard false
+- [x] E4. TR-4 First-run correctness (P0: G3, P2, P3) — secret-guard false
       blocks; `init --dry-run` writes nothing; `explain` no longer crashes;
-      the demo runs the real engine. Pull request #83 is open. The first release
-      follows it (owner decision 2026-12-03).
-- [ ] E4a. Stop lock-out (proposed 2026-12-03). Reproduced by the second
+      the demo runs the real engine. Pull request #83 merged as `f16a99e` on
+      2026-12-04. The first release follows it (owner decision 2026-12-03).
+- [ ] E4a. Stop lock-out (proposed 2026-12-03; authorised and implemented in
+      pull request #85, pending independent review). Reproduced by the second
       reviewer on `0297bf9` by piping events into the dispatcher; no live host
       was run. With the policy-integrity check enforcing, any policy change in
       the middle of a session, including the owner's own tightening, blocks
       every later Stop, also when the host marks the Stop as repeated. A
       session whose first event is Stop is blocked as "policy integrity
-      evidence is unavailable". Honour the host's repeated-Stop flag, cap
-      repeated blocks, block only when policy weakens, and label the message
-      with the gate that raised it. Proposed to ship with TR-4, and required
-      before anything in REL-2b enforces.
-- [ ] E4b. Windows import (proposed 2026-12-03; confirmed by reading).
+      evidence is unavailable". The candidate blocks once per valid session
+      and changed digest, then advises on repeated Stops without granting the
+      agent authority to accept policy; it labels the message with the gate
+      that raised it. Required before anything in REL-2b enforces.
+- [ ] E4b. Windows import (proposed 2026-12-03; authorised and implemented in
+      pull request #85, pending independent review; original defect confirmed
+      by reading).
       `fettle/work_items.py` imports `fcntl` at module level and
       `fettle/completion_gate.py` imports `work_items`, so the completion gate
       cannot load on Windows. `fettle/assurance.py`,
@@ -918,8 +921,8 @@ their position in this list. Finding IDs refer to the plan's register.
       in fact off, and still shows the repository list when a floor has
       emptied it.
 - [ ] **REL-1. First release — truthful local path.** After TR-4 (owner
-      decision 2026-12-03). Contains TR-0 to TR-4, and E4a and E4b if they
-      are authorised and merged by then. Needs current host evidence (E4c)
+      decision 2026-12-03). Contains TR-0 to TR-4, and E4a and E4b if pull
+      request #85 is independently reviewed and merged by then. Needs current host evidence (E4c)
       and the upgrade notes (E4d). TR-1 to TR-3 repair checks that failed
       open, so they ship without a shadow release and are listed in the
       upgrade notes. Follows [RELEASE_CHECKLIST.md](../RELEASE_CHECKLIST.md).
