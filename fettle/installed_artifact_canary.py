@@ -194,7 +194,11 @@ def _command_binds_python(command: object) -> bool:
         arguments = shlex.split(command)
     except ValueError:
         return False
-    return len(arguments) == 3 and Path(arguments[0]).absolute() == Path(sys.executable).absolute() and arguments[1:] == ["-m", "fettle.dispatcher"]
+    return (
+        len(arguments) == 4
+        and Path(arguments[0]).absolute() == Path(sys.executable).absolute()
+        and arguments[1:] == ["-P", "-m", "fettle.dispatcher"]
+    )
 
 
 def _registered_commands(path: Path, event: str) -> list[object]:

@@ -49,6 +49,7 @@ by `tests/test_doc_claims.py::test_behavior_map_covers_public_commands`).
 |---|---|
 | Bind a decision into durable evidence | `fettle.trace.build_evidence` / `fettle.evidence_ledger.append_record` |
 | Add an evidence consumer | Parse with `fettle.evidence.parse_artifact`, validate applicability with `validate_artifact`, and preserve every invalid or incomplete state as non-pass |
+| Import installed-host observations | `fettle host-evidence import` parses one bounded JSON observation for each claim-required host in `fettle/host_evidence.py`, reuses `host-capabilities.json` freshness limits, preserves invalid/incomplete input as non-pass, and atomically replaces `installed-host-evidence.json` only after every required observation passes |
 | Add a graph provider (structure intelligence) | `fettle/providers/` adapter returning NodeDraft/EdgeDraft; register in `default_providers()` and expose diagnostics through `fettle graph` |
 | Add a state-consistency contract type | Extend frozen schema in `fettle/state_consistency.py` via SC1 review — never ad-hoc keys |
 | Author or lint a state-consistency contract | `fettle consistency init|lint|list` (`fettle/state_consistency.py` frozen schema + lint) |

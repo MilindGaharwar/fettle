@@ -24,6 +24,19 @@ def _workflow() -> str:
     return WORKFLOW.read_text()
 
 
+def test_candidate_host_evidence_gate_precedes_publish():
+    workflow = yaml.safe_load(_workflow())
+    jobs = workflow["jobs"]
+
+    assert jobs["host-evidence"]["needs"] == "build"
+    assert jobs["publish"]["needs"] == "host-evidence"
+    script = "\n".join(
+        step.get("run", "") for step in jobs["host-evidence"]["steps"]
+        if isinstance(step, dict)
+    )
+    assert "validate_candidate_evidence" in script
+
+
 def test_repository_actions_use_immutable_node24_pins():
     action_files = [ROOT / "action.yml", *(ROOT / ".github" / "workflows").glob("*.yml")]
     contents = "\n".join(path.read_text(encoding="utf-8") for path in action_files)
@@ -42,7 +55,8 @@ def test_release_preflight_blocks_build_and_publish():
     assert "head_sha=$TARGET_SHA" in workflow
     assert "conclusion" in workflow
     assert "build:\n    needs: preflight" in workflow
-    assert "publish:\n    needs: build" in workflow
+    assert "host-evidence:\n    needs: build" in workflow
+    assert "publish:\n    needs: host-evidence" in workflow
     assert "public-canary:\n    needs: publish" in workflow
     assert "release:\n    needs: public-canary" in workflow
 

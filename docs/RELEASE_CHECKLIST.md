@@ -31,10 +31,9 @@ assumed.
       observation less than 90 days old at the tag. A host without one is
       listed as unverified and does not block. Gemini is unverified for R1 by
       owner decision; re-observing the other three hosts is an owner action.
-      `release.yml` checks evidence age only in the
-      `public-canary` job, after publishing; check by hand before tagging
-      until the check is moved ahead of `publish` (proposed, Phase E item
-      E4c).
+      `release.yml` validates the candidate report in the `host-evidence` job;
+      `publish` depends on that job, so stale or incomplete required evidence
+      blocks publication.
 
 ## 3. Land via PR
 

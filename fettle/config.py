@@ -203,6 +203,7 @@ DEFAULTS: dict[str, Any] = {
             "scope": "full",
             "timeout_s": 120,
             "parallel": False,
+            "report": "",
         },
         # Stage 8: remote CI verification. A `git push` this session demands
         # a fresh green CI verdict for the pushed sha before Stop; the
@@ -632,19 +633,6 @@ def resolve_with_provenance(
         layers.append(capsule_layer)
         ignored.extend({**item, "layer": "capsule"} for item in capsule_layer.ignored)
 
-    repo_dispatcher = repo_data.get("dispatcher", {}) if isinstance(repo_data, dict) else {}
-    disabled = repo_dispatcher.get("disabled_checks", []) if isinstance(repo_dispatcher, dict) else []
-    if disabled:
-        ignored.append({"key": "dispatcher.disabled_checks", "local": disabled,
-                        "floor": "fail-closed checks cannot be disabled by repository policy",
-                        "layer": "repo"})
-    checks = repo_dispatcher.get("checks", {}) if isinstance(repo_dispatcher, dict) else {}
-    if isinstance(checks, dict):
-        for name, value in checks.items():
-            if isinstance(value, dict) and value.get("enabled") is False:
-                ignored.append({"key": f"dispatcher.checks.{name}.enabled", "local": False,
-                                "floor": "fail-closed checks cannot be disabled by repository policy",
-                                "layer": "repo"})
     return ResolvedConfig(
         cfg, policy_ignored=ignored, floor_disabled_checks=frozenset(floor_disabled)
     ), layers

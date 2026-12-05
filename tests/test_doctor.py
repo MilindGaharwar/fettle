@@ -191,6 +191,41 @@ def test_runner_governance_does_not_accept_unrelated_fettle_text(tmp_path, monke
     assert check["states"]["registered"] is False
 
 
+def test_runner_governance_flags_legacy_registration_without_isolated_mode(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    (home / ".codex").mkdir(parents=True)
+    (home / ".codex" / "hooks.json").write_text(json.dumps({
+        "hooks": {"PreToolUse": [{"hooks": [{
+            "command": "python -m fettle.dispatcher",
+        }]}]},
+    }))
+    monkeypatch.setattr(package_doctor.Path, "home", staticmethod(lambda: home))
+    monkeypatch.setattr(package_doctor, "_which", lambda name: "/bin/codex" if name == "codex" else None)
+
+    check = package_doctor.check_runner_governance()[0]
+
+    assert check["status"] == "legacy-registration"
+    assert check["states"]["registered"] is True
+    assert "rerun: fettle init" in check["detail"]
+
+
+def test_doctor_has_r1_upgrade_notice():
+    notice = package_doctor.check_upgrade_notices()[0]
+
+    assert notice["name"] == "upgrade:r1"
+    assert "v1.14.0" in notice["detail"]
+    assert "fettle init" in notice["detail"]
+
+
+def test_current_clone_launcher_counts_as_isolated(tmp_path):
+    launcher = tmp_path / "run.sh"
+    launcher.write_text('exec "$PYTHON" -P "$SCRIPT_DIR/$TARGET" "$@"\n')
+
+    assert package_doctor._dispatch_command_isolated(
+        f"bash {launcher} dispatcher.py",
+    ) is True
+
+
 def test_mutation_readiness_is_informational_when_disabled(monkeypatch):
     monkeypatch.setattr("fettle.config.load_config", lambda _root: {
         "mutation": {"enabled": False},

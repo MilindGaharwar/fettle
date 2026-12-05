@@ -754,6 +754,10 @@
             "parallel": {
               "type": "boolean",
               "default": false
+            },
+            "report": {
+              "type": "string",
+              "default": ""
             }
           },
           "additionalProperties": false
