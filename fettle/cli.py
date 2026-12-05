@@ -530,6 +530,18 @@ def cmd_doctor(args: argparse.Namespace) -> None:
         sys.exit(proc.returncode)
 
 
+def cmd_host_evidence(args: argparse.Namespace) -> None:
+    """Import bounded owner observations into canonical host evidence."""
+    from fettle.host_evidence import import_observations
+
+    try:
+        accepted = import_observations(Path(args.input), Path(args.output))
+    except (OSError, ValueError) as exc:
+        print(f"host evidence import failed: {exc}", file=sys.stderr)
+        sys.exit(1)
+    print("host evidence imported: " + ", ".join(accepted) + "; gemini-cli: UNVERIFIED")
+
+
 # WP-14b: integration adapters wired to the CLI (audit C14).
 _INTEGRATIONS = {
     "sonarqube": ("fettle.sonar_adapter", "SonarQube"),
@@ -1975,7 +1987,16 @@ def main() -> None:
     p_doctor.add_argument("--fix", action="store_true",
                           help="Apply mechanical fixes only (wire declared pre-commit hooks)")
     p_doctor.add_argument("--verify-hashes", dest="verify_hashes", action="store_true",
-                          help="Verify pinned tools against wheel RECORD hashes (WP-147)")
+                           help="Verify pinned tools against wheel RECORD hashes (WP-147)")
+
+    p_host_evidence = subparsers.add_parser(
+        "host-evidence", help="Manage installed-host observations",
+        description="Manage installed-host observations",
+    )
+    host_evidence_sub = p_host_evidence.add_subparsers(dest="host_evidence_action", required=True)
+    p_host_import = host_evidence_sub.add_parser("import", help="Import fresh owner observations")
+    p_host_import.add_argument("--input", required=True, help="Directory containing one JSON file per required host")
+    p_host_import.add_argument("--output", required=True, help="Canonical installed-host-evidence.json path")
 
     subparsers.add_parser(
         "demo", help="Run an offline detect-repair-verify demonstration")
@@ -2414,6 +2435,7 @@ def main() -> None:
         "mutation": cmd_mutation,
         "completion": cmd_completion,
         "doctor": cmd_doctor,
+        "host-evidence": cmd_host_evidence,
         "demo": cmd_demo,
         "integrations": cmd_integrations,
         "init": cmd_init,

@@ -37,8 +37,11 @@
   still follow normal precedence, so a repository can change them. Capsule
   policy was already tighten-only. Repository policy can no longer disable a
   fail-closed check, and under any organisation, team or remote pack every
-  repository `dispatcher.disabled_checks` entry is ignored. `fettle config --explain` shows which layer set each
-  value.
+  repository `dispatcher.disabled_checks` entry is ignored. `fettle config
+  --explain` shows which layer set each value. R1 fixes two inspection defects:
+  `[gates.verify] report` now validates as a supported key, and effective
+  repository `dispatcher.disabled_checks` values are no longer mislabeled as
+  ignored floor attempts.
 - **Upgrade note — remote policy.** If `.fettle.toml` declares `[extends]`
   and the pinned policy is not in the local cache, every hook event, including
   Stop, blocks until you run `fettle policy sync`. Run it once after
@@ -71,9 +74,8 @@
   command that exits 0 without a test count is recorded as unknown:
   `fettle verify` prints RED and exits 1, and the Stop gate is advisory for
   this release even in enforce mode. pytest is counted automatically; for any
-  other runner set `[gates.verify] report` to a JUnit XML path. Known limits:
-  `fettle config --validate` wrongly warns that this key is unknown, and
-  nested workspaces do not read it. The default verify scope is now `full`;
+  other runner set `[gates.verify] report` to a JUnit XML path. Nested
+  workspaces do not read it. The default verify scope is now `full`;
   set `[gates.verify] scope = "impacted"` to select impacted scope, which now
   falls back to the full suite when an edited file has no matching test.
   `fettle assurance` and `fettle brief` read the same validators, and CI

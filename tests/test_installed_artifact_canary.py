@@ -146,7 +146,8 @@ def test_module_interpreter_is_current_python():
 @pytest.mark.parametrize(
     ("command", "expected"),
     [
-        (f'"{sys.executable}" -m fettle.dispatcher', True),
+        (f'"{sys.executable}" -P -m fettle.dispatcher', True),
+        (f'"{sys.executable}" -m fettle.dispatcher', False),
         (f'"{sys.executable}" XX-mXX fettle.dispatcher', False),
         (f'"{sys.executable}" -m fettle.other', False),
         (f'"{sys.executable}" -m fettle.dispatcher extra', False),

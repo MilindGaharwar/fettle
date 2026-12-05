@@ -151,7 +151,7 @@ invalidates an older assurance record so stale approval cannot look current.
 
 | Area | Shipped capability | Boundary |
 |---|---|---|
-| Agent lifecycle | Claude Code, Codex CLI, Gemini CLI, and OpenCode transports are implemented and contract-tested | Installation, registration, trust, execution, verification, and enforcement differ; `fettle doctor` reports local evidence without inferring verification |
+| Agent lifecycle | Claude Code, Codex CLI, and OpenCode are supported-installed; Gemini CLI is contract-tested but **UNVERIFIED** for R1 | Installation, registration, trust, execution, verification, and enforcement differ; `fettle doctor` reports local evidence without inferring verification |
 | Runtime secret boundary | Pre-tool secret access blocking on all four hosts; pre-model output protection on Claude Code and Gemini | Codex and OpenCode output filtering is unsupported; Fettle is not a sandbox |
 | Quality | Ruff, bundled Semgrep rules, baselines, suppressions, noise budgets, dependency and boundary checks | `fettle check` is Python plus language-neutral Semgrep; post-edit routing is broader |
 | Polyglot workspaces | Python, JavaScript/TypeScript, Go, and Rust post-edit and verification routing | Native toolchains remain external |

@@ -147,7 +147,7 @@ authorisation.
 |---|---|
 | Decided: first release after TR-4 | TR-4 pull request #83 merged as `f16a99e` on 2026-12-04 |
 | Subsequently authorised additions after TR-4 | E4a (bounded Stop convergence) and E4b (Windows work-item imports with fail-closed writes) merged together in pull request #85 as `a40ea9f` on 2026-12-05 |
-| Proposed: host evidence before release | Bring `fettle/installed-host-evidence.json` up to date and move the existing age check in `release.yml` ahead of the publish job |
+| Implemented in R1 preparation: host evidence before release | The owner runbook and fail-closed importer prepare fresh evidence; `release.yml` validates the candidate report in a pre-publish job. Owner observations remain outstanding |
 | Proposed: control-plane core | Files outside the repository, project-root pinning, interpreter pinning in `fettle/run.sh`, `gates.<name>.enabled` under `protected_from_repo_disable`, and messages that explain how to disable a gate. Runs with TR-6 |
 | Proposed: base-ref policy in CI moves forward | The "policy read from the base ref" part of TR-5 needs no signing; it would run with TR-6, ahead of the rest of TR-5 |
 | Proposed: TR-5 scheduled after TR-6 | TR-5's dependency on TR-3 is met. This would change the order column above, not the dependency column |

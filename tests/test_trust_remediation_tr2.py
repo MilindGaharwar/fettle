@@ -83,9 +83,7 @@ def test_fail_closed_check_ignores_repository_disable(tmp_path: Path) -> None:
     spec = CheckSpec("critical", lambda _ctx: None, frozenset({"PreToolUse"}), fail_closed=True)
 
     assert spec.is_enabled(config) is True
-    assert {item["key"] for item in config.policy_ignored} == {
-        "dispatcher.disabled_checks", "dispatcher.checks.critical.enabled",
-    }
+    assert config.policy_ignored == []
 
 
 def test_floor_can_disable_fail_closed_check(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -305,7 +303,7 @@ def test_shell_control_plane_reference_classification(
     assert _unsafe_shell_reference(command, root) == expected
 
 
-def test_config_explain_reports_ignored_repository_disable(
+def test_config_explain_reports_repository_disable_as_effective_provenance(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
     root = tmp_path / "project"
@@ -319,5 +317,6 @@ def test_config_explain_reports_ignored_repository_disable(
     cmd_config(Namespace(validate=False, print_effective=False, explain=True))
 
     output = capsys.readouterr().out
-    assert "ignored weakening attempts:" in output
-    assert "dispatcher.disabled_checks (repo)" in output
+    assert "ignored weakening attempts:" not in output
+    assert "dispatcher.disabled_checks" in output
+    assert "repo" in output

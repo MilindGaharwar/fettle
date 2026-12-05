@@ -7,9 +7,20 @@ import pytest
 
 from fettle.installed_artifact_contract import (
     load_capability_policy,
+    validate_candidate_evidence,
     validate_release_evidence,
     validate_report,
 )
+
+
+def test_candidate_evidence_fails_closed_before_publication():
+    report = _report(observed_at="2026-08-16T12:00:00Z")
+
+    result = validate_candidate_evidence(report, now=NOW + timedelta(days=91))
+
+    assert result.ok is False
+    assert "claude-code: candidate live evidence is stale" in result.errors
+    assert result.claims["gemini-cli"] == "contract-tested"
 
 
 NOW = datetime(2026, 8, 17, tzinfo=UTC)
