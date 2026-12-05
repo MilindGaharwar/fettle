@@ -8,7 +8,9 @@
   digest are advisory so the agent can end without gaining authority to accept
   the policy change. Restoring the session-start digest allows Stop; unavailable
   integrity evidence remains a first-Stop block. Every changed-policy decision
-  records both digests in the trace.
+  records both digests in the trace. Known limit: a Stop with no usable session
+  identifier cannot bind the convergence marker and therefore still blocks
+  every time after a policy change.
 - Load work-item readers and providers on Windows without importing POSIX-only
   `fcntl` at module load. Claims and releases still require a real file lock and
   return a visible non-pass instead of writing unlocked when locking is absent.
@@ -41,13 +43,22 @@
   and the pinned policy is not in the local cache, every hook event, including
   Stop, blocks until you run `fettle policy sync`. Run it once after
   upgrading.
+- **Upgrade note — first-run and secret guard.** `fettle init --dry-run` now
+  reports the intended profile without writing configuration, state, cache or
+  backup files. Secret-read decisions use bounded command-position parsing and
+  preserve ordinary non-secret commands that previously false-blocked. The
+  following credential-file reads remain allowed and are deferred to TR-6:
+  `awk 1 .env`, `base64 .env`, `nl .env`, an interpreter one-liner such as
+  `python -c "print(open('.env').read())"`, `cat $(echo .env)`, and `cat`
+  followed by a backslash-newline and `.env`.
 - Config protection now also covers Fettle's own policy, host hook settings
   and session state when they are changed from inside a governed session,
   and it now inspects shell commands as well as file edits. The gate's default
-  mode is
-  unchanged (`advisory`). A policy change during a session is advisory at
-  Stop by default; in `enforce` mode it blocks every Stop for the rest of the
-  session, including after an owner's own edit. Known limits: shell commands
+  mode is unchanged (`advisory`). A policy change during a session is advisory
+  at Stop by default; in `enforce` mode it blocks the first Stop for each new
+  digest, then advises on repeated Stops so the session can end without granting
+  policy acceptance. Known limits: a Stop without a usable session identifier
+  still blocks every time after a policy change, and shell commands
   that reach these files through a glob, `find -delete`, a pipe to `xargs`,
   git commands that rewrite the working tree (`git checkout <rev> -- .`,
   `git diff --output=`), or a path computed by another program are not

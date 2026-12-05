@@ -146,7 +146,7 @@ authorisation.
 | Change | Detail |
 |---|---|
 | Decided: first release after TR-4 | TR-4 pull request #83 merged as `f16a99e` on 2026-12-04 |
-| Subsequently authorised additions after TR-4 | The Stop lock-out fix and the Windows `fcntl` import fix in `fettle/work_items.py` are combined in pull request #85, pending independent review |
+| Subsequently authorised additions after TR-4 | E4a (bounded Stop convergence) and E4b (Windows work-item imports with fail-closed writes) merged together in pull request #85 as `a40ea9f` on 2026-12-05 |
 | Proposed: host evidence before release | Bring `fettle/installed-host-evidence.json` up to date and move the existing age check in `release.yml` ahead of the publish job |
 | Proposed: control-plane core | Files outside the repository, project-root pinning, interpreter pinning in `fettle/run.sh`, `gates.<name>.enabled` under `protected_from_repo_disable`, and messages that explain how to disable a gate. Runs with TR-6 |
 | Proposed: base-ref policy in CI moves forward | The "policy read from the base ref" part of TR-5 needs no signing; it would run with TR-6, ahead of the rest of TR-5 |
@@ -156,15 +156,16 @@ authorisation.
 **Release milestones.** This plan had no release point, so merged fixes did
 not reach users. Only the position of the first release is decided. Releases
 follow [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md); defect and security patch
-releases may be cut at any time; version numbers are decided at each release.
+releases may be cut at any time. Unreleased milestones are R1, R2a and R2b;
+version numbers are decided at release time.
 
 | Milestone | Contains | Condition |
 |---|---|---|
-| REL-1 (decided: after TR-4) | TR-0 to TR-4 | Current host evidence for every host whose claim requires it; upgrade notes for every changed default. TR-1 to TR-3 repair checks that failed open, which section 3 treats as defect correction, so they need no shadow release |
-| REL-2a (proposed) | Control-plane core, TR-6, base-ref policy in CI | New blocking behaviour reports what it would block and does not block. The false-block bar and corpus are fixed before this release |
-| REL-2b (proposed) | The narrow core enforces by default | REL-2a meets the bar; the Stop lock-out is fixed and tested; a documented way back to advisory exists; protection of ordinary linter configuration stays out of the enforcing default |
-| REL-3 (proposed) | TR-5 | Fettle's own `main` requires a verified A2 attestation |
-| REL-4 (proposed) | Evidence loop enabled in the team and enterprise profiles | Each enabled gate cites a result from the evals with a gates-off arm |
+| R1 (decided: after TR-4) | TR-0 to TR-4, E4a and E4b | Every host called verified has an observation under 90 days old at the tag; a host without one is listed as unverified and does not block. Gemini is unverified for R1 by owner decision; re-observing the other three hosts is an owner action. Upgrade notes cover every changed default and defect correction. TR-1 to TR-4 and E4a repair existing gates, so they need no shadow release |
+| R2a (proposed) | Control-plane core, TR-6, base-ref policy in CI | From this milestone onward, new blocking behaviour and default-mode changes first report what they would block and do not block. The false-block bar and corpus are fixed before this release |
+| R2b (proposed) | The narrow core enforces by default | R2a meets the bar; the Stop lock-out is fixed and tested; a documented way back to advisory exists; protection of ordinary linter configuration stays out of the enforcing default |
+| R3 (proposed) | TR-5 | Fettle's own `main` requires a verified A2 attestation |
+| R4 (proposed) | Evidence loop enabled in the team and enterprise profiles | Each enabled gate cites a result from the evals with a gates-off arm |
 
 **Pipeline cost.** Owner decision D2, taken 2026-11-15, removes
 `fettle/mutation_test.py` and `fettle/staged_preflight.py` from per-pull-request

@@ -52,6 +52,10 @@ In this order:
    nine that the graph reports as unknown today.
 4. Make the default `graph impact` a directed walk of dependents. Keep
    `--contextual` opt-in.
+5. After the repaired graph meets this part's completion criteria, replace
+   planning and agent-instruction `kgraph` references with advisory
+   `fettle graph impact` (owner decision 2026-11-16). The replacement is tied
+   to E11 completion, not authorized before it.
 
 Done when:
 

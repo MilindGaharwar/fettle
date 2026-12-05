@@ -29,12 +29,13 @@ its trust-root package, then updates the disciplines and offers them as an
 opt-in pack. The
 [sequencing decision of 2026-12-03](engagement/TODO.md#sequencing-decision-2026-12-03)
 cuts the first release after TR-4, keeps the focus on code, and holds the first
-non-code milestone. Later release milestones (REL-2a to REL-4) are proposed
+non-code milestone. Later release milestones (R2a to R4) are proposed
 there and not yet authorised.
 
-Trust remediation packages TR-0 to TR-4 are merged on `main` and are not yet
-released; the published package is still v1.14.0. The first release, REL-1,
-follows TR-4.
+Trust remediation packages TR-0 to TR-4 and the E4a/E4b defect fixes are merged
+on `main` and are not yet released; the published package is still v1.14.0. The
+first release is R1. Later milestones are R2a and R2b; unreleased milestones have
+no version number because numbers are decided at release time.
 
 ## Priorities
 
@@ -44,7 +45,7 @@ follows TR-4.
 | Graduated | Canonical workspace and adapter substrate | Python, JS/TS, Go, and Rust pass dispatcher parity in mixed repositories |
 | Graduated | Change-integrity contracts and adversarial corpus (P44) | Immutable source, graph, provider, traversal, freshness, closure, and obligation records have deterministic identities and executable adversarial fixtures |
 | D4 closed on existing evidence; qualification `CLOSED_NON_PASS` | Mutation evidence integrity and quality ratchet (P34/P62-P65) | Run 1 passed; run 2 is a formal non-pass because its aggregate rejected a rescued shard, a defect fixed by the bounded selector. No third run was made. On 2026-11-14 the owner amended the criterion from three consecutive passing runs to the two executions measured here. No baseline or ratchet is proposed. Open mutation programme questions are deferred to TR-8 of the trust remediation plan. |
-| In progress; TR-0 to TR-4 merged, unreleased; authorised E4a/E4b candidate in PR #85 | Trust remediation (TR-0 to TR-9) | Gates fire on the installed hook path, the agent cannot disable them unnoticed, verification records executed-test counts, and an independent verifier signs the Assurance Record under policy read from the base ref; see the [implementation plan](trust-remediation-implementation-plan.md) |
+| In progress; TR-0 to TR-4 and E4a/E4b merged, unreleased | Trust remediation (TR-0 to TR-9) | Gates fire on the installed hook path, the agent cannot disable them unnoticed, verification records executed-test counts, and an independent verifier signs the Assurance Record under policy read from the base ref; see the [implementation plan](trust-remediation-implementation-plan.md) |
 | In progress | Narrow formal verification (P43) | Policy Capsule and Work Item Claims are model-checked; Verify Gate, Dispatcher, and TDD Gate models plus implementation refinement evidence remain |
 | Graduated | Authorship separation (P52) | Role-based edit enforcement, TLA+ role invariants, adversarial path coverage, topology guidance, and an evidenced two-role flow are verified |
 | Proposed, priority | First-class portable evidence (P66-P71) | Consequential results bind producer, source, policy, scope, completeness, freshness, and occurrence; producers graduate independently with measured cost per verified change |

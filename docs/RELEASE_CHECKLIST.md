@@ -15,8 +15,11 @@ assumed.
       [Phase E](engagement/TODO.md#sequencing-decision-2026-12-03) or a defect
       or security patch release.
 - [ ] Behaviour that newly blocks has shipped advisory or in shadow for one
-      release before it enforces. Repairing an enforcing check that failed
-      open is defect correction; it is listed in the upgrade notes instead.
+      release before it enforces, from R2a onward. TR-1 to TR-4 and E4a repair
+      enforcing checks that failed open or could not converge; they ship in R1
+      as defect corrections and are listed in the upgrade notes instead.
+- [ ] No version is assigned to an unreleased milestone. R1, R2a and R2b receive
+      version numbers only at release time.
 
 ## 2. Quality gates on the release branch
 
@@ -24,9 +27,11 @@ assumed.
 - [ ] `uv run ruff check fettle tests` clean.
 - [ ] `uv run fettle check --changed` clean.
 - [ ] Completion evidence valid (`uv run fettle completion validate`).
-- [ ] Host evidence is current: every host whose claim requires live
-      evidence in `fettle/host-capabilities.json` has an `observed_at` less
-      than 90 days before the tag. `release.yml` checks this only in the
+- [ ] Host evidence is current: every host the release calls verified has an
+      observation less than 90 days old at the tag. A host without one is
+      listed as unverified and does not block. Gemini is unverified for R1 by
+      owner decision; re-observing the other three hosts is an owner action.
+      `release.yml` checks evidence age only in the
       `public-canary` job, after publishing; check by hand before tagging
       until the check is moved ahead of `publish` (proposed, Phase E item
       E4c).

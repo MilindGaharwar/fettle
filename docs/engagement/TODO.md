@@ -227,22 +227,22 @@ item needs its own authorisation before it starts.
 
 Proposed order of work:
 
-1. **TR-4** (pull request #83, merged as `f16a99e`), followed by the combined
-   Stop lock-out and Windows import candidate (E4a and E4b, pull request #85).
+1. **TR-4** (pull request #83, merged as `f16a99e`), followed separately by
+   E4a and E4b, merged together in pull request #85 as `a40ea9f`.
 2. **Release preparation**: bring host evidence up to date (E4c) and write
    the upgrade notes for TR-1 to TR-4 (E4d).
-3. **REL-1**, the first release. This position is the owner's decision.
+3. **R1**, the first release. This position is the owner's decision.
 4. **Control-plane core (E6a) and TR-6**, with CI policy from the base branch
    (E5a) pulled forward out of TR-5.
-5. **REL-2a**, the narrow core in shadow, then **REL-2b**, the narrow core
-   enforced, only when the conditions listed under REL-2b are met.
+5. **R2a**, the narrow core in shadow, then **R2b**, the narrow core
+   enforced, only when the conditions listed under R2b are met.
 6. **TR-5**, the trust root, with work-item lifecycle integrity inside it as
-   decided on 2026-11-14. It may proceed while REL-2a's evidence accumulates.
-7. **REL-3.**
+   decided on 2026-11-14. It may proceed while R2a's evidence accumulates.
+7. **R3.**
 8. **Evals with a gates-off arm (E10).** Scenario writing may start at any time
    in parallel, because it touches no shipped code.
 9. **Graph repair (E11), then function-level evidence in shadow (E12).**
-10. **Enablement (E13), then REL-4.**
+10. **Enablement (E13), then R4.**
 11. **TR-7, TR-8 and TR-9**, each followed by a release so that merged fixes
     reach users.
 12. **M-NC1**, held by owner decision; proposed to wait until E10 reports.
@@ -258,14 +258,15 @@ Proposed release rules:
   patch releases, which may be cut at any time.
 - Every change to a default, or to how policy layers resolve, has a changelog
   entry that says what changed and how to keep the old behaviour.
-- At the tag, every host whose claim requires live evidence in
-  `fettle/host-capabilities.json` has evidence under 90 days old.
-- Behaviour that newly blocks ships advisory or in shadow for one release
-  before it enforces. Exception, as section 3 of the trust-remediation plan
-  already states: repairing an enforcing check that failed open is defect
-  correction; it is listed in the upgrade notes instead. TR-1 to TR-3 are
-  such repairs.
-- Version numbers are decided at each release.
+- At the tag, every host the release calls verified has an observation under
+  90 days old. A host without one is listed as unverified and does not block.
+  Gemini is unverified for R1 by owner decision; re-observing Claude Code,
+  Codex and OpenCode is an owner action.
+- From R2a onward, behaviour that newly blocks and any default-mode change ship
+  advisory or in shadow for one release before enforcing. TR-1 to TR-4 and E4a
+  repair existing gates and ship in R1 as defect corrections with upgrade notes.
+- Unreleased milestones are R1, R2a and R2b. Version numbers are decided at
+  release time.
 
 ### Current priority order
 
@@ -873,19 +874,21 @@ their position in this list. Finding IDs refer to the plan's register.
       blocks; `init --dry-run` writes nothing; `explain` no longer crashes;
       the demo runs the real engine. Pull request #83 merged as `f16a99e` on
       2026-12-04. The first release follows it (owner decision 2026-12-03).
-- [ ] E4a. Stop lock-out (proposed 2026-12-03; authorised and implemented in
-      pull request #85, pending independent review). Reproduced by the second
+- [x] E4a. Stop lock-out (proposed 2026-12-03; authorised and merged in pull
+      request #85 as `a40ea9f` on 2026-12-05). Reproduced by the second
       reviewer on `0297bf9` by piping events into the dispatcher; no live host
       was run. With the policy-integrity check enforcing, any policy change in
       the middle of a session, including the owner's own tightening, blocks
       every later Stop, also when the host marks the Stop as repeated. A
       session whose first event is Stop is blocked as "policy integrity
-      evidence is unavailable". The candidate blocks once per valid session
+      evidence is unavailable". The delivered repair blocks once per valid session
       and changed digest, then advises on repeated Stops without granting the
       agent authority to accept policy; it labels the message with the gate
-      that raised it. Required before anything in REL-2b enforces.
-- [ ] E4b. Windows import (proposed 2026-12-03; authorised and implemented in
-      pull request #85, pending independent review; original defect confirmed
+      that raised it. A Stop with no usable session identifier still blocks
+      every time after a policy change; TR-9 owns that known limit. Required
+      before anything in R2b enforces.
+- [x] E4b. Windows import (proposed 2026-12-03; authorised and merged in pull
+      request #85 as `a40ea9f` on 2026-12-05; original defect confirmed
       by reading).
       `fettle/work_items.py` imports `fcntl` at module level and
       `fettle/completion_gate.py` imports `work_items`, so the completion gate
@@ -893,10 +896,10 @@ their position in this list. Finding IDs refer to the plan's register.
       `fettle/assurance_baseline.py` and
       `fettle/providers/work_item_provider.py` import `work_items` at module
       level too. Windows behaviour was read, not run.
-      `fettle/mutation_baseline.py` has the same
-      import and stays in TR-9. Move the import inside the lock helper with a
-      visible non-pass where locking is unavailable, and run the Stop and edit
-      hook path in the Windows CI job.
+      `fettle/mutation_baseline.py` has the same import and stays in TR-9. The
+      delivered repair moves the work-item import inside the lock helper, makes
+      lock-dependent writes visibly fail closed, and runs the Stop and edit hook
+      path in the Windows CI job.
 - [ ] E4c. Host evidence before release (proposed 2026-12-03).
       `fettle/installed-host-evidence.json` records Claude Code on 2026-08-17
       at 2.1.233 and Codex and OpenCode on 2026-08-16. `release.yml` already
@@ -904,10 +907,11 @@ their position in this list. Finding IDs refer to the plan's register.
       only in the `public-canary` job, which runs after the wheel is
       published. Run on 2026-12-03, that check fails for Claude Code, Codex
       and OpenCode, so a release tagged today would publish and then fail.
-      Re-observe every host whose claim requires live evidence, and move the
-      age check ahead of the publish job. Gemini has never been observed; its
-      claim is recorded as not requiring live evidence and its evidence state
-      is `blocked`. Whether to change that is an owner decision.
+      Re-observing Claude Code, Codex and OpenCode is an owner action. Every host
+      R1 calls verified needs an observation under 90 days old at the tag; a host
+      without one is listed as unverified and does not block. Gemini has never
+      been observed and is unverified for R1 by owner decision. Moving the age
+      check ahead of publish remains proposed.
 - [ ] E4d. Upgrade notes for TR-1 to TR-4 (proposed 2026-12-03). The
       changelog now lists what TR-1 to TR-3 changed for users; extend it for
       TR-4. Also proposed: a `fettle doctor` notice that names the changed
@@ -920,16 +924,17 @@ their position in this list. Finding IDs refer to the plan's register.
       `dispatcher.disabled_checks` as ignored when an optional check in it is
       in fact off, and still shows the repository list when a floor has
       emptied it.
-- [ ] **REL-1. First release — truthful local path.** After TR-4 (owner
-      decision 2026-12-03). Contains TR-0 to TR-4, and E4a and E4b if pull
-      request #85 is independently reviewed and merged by then. Needs current host evidence (E4c)
+- [ ] **R1. First release — truthful local path.** After TR-4 (owner
+      decision 2026-12-03). Contains TR-0 to TR-4 and the separately merged E4a
+      and E4b fixes from pull request #85. Needs current host evidence (E4c)
       and the upgrade notes (E4d). TR-1 to TR-3 repair checks that failed
-      open, so they ship without a shadow release and are listed in the
-      upgrade notes. Follows [RELEASE_CHECKLIST.md](../RELEASE_CHECKLIST.md).
+      open; TR-4 and E4a likewise repair existing behaviour. They ship without
+      a shadow release and are listed in the upgrade notes. Follows
+      [RELEASE_CHECKLIST.md](../RELEASE_CHECKLIST.md).
 - [ ] E5. TR-5 Trust root — provider-neutral signed attestations, policy read
       from the base ref, assurance levels A0-A3, signed overrides, completion
       manifests and ledger checkpoints. Four rollout steps. Proposed
-      2026-12-03: schedule it after E6a and TR-6 and release it as REL-3. Its
+      2026-12-03: schedule it after E6a and TR-6 and release it as R3. Its
       dependency in the plan, TR-3, is met.
 - [ ] E5a. CI policy from the base branch (proposed 2026-12-03; confirmed by
       reading). `.github/workflows/fettle-reusable.yml` checks out the pull
@@ -939,7 +944,7 @@ their position in this list. Finding IDs refer to the plan's register.
       CODEOWNERS entry for policy files, and let a repository opt out
       explicitly. This is the "policy read from the base ref" part of TR-5,
       pulled forward because it needs no signing and is the only control
-      outside the agent's account. Proposed to run with E6a, before REL-2a.
+      outside the agent's account. Proposed to run with E6a, before R2a.
 - [ ] E6. TR-6 Guards — secret boundary model, destructive guard, spawn gate,
       MCP gate, role separation, output guard. The 2026-11-18 TR-2 review also
       found these shell-analysis bypasses, which are not blocked before they
@@ -982,11 +987,11 @@ their position in this list. Finding IDs refer to the plan's register.
       - `protected_from_repo_disable` also covers `gates.<name>.enabled` (A8).
       - Agent-facing messages stop explaining how to disable a gate (A9).
       - An owner edit path that runs outside the agent session.
-      Proposed to ship in shadow at REL-2a and to enforce at REL-2b. The owner
+      Proposed to ship in shadow at R2a and to enforce at R2b. The owner
       sets the false-block bar, and the corpus it is measured on is frozen,
-      before REL-2a ships; a bar chosen after the counts are seen is not
+      before R2a ships; a bar chosen after the counts are seen is not
       evidence.
-- [ ] **REL-2a. Release — narrow core in shadow (proposed).** Contains E5a,
+- [ ] **R2a. Release — narrow core in shadow (proposed).** Contains E5a,
       E6 and E6a. The new control-plane coverage and the catastrophic part of
       the destructive guard report what they would block and do not block.
       No shadow mode exists today: a gate's `mode` accepts only `advisory`
@@ -994,11 +999,11 @@ their position in this list. Finding IDs refer to the plan's register.
       by default and a repository cannot turn it on, so counts from users
       will not arrive by themselves; the evidence is the frozen corpus plus
       the owner's own sessions unless a way to collect more is designed.
-- [ ] **REL-2b. Release — narrow core enforced (proposed).** Protection of
+- [ ] **R2b. Release — narrow core enforced (proposed).** Protection of
       Fettle's own policy, host settings and session state, and the
       catastrophic part of the destructive guard, enforce by default; every
       other gate keeps its mode. Cut only when all four hold:
-      1. The bar and corpus were fixed before REL-2a, and REL-2a's result
+      1. The bar and corpus were fixed before R2a, and R2a's result
          meets the bar.
       2. The Stop lock-out (E4a) is fixed and tested.
       3. A documented way to return to advisory exists, including the owner
@@ -1007,8 +1012,8 @@ their position in this list. Finding IDs refer to the plan's register.
          `tsconfig.json` and `pyproject.toml`, stays out of the enforcing
          default. One `mode` key governs both today, so they must be
          separated first.
-      May be combined with REL-3 if TR-5 is ready.
-- [ ] **REL-3. Release — trust root (proposed).** Contains TR-5. Fettle's own
+      May be combined with R3 if TR-5 is ready.
+- [ ] **R3. Release — trust root (proposed).** Contains TR-5. Fettle's own
       `main` requires a verified A2 attestation, as TR-5's acceptance already
       says.
 - [ ] E7. TR-7 Coordination — worktree scanning, claim ownership and scope,
@@ -1030,16 +1035,15 @@ their position in this list. Finding IDs refer to the plan's register.
       fail-closed; and abrupt shard shutdowns retain neither the current mutant
       nor a bounded resource record.
 - [ ] E9. TR-9 Polish — all P3 items and survivor triage in trust-critical
-      modules. Owner decision 2026-11-16: replace `kgraph` references in
-      planning documents and agent instructions with advisory
-      `fettle graph impact`.
+      modules, including the E4a limit where a Stop without a usable session
+      identifier blocks every time after a policy change.
 - [ ] E10. Evals with a control arm (proposed 2026-12-03). `evals/scenarios`
       holds four scenarios, there is no gates-off arm, and results are printed
       and not kept. Add a gates-off arm, repeats per arm, thresholds frozen
       before the runs, a named host and runner, a cost budget, at least 20
       scenarios, and results saved and bound to commit digests. Report
       catch-rate gain, false-block rate and time per task for each gate.
-      Scenario writing may start at any time; the runs follow REL-3. Nothing is
+      Scenario writing may start at any time; the runs follow R3. Nothing is
       enabled by default (E13) without a result from here.
 - [ ] E11. Graph repair (proposed 2026-12-03; work item
       [graph-repair-function-evidence](../backlog/graph-repair-function-evidence.md)).
@@ -1061,6 +1065,9 @@ their position in this list. Finding IDs refer to the plan's register.
          items to real specs.
       4. Make the default `graph impact` a directed walk of dependents.
          `--contextual` stays opt-in.
+      5. After E11 meets its completion criteria, replace `kgraph` references
+         in planning documents and agent instructions with advisory
+         `fettle graph impact` (owner decision 2026-11-16).
       This replaces "begin with read-only analysis of misses" as the first
       step of the P48 follow-up; the miss analysis is done inside step 2.
 - [ ] E12. Function-level evidence, in shadow (proposed 2026-12-03; same work
@@ -1087,7 +1094,7 @@ their position in this list. Finding IDs refer to the plan's register.
       and enterprise profiles and in this repository, each choice citing its
       eval result; take claims out of the enterprise profile until TR-7's
       claim fixes have merged. Ships with an upgrade note.
-- [ ] **REL-4. Release — evidence loop on in team and enterprise profiles
+- [ ] **R4. Release — evidence loop on in team and enterprise profiles
       (proposed).** Contains E13 and whatever of E11 and E12 has been
       promoted.
 - [ ] E14. Property tests and a typing ratchet (proposed 2026-12-03). The

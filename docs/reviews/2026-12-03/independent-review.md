@@ -39,7 +39,7 @@ code; **L** lead from a side read, with quoted code, not traced end to end;
 
 | Finding | Verdict | Marker | Evidence | Phase E item |
 |---|---|---|---|---|
-| Config protection and the destructive guard are advisory by default | Confirmed | M | `fettle.config.DEFAULTS`: both `mode = advisory` | E6a, REL-2b |
+| Config protection and the destructive guard are advisory by default | Confirmed | M | `fettle.config.DEFAULTS`: both `mode = advisory` | E6a, R2b |
 | No `fettle init` profile enables verify, TDD, BDD, completion, coverage, CI or config-protect enforcement | Confirmed | C | `fettle/init_interview.py::render_config` | E13 |
 | The nearest `.git` sets the project root | Confirmed | C | `fettle/paths.py::find_project_root` | E6a |
 | The launcher puts `$HOME/.local/bin` first on `PATH` and honours `FETTLE_PYTHON` | Confirmed | C | `fettle/run.sh` lines 14 and 24 | E6a |
@@ -59,7 +59,7 @@ code; **L** lead from a side read, with quoted code, not traced end to end;
 
 | Finding | Marker | Evidence | Phase E item |
 |---|---|---|---|
-| No release milestone exists. The trust-remediation plan closes when packages merge, and the published package is still 1.14.0 with TR-0 to TR-3 unreleased | C | PyPI on 2026-12-03; section 11 of the trust-remediation plan | REL-1 to REL-4 |
+| No release milestone exists. The trust-remediation plan closes when packages merge, and the published package is still 1.14.0 with TR-0 to TR-3 unreleased | C | PyPI on 2026-12-03; section 11 of the trust-remediation plan | R1 to R4 |
 | The changelog's Unreleased section had no entry for TR-1 or TR-2, although TR-2 changes how policy layers resolve | C | `CHANGELOG.md` at `0297bf9` | E4d; entries added with this review |
 | The release workflow checks host-evidence age only after publishing | C | `release.yml` runs `fettle.installed_artifact_contract` in the `public-canary` job, which needs `publish` | E4c |
 | The enterprise profile enables the claims gate while claim ownership and scope are unchecked | C, L | `render_config` enables `[gates.claims]`; `work_items.py::release_item` checks only the item ID; `claims_gate.py` allows any claim in the worktree | E13, TR-7 |
@@ -155,7 +155,7 @@ request head. Verdict: approve with required changes. What it corrected:
 - **Release design.** The rule that new blocking behaviour ships in shadow
   first could not be met by the first release, which ships repairs that block.
   Version numbers had no basis. The enforcing release needs four conditions
-  written down first; they are now listed under REL-2b.
+  written down first; they are now listed under R2b.
 - **Facts.** The graph edge counts were draft counts before de-duplication.
   "The same answer for every file" holds for the main component, not for all
   files. The release workflow does check host-evidence age, after publishing.
