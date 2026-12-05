@@ -8,10 +8,18 @@ assumed.
 
 - [ ] `CHANGELOG.md` `Unreleased` section finalized and renamed to the
       version + date.
-- [ ] `pyproject.toml` `version` bumped.
-- [ ] `fettle/__init__.py::__version__` bumped — **must match pyproject**
-      (`tests/test_cli.py::test_version_metadata_aligned` enforces this).
-- [ ] `uv build` succeeds; wheel filename version matches.
+- [ ] Every change to a default, or to how policy layers resolve, has an
+      "Upgrade note" entry in the changelog that says what changed and how to
+      keep the previous behaviour, or states that there is no opt-out.
+- [ ] The release is a milestone in
+      [Phase E](engagement/TODO.md#sequencing-decision-2026-12-03) or a defect
+      or security patch release.
+- [ ] Behaviour that newly blocks has shipped advisory or in shadow for one
+      release before it enforces, from R2a onward. TR-1 to TR-4 and E4a repair
+      enforcing checks that failed open or could not converge; they ship in R1
+      as defect corrections and are listed in the upgrade notes instead.
+- [ ] No version is assigned to an unreleased milestone. R1, R2a and R2b receive
+      version numbers only at release time.
 
 ## 2. Quality gates on the release branch
 
@@ -19,6 +27,14 @@ assumed.
 - [ ] `uv run ruff check fettle tests` clean.
 - [ ] `uv run fettle check --changed` clean.
 - [ ] Completion evidence valid (`uv run fettle completion validate`).
+- [ ] Host evidence is current: every host the release calls verified has an
+      observation less than 90 days old at the tag. A host without one is
+      listed as unverified and does not block. Gemini is unverified for R1 by
+      owner decision; re-observing the other three hosts is an owner action.
+      `release.yml` checks evidence age only in the
+      `public-canary` job, after publishing; check by hand before tagging
+      until the check is moved ahead of `publish` (proposed, Phase E item
+      E4c).
 
 ## 3. Land via PR
 
