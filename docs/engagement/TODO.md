@@ -818,6 +818,13 @@ otherwise. Finding IDs refer to the plan's register.
       bounded TR-4 repair now covers quoted substitutions, control/reserved-word
       boundaries, shell `*c` option recursion, existing reader/copy operands,
       and `grep`/`sed -f`; variable dataflow and brace expansion remain TR-6.
+      A 2026-12-04 residual reproduction also retains these exact credential-file
+      reads for TR-6: `awk 1 .env`, `base64 .env`, `nl .env`,
+      `python -c "print(open('.env').read())"`, `cat $(echo .env)`, and `cat`
+      followed by a backslash-newline and `.env`. Archived `main@0297bf9`
+      blocked these only when the filename contained `.env`, by pattern
+      accident; the same commands with `creds.txt` were allowed. This is a
+      known bounded-reader limitation, not a claim that TR-4 parses them.
 - [ ] E7. TR-7 Coordination — worktree scanning, claim ownership and scope,
       worker attribution, session-bound plans.
 - [ ] E8. TR-8 Pipeline and mutation decisions — advisory serialisation guard,

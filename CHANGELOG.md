@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **Upgrade note — Stop config protection:** when config protection was in
+  enforce mode at session start or is in enforce mode now, a changed effective
+  policy blocks the first Stop for each new digest. Repeated Stops for that
+  digest are advisory so the agent can end without gaining authority to accept
+  the policy change. Restoring the session-start digest allows Stop; unavailable
+  integrity evidence remains a first-Stop block. Every changed-policy decision
+  records both digests in the trace.
+- Load work-item readers and providers on Windows without importing POSIX-only
+  `fcntl` at module load. Claims and releases still require a real file lock and
+  return a visible non-pass instead of writing unlocked when locking is absent.
+- The installed Windows bridge CI path now exercises work-item imports, edit
+  dispatch, and Stop dispatch. `fettle/mutation_baseline.py` is unchanged;
+  broader Windows mutation-baseline behavior remains TR-9 scope.
 - Require Semgrep 1.185 or later and limit full-project Semgrep scans to 600
   seconds.
 - Add `[mutation].advisory_exclude` for PR-only mutation scope exclusions while preserving deliberate full-corpus generation.

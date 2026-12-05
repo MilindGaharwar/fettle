@@ -1,0 +1,121 @@
+{
+  "schema_version": 1,
+  "milestone": "trust-remediation-e4a-e4b",
+  "revision": "trust-remediation-e4a-e4b-2026-12-04",
+  "status": "complete",
+  "uat_decision": "SHIP",
+  "behavior_surfaces": [
+    "agent"
+  ],
+  "criteria": [
+    {
+      "id": "bounded-stop-convergence",
+      "kind": "success",
+      "required": true,
+      "verdict": "confirmed",
+      "observed": "L-1 through L-10 pass in source tests and both installed launch modes, including fail-closed interruption and malformed-state paths.",
+      "evidence": {
+        "path": "docs/completion/evidence/trust-remediation-e4a-e4b/verification.json",
+        "sha256": "3c3848f4a8d4f7b3da67595665c791aa5aab5a41698cbc6dabbf203e65a701bb",
+        "revision": "trust-remediation-e4a-e4b-2026-12-04"
+      },
+      "recovery": "Rerun the policy-integrity and installed-hook owning tests under isolated XDG state."
+    },
+    {
+      "id": "installed-agent-uat",
+      "kind": "success",
+      "required": true,
+      "verdict": "confirmed",
+      "evidence_type": "uat",
+      "observed": "Installed plugin and bridge flows preserve owner authority, actionable recovery, and a bounded path to terminate the session.",
+      "evidence": {
+        "path": "docs/completion/evidence/trust-remediation-e4a-e4b/uat.json",
+        "sha256": "31c99d6c3bf2912c91f3a61691dbcd04cee398bf5fce6d810f5c995048e8c8c6",
+        "revision": "trust-remediation-e4a-e4b-2026-12-04"
+      },
+      "recovery": "Repeat the installed plugin and bridge L-1 through L-10 protocol."
+    },
+    {
+      "id": "decision-persistence",
+      "kind": "success",
+      "required": true,
+      "verdict": "confirmed",
+      "evidence_type": "persistence",
+      "observed": "A matching durable marker allows convergence only after a traced first block; every block and advisory retains both policy digests.",
+      "evidence": {
+        "path": "docs/completion/evidence/trust-remediation-e4a-e4b/uat.json",
+        "sha256": "31c99d6c3bf2912c91f3a61691dbcd04cee398bf5fce6d810f5c995048e8c8c6",
+        "revision": "trust-remediation-e4a-e4b-2026-12-04"
+      },
+      "recovery": "Repeat the first, repeated, new-digest, trace, and restored-policy scenarios under fresh state."
+    },
+    {
+      "id": "interruption-safety",
+      "kind": "error_path",
+      "required": true,
+      "verdict": "confirmed",
+      "evidence_type": "interruption",
+      "observed": "A trace-time interrupt removes the committed marker before propagating, so the next inactive Stop still blocks.",
+      "evidence": {
+        "path": "docs/completion/evidence/trust-remediation-e4a-e4b/error-paths.json",
+        "sha256": "45a07567b85ba01d1837b82fd6f65db4f1d1ff55499ecaf45c79dd58066ea3cb",
+        "revision": "trust-remediation-e4a-e4b-2026-12-04"
+      },
+      "recovery": "Inject KeyboardInterrupt after marker commit and confirm marker absence plus a subsequent block."
+    },
+    {
+      "id": "partial-write-safety",
+      "kind": "error_path",
+      "required": true,
+      "verdict": "confirmed",
+      "evidence_type": "partial_write",
+      "observed": "Open, write, and fsync failures do not leave an accepted partial marker or raise an ordinary write error to the host.",
+      "evidence": {
+        "path": "docs/completion/evidence/trust-remediation-e4a-e4b/error-paths.json",
+        "sha256": "45a07567b85ba01d1837b82fd6f65db4f1d1ff55499ecaf45c79dd58066ea3cb",
+        "revision": "trust-remediation-e4a-e4b-2026-12-04"
+      },
+      "recovery": "Repeat active and inactive write-phase failure injection and inspect marker absence."
+    },
+    {
+      "id": "actionable-recovery",
+      "kind": "error_path",
+      "required": true,
+      "verdict": "confirmed",
+      "evidence_type": "recovery",
+      "observed": "Changed policy names owner inspection and a new session; unavailable evidence names fettle doctor; the agent receives no acceptance path.",
+      "evidence": {
+        "path": "docs/completion/evidence/trust-remediation-e4a-e4b/error-paths.json",
+        "sha256": "45a07567b85ba01d1837b82fd6f65db4f1d1ff55499ecaf45c79dd58066ea3cb",
+        "revision": "trust-remediation-e4a-e4b-2026-12-04"
+      },
+      "recovery": "Repeat changed and unavailable-evidence message assertions through both installed modes."
+    },
+    {
+      "id": "windows-import-boundary",
+      "kind": "success",
+      "required": true,
+      "verdict": "confirmed",
+      "observed": "The no-fcntl probe fails on archived main and passes on the candidate; lock-dependent writes remain visible non-passes rather than unlocked writes.",
+      "evidence": {
+        "path": "docs/completion/evidence/trust-remediation-e4a-e4b/verification.json",
+        "sha256": "3c3848f4a8d4f7b3da67595665c791aa5aab5a41698cbc6dabbf203e65a701bb",
+        "revision": "trust-remediation-e4a-e4b-2026-12-04"
+      },
+      "recovery": "Rerun the archived-main and candidate import probes plus work-item lock tests."
+    },
+    {
+      "id": "full-regression-and-quality",
+      "kind": "success",
+      "required": true,
+      "verdict": "confirmed",
+      "observed": "The final candidate passes 5,563 repository tests, 293 owning tests, Ruff, and a no-new-identity Fettle scan differential.",
+      "evidence": {
+        "path": "docs/completion/evidence/trust-remediation-e4a-e4b/quality.json",
+        "sha256": "ed659f62887b0c2c25dc950854deb331bca0e5507635d38941d0c2ea651a5d1d",
+        "revision": "trust-remediation-e4a-e4b-2026-12-04"
+      },
+      "recovery": "Rerun the complete and owning suites, Ruff, Fettle differential, hooks, and strict completion validation."
+    }
+  ]
+}

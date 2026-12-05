@@ -119,10 +119,12 @@ def _start_hook_session(
 
 
 def _stop_hook_session(
-    mode: str, root: Path, env: dict[str, str], session: str,
+    mode: str, root: Path, env: dict[str, str], session: str, *, active: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     payload = _payload("claude_code", "stop", root)
     payload["session_id"] = session
+    if active:
+        payload["stop_hook_active"] = True
     return _run(_event_command(mode, "Stop"), payload, root, env)
 
 
@@ -327,6 +329,92 @@ def test_registered_hook_records_edit_and_stop_requires_verify(installed_hook_re
 
     assert result.returncode == 2, result.stderr
     assert "no verification run recorded this session" in json.loads(result.stdout)["reason"]
+
+
+@pytest.mark.parametrize("mode", ("plugin", "bridge"))
+def test_registered_stop_policy_integrity_meets_l1_through_l10(installed_hook_repo, mode):
+    root, env = installed_hook_repo
+    config = root / ".fettle.toml"
+    original = config.read_text(encoding="utf-8")
+    changed = original + "\n[gates.lint]\nmode = \"enforce\"\n"
+
+    # L-1: unchanged enforce policy allows Stop.
+    assert _start_hook_session(mode, root, env, f"e4a-l1-{mode}").returncode == 0
+    unchanged = _stop_hook_session(mode, root, env, f"e4a-l1-{mode}")
+    assert unchanged.returncode == 0, unchanged.stderr
+
+    # L-2, L-3, L-4, L-5, L-6 and L-9.
+    session = f"e4a-changed-{mode}"
+    assert _start_hook_session(mode, root, env, session).returncode == 0
+    config.write_text(changed, encoding="utf-8")
+    first = _stop_hook_session(mode, root, env, session)
+    active = _stop_hook_session(mode, root, env, session, active=True)
+    repeated = _stop_hook_session(mode, root, env, session)
+    assert first.returncode == 2, first.stderr
+    first_reason = json.loads(first.stdout)["reason"]
+    assert first_reason.startswith("Config protection:")
+    assert "effective policy changed during this session" in first_reason
+    assert "agent cannot accept" in first_reason
+    assert "`fettle config --explain`" in first_reason
+    assert active.returncode == repeated.returncode == 0
+    assert first_reason.split("\n→", 1)[0] in json.loads(active.stdout)["systemMessage"]
+    assert first_reason.split("\n→", 1)[0] in json.loads(repeated.stdout)["systemMessage"]
+
+    config.write_text(changed + "timeout_s = 31\n", encoding="utf-8")
+    third = _stop_hook_session(mode, root, env, session)
+    third_repeated = _stop_hook_session(mode, root, env, session)
+    assert third.returncode == 2
+    assert third_repeated.returncode == 0
+    config.write_text(original, encoding="utf-8")
+    restored = _stop_hook_session(mode, root, env, session)
+    assert restored.returncode == 0
+    assert "Config protection:" not in restored.stdout
+
+    trace = Path(env["XDG_STATE_HOME"]) / "fettle" / "trace.jsonl"
+    decisions = [
+        entry for entry in (json.loads(line) for line in trace.read_text().splitlines())
+        if entry["hook"] == "policy_integrity" and entry["session_id"] == session
+    ]
+    assert [entry["status"] for entry in decisions] == [
+        "block", "advisory", "advisory", "block", "advisory",
+    ]
+    assert all("session_start_digest=" in entry["findings"][0]["detail"] for entry in decisions)
+    assert all("current_digest=" in entry["findings"][0]["detail"] for entry in decisions)
+
+    # L-7: missing evidence blocks once, advises later, and is never created.
+    missing_session = f"e4a-missing-{mode}"
+    config.write_text(original, encoding="utf-8")
+    missing_first = _stop_hook_session(mode, root, env, missing_session)
+    missing_second = _stop_hook_session(mode, root, env, missing_session)
+    assert missing_first.returncode == 2
+    assert "policy integrity evidence is unavailable" in json.loads(missing_first.stdout)["reason"]
+    assert "`fettle doctor`" in json.loads(missing_first.stdout)["reason"]
+    assert missing_second.returncode == 0
+    assert not (Path(env["XDG_STATE_HOME"]) / "fettle" / missing_session / "session-start.json").exists()
+
+    # L-8: advisory mode remains advisory on every changed Stop.
+    advisory_session = f"e4a-advisory-{mode}"
+    advisory = original.replace('mode = "enforce"', 'mode = "advisory"', 1)
+    config.write_text(advisory, encoding="utf-8")
+    assert _start_hook_session(mode, root, env, advisory_session).returncode == 0
+    config.write_text(advisory + "\n[gates.lint]\nmode = \"enforce\"\n", encoding="utf-8")
+    assert _stop_hook_session(mode, root, env, advisory_session).returncode == 0
+    assert _stop_hook_session(mode, root, env, advisory_session).returncode == 0
+
+    # L-10: invalid marker state blocks, except an active repeated Stop advises.
+    invalid_session = f"e4a-invalid-{mode}"
+    config.write_text(original, encoding="utf-8")
+    assert _start_hook_session(mode, root, env, invalid_session).returncode == 0
+    config.write_text(changed, encoding="utf-8")
+    from fettle.config import load_config
+    from fettle.policy_integrity import status
+
+    current = load_config(str(root))
+    _, _, digest, _ = status(invalid_session, current)
+    marker = Path(env["XDG_STATE_HOME"]) / "fettle" / invalid_session / f"policy-integrity-blocked-{digest}.json"
+    marker.mkdir()
+    assert _stop_hook_session(mode, root, env, invalid_session).returncode == 2
+    assert _stop_hook_session(mode, root, env, invalid_session, active=True).returncode == 0
 
 
 @pytest.mark.parametrize("mode", ("plugin", "bridge"))

@@ -406,6 +406,16 @@ scope = "impacted"    # impacted (edited files → tests by name) | full
 timeout_s = 120       # 1–3600; timeouts surface as unverified, never silently
 parallel = false      # pytest-xdist when available
 
+# Config protection's policy-integrity Stop check is always registered. When
+# config protection is enabled in enforce mode at session start or Stop, a new
+# effective-policy digest blocks once. The message tells the repository owner
+# to inspect `fettle config --explain` and start a new session; the agent cannot
+# accept the change. A repeated Stop for the same digest is advisory, including
+# hosts that do not send `stop_hook_active`, so the session can end while the
+# change remains in the trace. Missing, unreadable, or unwritable integrity
+# state stays fail-closed on the first Stop. Restoring the session-start digest
+# allows Stop without a message. Advisory mode continues to advise on every Stop.
+
 [gates.ci]            # remote CI verified green after push (fettle ci wait) — OFF by default
 enabled = false
 mode = "advisory"     # advisory | enforce

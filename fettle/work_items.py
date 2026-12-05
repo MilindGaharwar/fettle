@@ -22,7 +22,6 @@ Verified invariants:
 
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import re
@@ -216,6 +215,11 @@ def _claims_lock(root: str):
     path = _claims_path(root)
     if path is None:
         yield "not a git repository — claims need a shared .git dir"
+        return
+    try:
+        import fcntl
+    except ImportError:
+        yield "cannot lock claims file: fcntl is unavailable on this platform"
         return
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
