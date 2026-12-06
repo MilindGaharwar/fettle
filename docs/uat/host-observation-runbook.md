@@ -1,7 +1,8 @@
-# Owner Runbook: Refresh R1 Installed-Host Evidence
+# Operator Runbook: Refresh R1 Installed-Host Evidence
 
-Run this only on the release owner's machine after PR #86 is at the commit to
-assess. It observes Claude Code, Codex CLI, and OpenCode. Gemini CLI remains
+The operator of pull request #86 runs this on the authorized machine after the
+owner authorizes the observation and the PR is at the commit to assess. It
+observes Claude Code, Codex CLI, and OpenCode. Gemini CLI remains
 **UNVERIFIED** for R1. Expected time: **10 minutes to install, then 5–8 minutes
 per host**.
 
@@ -10,13 +11,15 @@ per host**.
 From a clean checkout of the commit under review:
 
 ```sh
+fettle --version | tee "$HOME/fettle-previous-version.txt"
+pipx list | tee "$HOME/fettle-pipx-before.txt"
 git status --short
-git rev-parse HEAD | tee /tmp/fettle-observed-commit.txt
-test ! -e /tmp/fettle-observed-wheel
-mkdir /tmp/fettle-observed-wheel
-uv build --wheel --out-dir /tmp/fettle-observed-wheel
-shasum -a 256 /tmp/fettle-observed-wheel/*.whl
-uv tool install --force /tmp/fettle-observed-wheel/*.whl
+git rev-parse HEAD | tee "$HOME/fettle-observed-commit.txt"
+test ! -e "$HOME/fettle-observed-wheel"
+mkdir "$HOME/fettle-observed-wheel"
+uv build --wheel --out-dir "$HOME/fettle-observed-wheel"
+shasum -a 256 "$HOME"/fettle-observed-wheel/*.whl
+pipx install --force "$HOME"/fettle-observed-wheel/*.whl
 fettle --version
 fettle doctor
 ```
@@ -42,7 +45,8 @@ choose a new path; the script will not reuse an earlier host directory.
 
 ## 2. Run one command per host
 
-From the same checkout, run each command once. Do not edit JSON:
+The pull-request operator runs these from the same checkout under the owner's
+2026-12-06 authorization. Run each command once. Do not edit JSON:
 
 ```sh
 fettle observe-host claude-code
@@ -67,14 +71,14 @@ registration, or tool evidence. A failure never creates the host JSON. Retain
 the directory for diagnosis. To retry, move that host directory and JSON out of
 `EVIDENCE_ROOT`; never turn a failed observation into a pass by editing files.
 
-The following host flags could not be verified without a real host run and are
-therefore **unverified**:
+The operator recorded each installed host's `--help` before the run. These are
+the verified non-interactive forms:
 
-| Host | Unverified flags | If the host rejects them |
+| Host | Verified command shape | If the host rejects it |
 |---|---|---|
-| Claude Code | `-p --allowedTools Write` | Check `claude --help`; use its current non-interactive prompt and write-tool allowlist equivalents, then rerun the script after updating only the rejected flags for owner review. |
-| Codex CLI | `-a never -s workspace-write --dangerously-bypass-hook-trust exec` | Check `codex --help`; use current non-interactive exec, never-approve, workspace-write, and registered-hook trust equivalents. Do not use an unrestricted sandbox. |
-| OpenCode | `run` | Check `opencode --help`; use its current one-shot/non-interactive subcommand. |
+| Claude Code | `claude -p <prompt> --allowedTools Write` | Check `claude --help`; keep the prompt before the list-valued `--allowedTools` option and update only rejected flags. |
+| Codex CLI | `codex -a never -s workspace-write --dangerously-bypass-hook-trust exec <prompt>` | Check both `codex --help` and `codex exec --help`; keep the workspace-write sandbox and registered-hook trust flag. Do not use an unrestricted sandbox. |
+| OpenCode | `opencode run <prompt>` | Check `opencode run --help`; use its current one-shot subcommand. |
 
 If a fallback is needed, record the accepted replacement flags with the retained
 output and do not claim PASS until the unchanged script oracle prints PASS.
@@ -100,7 +104,7 @@ private and must not be committed.
 If the earlier version was a PyPI release, restore it and its registrations:
 
 ```sh
-uv tool install --force 'finefettle==<previous-version>'
+pipx install --force 'finefettle==<previous-version>'
 fettle init
 fettle --version
 fettle doctor

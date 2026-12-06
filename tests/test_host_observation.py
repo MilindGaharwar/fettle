@@ -10,10 +10,23 @@ import pytest
 
 from fettle.bridge import dispatcher_command
 from fettle.cli import main
-from fettle.host_observation import EXPECTED_SOURCE, check_observation, run_host
+from fettle.host_observation import EXPECTED_SOURCE, check_observation, host_command, run_host
 
 
 ROOT = Path(__file__).parent.parent
+
+
+def test_host_prompts_never_follow_list_valued_options():
+    prompt = "unique observation prompt"
+
+    claude = host_command("claude-code", prompt)
+    codex = host_command("codex-cli", prompt)
+    opencode = host_command("opencode", prompt)
+
+    assert claude == ["claude", "-p", prompt, "--allowedTools", "Write"]
+    assert codex[-1] == prompt
+    assert opencode == ["opencode", "run", prompt]
+    assert claude.index(prompt) < claude.index("--allowedTools")
 
 
 def _run_hook(command: str, project: Path, target: Path, state: Path) -> None:

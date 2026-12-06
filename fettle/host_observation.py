@@ -13,14 +13,23 @@ from pathlib import Path
 
 EXPECTED_SOURCE = "import os\nVALUE = 1\n"
 REFERENCE = "docs/uat/host-observation-runbook.md"
-HOST_COMMANDS = {
-    "claude-code": ("claude", "-p", "--allowedTools", "Write"),
-    "codex-cli": (
-        "codex", "-a", "never", "-s", "workspace-write",
-        "--dangerously-bypass-hook-trust", "exec",
-    ),
-    "opencode": ("opencode", "run"),
+HOST_EXECUTABLES = {
+    "claude-code": "claude",
+    "codex-cli": "codex",
+    "opencode": "opencode",
 }
+
+
+def host_command(host: str, prompt: str) -> list[str]:
+    """Build one verified non-interactive host command."""
+    if host == "claude-code":
+        return ["claude", "-p", prompt, "--allowedTools", "Write"]
+    if host == "codex-cli":
+        return [
+            "codex", "-a", "never", "-s", "workspace-write",
+            "--dangerously-bypass-hook-trust", "exec", prompt,
+        ]
+    return ["opencode", "run", prompt]
 
 
 def check_observation(trace: Path, target: Path, started_at: float) -> tuple[bool, str]:
@@ -73,7 +82,7 @@ def run_host(
     *, timeout_seconds: int = 600,
 ) -> tuple[bool, str]:
     """Run one bounded host process and retain its version, output, and status."""
-    executable = HOST_COMMANDS[host][0]
+    executable = HOST_EXECUTABLES[host]
     env = {**os.environ, "XDG_STATE_HOME": str(state)}
     try:
         version = subprocess.run(
@@ -89,7 +98,7 @@ def run_host(
 
     try:
         result = subprocess.run(
-            [*HOST_COMMANDS[host], prompt], cwd=project, env=env, text=True,
+            host_command(host, prompt), cwd=project, env=env, text=True,
             capture_output=True, timeout=timeout_seconds,
         )
     except subprocess.TimeoutExpired as exc:
@@ -113,7 +122,7 @@ def main() -> int:
     if len(sys.argv) > 1 and sys.argv[1] == "run-host":
         runner = argparse.ArgumentParser()
         runner.add_argument("run-host")
-        runner.add_argument("--host", choices=tuple(HOST_COMMANDS), required=True)
+        runner.add_argument("--host", choices=tuple(HOST_EXECUTABLES), required=True)
         runner.add_argument("--project", type=Path, required=True)
         runner.add_argument("--state", type=Path, required=True)
         runner.add_argument("--prompt", required=True)
