@@ -60,21 +60,6 @@ def test_host_observation_script_is_packaged_for_installed_cli():
     assert "observe_host.sh" in project["tool"]["setuptools"]["package-data"]["fettle"]
 
 
-def test_built_wheel_contains_host_observation_workflow(tmp_path):
-    result = subprocess.run(
-        ["uv", "build", "--wheel", "--out-dir", str(tmp_path)],
-        cwd=ROOT, text=True, capture_output=True,
-    )
-    assert result.returncode == 0, result.stderr
-    wheel = next(tmp_path.glob("*.whl"))
-
-    with zipfile.ZipFile(wheel) as archive:
-        names = set(archive.namelist())
-
-    assert "fettle/observe_host.sh" in names
-    assert "fettle/host_observation.py" in names
-
-
 def test_repository_actions_use_immutable_node24_pins():
     action_files = [ROOT / "action.yml", *(ROOT / ".github" / "workflows").glob("*.yml")]
     contents = "\n".join(path.read_text(encoding="utf-8") for path in action_files)
@@ -147,6 +132,8 @@ def test_built_wheel_contains_installed_hook_and_demo_assets(tmp_path):
     assert "fettle/_bridge/subagent_inject.js" in names
     assert "fettle/_demo_fixture/calculator.py.txt" in names
     assert "fettle/_demo_fixture/test_calculator.py.txt" in names
+    assert "fettle/observe_host.sh" in names
+    assert "fettle/host_observation.py" in names
 
 
 def test_sdist_smoke_runs_demo():
