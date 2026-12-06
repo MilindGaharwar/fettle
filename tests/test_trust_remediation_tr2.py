@@ -74,16 +74,34 @@ def test_capsule_silence_does_not_allow_child_disabled_checks() -> None:
     assert any(item["key"] == "dispatcher.disabled_checks" for item in ignored)
 
 
-def test_fail_closed_check_ignores_repository_disable(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "declaration",
+    (
+        '[dispatcher]\ndisabled_checks = ["runtime_secret_guard", "loop_detect"]\n',
+        '[dispatcher.checks.runtime_secret_guard]\nenabled = false\n'
+        '[dispatcher.checks.loop_detect]\nenabled = false\n',
+    ),
+)
+def test_repository_disable_distinguishes_fail_closed_and_optional_checks(
+    tmp_path: Path, declaration: str,
+) -> None:
     (tmp_path / ".fettle.toml").write_text(
-        '[dispatcher]\ndisabled_checks = ["critical"]\n'
-        '[dispatcher.checks.critical]\nenabled = false\n'
+        declaration
     )
     config = load_config(str(tmp_path))
-    spec = CheckSpec("critical", lambda _ctx: None, frozenset({"PreToolUse"}), fail_closed=True)
+    from fettle.dispatcher_registry import CHECKS
+    specs = {spec.name: spec for spec in CHECKS}
 
-    assert spec.is_enabled(config) is True
-    assert config.policy_ignored == []
+    assert specs["runtime_secret_guard"].is_enabled(config) is True
+    assert specs["loop_detect"].is_enabled(config) is False
+    assert any(
+        item["name"] == "runtime_secret_guard" and item["status"] == "ignored"
+        for item in config.repository_check_overrides
+    )
+    assert any(
+        item["name"] == "loop_detect" and item["status"] == "disabled"
+        for item in config.repository_check_overrides
+    )
 
 
 def test_floor_can_disable_fail_closed_check(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -303,20 +321,29 @@ def test_shell_control_plane_reference_classification(
     assert _unsafe_shell_reference(command, root) == expected
 
 
-def test_config_explain_reports_repository_disable_as_effective_provenance(
+@pytest.mark.parametrize(
+    "declaration",
+    (
+        '[dispatcher]\ndisabled_checks = ["runtime_secret_guard", "loop_detect"]\n',
+        '[dispatcher.checks.runtime_secret_guard]\nenabled = false\n'
+        '[dispatcher.checks.loop_detect]\nenabled = false\n',
+    ),
+)
+def test_config_explain_reports_repository_check_disable_outcomes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    declaration: str,
 ) -> None:
     root = tmp_path / "project"
     root.mkdir()
     (root / ".git").mkdir()
-    (root / ".fettle.toml").write_text(
-        '[dispatcher]\ndisabled_checks = ["policy_integrity"]\n'
-    )
+    (root / ".fettle.toml").write_text(declaration)
     monkeypatch.chdir(root)
 
     cmd_config(Namespace(validate=False, print_effective=False, explain=True))
 
     output = capsys.readouterr().out
-    assert "ignored weakening attempts:" not in output
-    assert "dispatcher.disabled_checks" in output
-    assert "repo" in output
+    assert "ignored weakening attempts:" in output
+    assert "runtime_secret_guard: ignored" in output
+    assert "required fail-closed check cannot be disabled" in output
+    assert "loop_detect: disabled" in output
+    assert "disabled by repository policy" in output

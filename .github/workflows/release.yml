@@ -225,7 +225,9 @@ jobs:
           path: artifact-contract/
       - name: Validate current installed-host evidence before publication
         run: |
-          python - <<'PY'
+          # -S proves this gate imports from the clean checkout without site
+          # packages or an install step; this validator is stdlib-only.
+          python -S - <<'PY'
           from pathlib import Path
           from fettle.installed_artifact_contract import validate_candidate_evidence
           result = validate_candidate_evidence(Path("artifact-contract/candidate.json"))

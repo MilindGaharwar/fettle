@@ -4,6 +4,13 @@ Status: implemented for review from owner authorization dated 2026-12-05. This p
 authorize a version bump, tag, release, publication, merge, approval, label, a
 real host run, or mutation-tooling changes.
 
+HL-21 repair: preserve that boundary while correcting per-check provenance,
+replacing manual host observation with one fail-closed script and tested pass
+oracle, rejecting private references, documenting exact install/restore steps,
+and proving the release evidence job imports from a clean checkout without
+site packages. Blast radius is limited to configuration diagnostics, host
+observation/import, the release pre-publish command, tests, and owner docs.
+
 ## User story
 
 As the release owner, I want fresh host evidence, upgrade diagnostics, truthful

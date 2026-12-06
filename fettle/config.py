@@ -445,14 +445,17 @@ class ResolvedConfig(dict):
 
     policy_ignored: list[dict]
     floor_disabled_checks: frozenset[str]
+    repository_check_overrides: tuple[dict[str, str], ...]
 
     def __init__(
         self, *args, policy_ignored: list[dict] | None = None,
-        floor_disabled_checks: frozenset[str] = frozenset(), **kwargs,
+        floor_disabled_checks: frozenset[str] = frozenset(),
+        repository_check_overrides: tuple[dict[str, str], ...] = (), **kwargs,
     ):
         super().__init__(*args, **kwargs)
         self.policy_ignored = policy_ignored or []
         self.floor_disabled_checks = floor_disabled_checks
+        self.repository_check_overrides = repository_check_overrides
 
 
 _DIR_NOISE = ("node_modules", "__pycache__", ".venv")
@@ -633,8 +636,47 @@ def resolve_with_provenance(
         layers.append(capsule_layer)
         ignored.extend({**item, "layer": "capsule"} for item in capsule_layer.ignored)
 
+    repository_check_overrides: list[dict[str, str]] = []
+    if isinstance(repo_data, dict):
+        dispatcher = repo_data.get("dispatcher", {})
+        if isinstance(dispatcher, dict):
+            requested: dict[str, set[str]] = {}
+            listed = dispatcher.get("disabled_checks", [])
+            if isinstance(listed, list):
+                for name in listed:
+                    if isinstance(name, str):
+                        requested.setdefault(name, set()).add("dispatcher.disabled_checks")
+            checks = dispatcher.get("checks", {})
+            if isinstance(checks, dict):
+                for name, value in checks.items():
+                    if isinstance(name, str) and isinstance(value, dict) and value.get("enabled") is False:
+                        requested.setdefault(name, set()).add(f"dispatcher.checks.{name}.enabled")
+
+            from fettle.dispatcher_registry import CHECKS
+            registered = {spec.name: spec for spec in CHECKS}
+            for name in sorted(requested):
+                spec = registered.get(name)
+                ignored_disable = bool(spec and (spec.fail_closed or spec.protected_from_repo_disable))
+                status = "ignored" if ignored_disable else "disabled"
+                reason = (
+                    "required fail-closed check cannot be disabled by repository policy"
+                    if spec and spec.fail_closed
+                    else "protected check cannot be disabled by repository policy"
+                    if ignored_disable
+                    else "disabled by repository policy"
+                )
+                for key in sorted(requested[name]):
+                    repository_check_overrides.append({
+                        "name": name, "key": key, "status": status, "reason": reason,
+                    })
+                    if ignored_disable:
+                        ignored.append({"key": key, "layer": "repo", "floor": reason})
+
     return ResolvedConfig(
-        cfg, policy_ignored=ignored, floor_disabled_checks=frozenset(floor_disabled)
+        cfg,
+        policy_ignored=ignored,
+        floor_disabled_checks=frozenset(floor_disabled),
+        repository_check_overrides=tuple(repository_check_overrides),
     ), layers
 
 

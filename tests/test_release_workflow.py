@@ -3,6 +3,7 @@
 from pathlib import Path
 import os
 import subprocess
+import sys
 import zipfile
 
 import yaml
@@ -35,6 +36,43 @@ def test_candidate_host_evidence_gate_precedes_publish():
         if isinstance(step, dict)
     )
     assert "validate_candidate_evidence" in script
+    assert "python -S -" in script
+
+
+def test_candidate_host_evidence_validator_imports_without_site_packages():
+    result = subprocess.run(
+        [
+            sys.executable, "-S", "-c",
+            "from fettle.installed_artifact_contract import validate_candidate_evidence",
+        ],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+        env={"PATH": os.environ.get("PATH", "")},
+    )
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_host_observation_script_is_packaged_for_installed_cli():
+    project = __import__("tomllib").loads((ROOT / "pyproject.toml").read_text())
+
+    assert "observe_host.sh" in project["tool"]["setuptools"]["package-data"]["fettle"]
+
+
+def test_built_wheel_contains_host_observation_workflow(tmp_path):
+    result = subprocess.run(
+        ["uv", "build", "--wheel", "--out-dir", str(tmp_path)],
+        cwd=ROOT, text=True, capture_output=True,
+    )
+    assert result.returncode == 0, result.stderr
+    wheel = next(tmp_path.glob("*.whl"))
+
+    with zipfile.ZipFile(wheel) as archive:
+        names = set(archive.namelist())
+
+    assert "fettle/observe_host.sh" in names
+    assert "fettle/host_observation.py" in names
 
 
 def test_repository_actions_use_immutable_node24_pins():

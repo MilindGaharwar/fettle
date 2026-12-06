@@ -18,7 +18,7 @@ def _write_observation(directory, host, *, observed_at=None, state="pass"):
         "state": state,
         "observed_at": observed_at,
         "host_version": "1.2.3",
-        "reference": f"owner-observations/{host}.txt",
+        "reference": "docs/uat/host-observation-runbook.md",
     }))
 
 
@@ -117,3 +117,24 @@ def test_import_rejects_oversized_observation_without_replacing_output(tmp_path)
         import_observations(source, output, now=NOW)
 
     assert output.read_bytes() == b"existing\n"
+
+
+@pytest.mark.parametrize(
+    "reference",
+    (
+        "/Users/owner/observation.txt", "~/observation.txt", "$HOME/observation.txt",
+        "docs/../home.txt", "docs/Users/owner/observation.txt",
+        r"docs\Users\owner\observation.txt",
+    ),
+)
+def test_import_rejects_non_repository_document_reference(tmp_path, reference):
+    source = tmp_path / "observations"
+    source.mkdir()
+    for host in REQUIRED:
+        _write_observation(source, host)
+    document = json.loads((source / "opencode.json").read_text())
+    document["reference"] = reference
+    (source / "opencode.json").write_text(json.dumps(document))
+
+    with pytest.raises(ValueError, match="repository-relative document path"):
+        import_observations(source, tmp_path / "output.json", now=NOW)

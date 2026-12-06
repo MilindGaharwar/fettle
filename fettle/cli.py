@@ -280,6 +280,13 @@ def cmd_config(args: argparse.Namespace) -> None:
                 layer = item.get("layer", "policy floor")
                 reason = item.get("floor", "a policy floor kept the stricter value")
                 print(f"  {key} ({layer}): {reason}")
+        if config.repository_check_overrides:
+            print("\nrepository check overrides:")
+            for item in config.repository_check_overrides:
+                print(
+                    f"  {item['name']}: {item['status']} by {item['key']} "
+                    f"({item['reason']})"
+                )
         dir_layers = discover_directory_layers(project_root)
         if dir_layers:
             print("\npath-scoped layers (apply to files under their directory only):")
@@ -287,6 +294,17 @@ def cmd_config(args: argparse.Namespace) -> None:
                 print(f"  {lyr.name}: {lyr.source}")
     else:
         print("Use --print-effective, --explain, or --validate to inspect config.")
+
+
+def cmd_observe_host(args: argparse.Namespace) -> None:
+    """Run the owner host-observation workflow."""
+    import subprocess
+
+    script = __import__("pathlib").Path(__file__).with_name("observe_host.sh")
+    env = {**__import__("os").environ, "FETTLE_OBSERVE_PYTHON": __import__("sys").executable}
+    raise SystemExit(
+        subprocess.run(["sh", str(script), args.host], check=False, env=env).returncode
+    )
 
 
 def cmd_explain(args: argparse.Namespace) -> None:
@@ -1998,6 +2016,9 @@ def main() -> None:
     p_host_import.add_argument("--input", required=True, help="Directory containing one JSON file per required host")
     p_host_import.add_argument("--output", required=True, help="Canonical installed-host-evidence.json path")
 
+    p_observe = subparsers.add_parser("observe-host", help="Run one bounded installed-host observation")
+    p_observe.add_argument("host", choices=("claude-code", "codex-cli", "opencode"))
+
     subparsers.add_parser(
         "demo", help="Run an offline detect-repair-verify demonstration")
 
@@ -2436,6 +2457,7 @@ def main() -> None:
         "completion": cmd_completion,
         "doctor": cmd_doctor,
         "host-evidence": cmd_host_evidence,
+        "observe-host": cmd_observe_host,
         "demo": cmd_demo,
         "integrations": cmd_integrations,
         "init": cmd_init,

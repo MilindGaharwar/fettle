@@ -2,6 +2,23 @@
 
 Status: approved scope from the owner on 2026-12-05; implemented for review.
 
+HL-21 returned-review acceptance adds these observable scenarios:
+
+- Given a repository disables one fail-closed and one optional dispatcher
+  check, when the owner runs `fettle config --explain`, then the first is named
+  as ignored with its reason and the second as disabled by the repository,
+  whether configured by list or per-check key.
+- Given a supported host registration and the requested unused-import edit,
+  when the owner runs `fettle observe-host <host>`, then one bounded run
+  prints PASS and writes JSON only if a fresh `adapter_check` Ruff `F401`
+  decision exists for that exact file.
+- Given no registration, no finding, a stale finding, timeout, or host failure,
+  when the observation script evaluates the run, then it prints FAIL and does
+  not write passing evidence.
+- Given observation JSON with an absolute, home-prefixed, or parent-traversing
+  reference, when it is imported, then import fails without replacing canonical
+  evidence.
+
 ## Jobs to Be Done
 
 When preparing the first trust-remediation release, I want a copyable host

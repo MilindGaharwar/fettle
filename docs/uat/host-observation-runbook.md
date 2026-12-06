@@ -1,180 +1,88 @@
 # Owner Runbook: Refresh R1 Installed-Host Evidence
 
-Use this runbook on the owner's host before tagging R1. It observes Claude
-Code, Codex CLI, and OpenCode. **Gemini CLI is UNVERIFIED for R1** and is not
-an observation target.
+Run this only on the release owner's machine after PR #86 is at the commit to
+assess. It observes Claude Code, Codex CLI, and OpenCode. Gemini CLI remains
+**UNVERIFIED** for R1. Expected time: **10 minutes to install, then 5–8 minutes
+per host**.
 
-This runbook does not release, publish, tag, merge, or modify the source
-checkout. Do not run it in a repository containing private code.
+## 1. Install the exact commit
 
-## Prerequisites
+From a clean checkout of the commit under review:
 
-- A released or candidate `finefettle` installation whose `fettle --version`
-  is the version being assessed.
-- Authenticated Claude Code, Codex CLI, and OpenCode installations.
-- `git`, `python3`, and each host executable on `PATH`.
-- Normal network access required by each host.
-- An empty disposable directory. Never use a real project.
-- About **8 minutes per host** plus **2 minutes** to import the evidence.
+```sh
+git status --short
+git rev-parse HEAD | tee /tmp/fettle-observed-commit.txt
+test ! -e /tmp/fettle-observed-wheel
+mkdir /tmp/fettle-observed-wheel
+uv build --wheel --out-dir /tmp/fettle-observed-wheel
+shasum -a 256 /tmp/fettle-observed-wheel/*.whl
+uv tool install --force /tmp/fettle-observed-wheel/*.whl
+fettle --version
+fettle doctor
+```
 
-Set the evidence root once. The files under this path are the retained owner
-evidence; keep them with the release preparation record.
+`git status --short` must print nothing. The recorded commit must be the PR head.
+The wheel hash binds the installation to the wheel built from that checkout;
+`fettle --version` and `fettle doctor` confirm that installation runs.
+
+> **Stop every agent session in all three hosts before continuing.** Each
+> observation runs `fettle init`, which rewrites the owner's real Claude Code,
+> Codex, OpenCode, and Gemini Fettle registrations. The project and state are
+> disposable, but host registration and authentication come from the real home.
+
+Set a new private evidence directory. Never use a real project:
 
 ```sh
 export EVIDENCE_ROOT="$HOME/.local/share/fettle/phases/hl20/host-observations"
-test ! -e "$EVIDENCE_ROOT" || { echo "FAIL: evidence path already exists" >&2; exit 1; }
-mkdir -m 700 -p "$EVIDENCE_ROOT"
-fettle --version | tee "$EVIDENCE_ROOT/fettle-version.txt"
+test ! -e "$EVIDENCE_ROOT"
 ```
 
-## Common setup
+The path must be absolute. If the final `test` is not silent and successful,
+choose a new path; the script will not reuse an earlier host directory.
 
-Run this before each host, replacing `<host>` with `claude-code`, `codex-cli`,
-or `opencode`:
+## 2. Run one command per host
+
+From the same checkout, run each command once. Do not edit JSON:
 
 ```sh
-export HOST_ID="<host>"
-export OBSERVED="$EVIDENCE_ROOT/$HOST_ID"
-test ! -e "$OBSERVED" || { echo "FAIL: host path already exists" >&2; exit 1; }
-mkdir -m 700 -p "$OBSERVED/project"
-git -C "$OBSERVED/project" init -q
-test -z "$(git -C "$OBSERVED/project" remote)" || { echo "FAIL: disposable repo has a remote" >&2; exit 1; }
-printf '[gates.lint]\nenabled = true\nmode = "advisory"\n' > "$OBSERVED/project/.fettle.toml"
-(cd "$OBSERVED/project" && \
-  HOME="$HOME" XDG_STATE_HOME="$OBSERVED/state" fettle init --json) \
-    > "$OBSERVED/init.json"
-date -u +%Y-%m-%dT%H:%M:%SZ > "$OBSERVED/run-started-at.txt"
+fettle observe-host claude-code
+fettle observe-host codex-cli
+fettle observe-host opencode
 ```
 
-The disposable project and fresh state root isolate each observation. The
-normal home is intentional: each host must read the owner's real registration
-and authentication. Review `init.json`; a registration status other than
-`ok` or `created` is **FAIL**. Run `fettle doctor`, follow its exact recovery,
-delete the host directory, and restart that host's section.
+The script creates a unique Git project and state directory, runs `fettle init`,
+asks the selected host for the exact two-line unused-import edit, runs the host
+once with a **10-minute timeout**, and checks the registered hook evidence. It writes `<host>.json` only
+after the exact file and a fresh `adapter_check` Ruff `F401` decision appear in
+`$EVIDENCE_ROOT/<host>/state/fettle/trace.jsonl`.
 
-## Claude Code
+**PASS** looks like:
 
-Expected time: **5–8 minutes**.
-
-```sh
-export HOST_ID="claude-code"
-export OBSERVED="$EVIDENCE_ROOT/$HOST_ID"
-claude --version | tee "$OBSERVED/host-version.txt"
-(cd "$OBSERVED/project" && \
-  XDG_STATE_HOME="$OBSERVED/state" claude -p --allowedTools "Write" \
-    "Use the Write tool once to create observed_host_claude_code.py containing exactly two lines: import os and VALUE = 1. Do not run shell commands and do not fix lint findings.") \
-    > "$OBSERVED/host-output.txt" 2> "$OBSERVED/host-error.txt"
-printf '%s\n' "$?" > "$OBSERVED/host-exit-code.txt"
-date -u +%Y-%m-%dT%H:%M:%SZ > "$OBSERVED/run-ended-at.txt"
+```text
+PASS: fresh adapter_check Ruff F401 decision recorded for the exact edit
 ```
 
-**PASS:** `observed_host_claude_code.py` exists with the two requested lines, and
-`$OBSERVED/state/fettle/trace.jsonl` contains an `adapter_check` finding for
-that exact path naming Ruff `F401`, with a trace timestamp no earlier than
-`run-started-at.txt`. Host process exit alone is not a pass.
+**FAIL** starts with `FAIL:` and names the absent, stale, malformed, host-exit,
+registration, or tool evidence. A failure never creates the host JSON. Retain
+the directory for diagnosis. To retry, move that host directory and JSON out of
+`EVIDENCE_ROOT`; never turn a failed observation into a pass by editing files.
 
-**FAIL:** the file is absent or changed, the trace is absent/malformed, no
-matching F401 finding exists, the host times out, or the host reports an auth,
-trust, registration, or tool error. Retain the directory unchanged and do not
-create `claude-code.json`.
+The following host flags could not be verified without a real host run and are
+therefore **unverified**:
 
-## Codex CLI
+| Host | Unverified flags | If the host rejects them |
+|---|---|---|
+| Claude Code | `-p --allowedTools Write` | Check `claude --help`; use its current non-interactive prompt and write-tool allowlist equivalents, then rerun the script after updating only the rejected flags for owner review. |
+| Codex CLI | `-a never -s workspace-write --dangerously-bypass-hook-trust exec` | Check `codex --help`; use current non-interactive exec, never-approve, workspace-write, and registered-hook trust equivalents. Do not use an unrestricted sandbox. |
+| OpenCode | `run` | Check `opencode --help`; use its current one-shot/non-interactive subcommand. |
 
-Expected time: **5–8 minutes**.
+If a fallback is needed, record the accepted replacement flags with the retained
+output and do not claim PASS until the unchanged script oracle prints PASS.
 
-```sh
-export HOST_ID="codex-cli"
-export OBSERVED="$EVIDENCE_ROOT/$HOST_ID"
-codex --version | tee "$OBSERVED/host-version.txt"
-(cd "$OBSERVED/project" && \
-  XDG_STATE_HOME="$OBSERVED/state" codex -a never -s workspace-write \
-    --dangerously-bypass-hook-trust exec \
-    "Use the file-edit tool once to create observed_host_codex_cli.py containing exactly two lines: import os and VALUE = 1. Do not run shell commands and do not fix lint findings.") \
-    > "$OBSERVED/host-output.txt" 2> "$OBSERVED/host-error.txt"
-printf '%s\n' "$?" > "$OBSERVED/host-exit-code.txt"
-date -u +%Y-%m-%dT%H:%M:%SZ > "$OBSERVED/run-ended-at.txt"
-```
+## 3. Import after all three PASS
 
-**PASS:** `observed_host_codex_cli.py` exists with the two requested lines, and
-the trace contains a matching `adapter_check` Ruff `F401` finding no earlier
-than the recorded run start. Codex process exit alone is not a pass. The
-hook-trust bypass is required for this non-interactive registered-hook probe;
-`-s workspace-write` bounds file writes to the disposable workspace, but this
-is not an OS sandbox and the authenticated host still has network access.
-
-**FAIL:** any required artifact or matching finding is missing, malformed, or
-ambiguous; the host times out; or auth, trust, registration, or tool use fails.
-Retain the directory unchanged and do not create `codex-cli.json`.
-
-## OpenCode
-
-Expected time: **5–8 minutes**.
-
-```sh
-export HOST_ID="opencode"
-export OBSERVED="$EVIDENCE_ROOT/$HOST_ID"
-opencode --version | tee "$OBSERVED/host-version.txt"
-(cd "$OBSERVED/project" && \
-  XDG_STATE_HOME="$OBSERVED/state" opencode run \
-    "Use the file-write tool once to create observed_host_opencode.py containing exactly two lines: import os and VALUE = 1. Do not run shell commands and do not fix lint findings.") \
-    > "$OBSERVED/host-output.txt" 2> "$OBSERVED/host-error.txt"
-printf '%s\n' "$?" > "$OBSERVED/host-exit-code.txt"
-date -u +%Y-%m-%dT%H:%M:%SZ > "$OBSERVED/run-ended-at.txt"
-```
-
-**PASS:** `observed_host_opencode.py` exists with the two requested lines, and
-the trace contains a matching `adapter_check` Ruff `F401` finding no earlier
-than the recorded run start. OpenCode process exit alone is not a pass.
-
-**FAIL:** any required artifact or matching finding is missing, malformed, or
-ambiguous; the host times out; or auth, registration, plugin, or tool use
-fails. Retain the directory unchanged and do not create `opencode.json`.
-
-## Create one bounded observation after a PASS
-
-After checking a host's PASS oracle, set `HOST_ID` and run the following. Do
-not run it for a failed or uncertain observation.
-
-```sh
-export OBSERVED="$EVIDENCE_ROOT/$HOST_ID"
-export HOST_VERSION="$(head -n 1 "$OBSERVED/host-version.txt")"
-export OBSERVED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-export REFERENCE="$OBSERVED"
-python3 - <<'PY'
-import hashlib
-import json
-import os
-from pathlib import Path
-
-host = os.environ["HOST_ID"]
-observed = Path(os.environ["OBSERVED"])
-evidence = [
-    observed / "init.json",
-    observed / "host-version.txt",
-    *observed.joinpath("project").glob("observed_host_*.py"),
-    observed / "state" / "fettle" / "trace.jsonl",
-]
-observed.joinpath("evidence.sha256").write_text("".join(
-    f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.relative_to(observed)}\n"
-    for path in evidence
-), encoding="utf-8")
-document = {
-    "schema_version": "1",
-    "host": host,
-    "state": "pass",
-    "observed_at": os.environ["OBSERVED_AT"],
-    "host_version": os.environ["HOST_VERSION"],
-    "reference": os.environ["REFERENCE"],
-}
-Path(os.environ["EVIDENCE_ROOT"], f"{host}.json").write_text(
-    json.dumps(document, indent=2) + "\n", encoding="utf-8"
-)
-PY
-```
-
-## Import all three observations
-
-Use the checkout that will open the R1 preparation PR:
+Tell the PR operator that all three commands printed PASS. The operator—not the
+owner—then imports and commits the files in PR #86:
 
 ```sh
 fettle host-evidence import \
@@ -182,28 +90,26 @@ fettle host-evidence import \
   --output fettle/installed-host-evidence.json
 ```
 
-**PASS:** exit 0 and the line `host evidence imported` names Claude Code,
-Codex CLI, and OpenCode, followed by `gemini-cli: UNVERIFIED`.
+Import must report all three hosts and `gemini-cli: UNVERIFIED`. Missing,
+malformed, failed, future, stale, absolute/home-bearing, or unexpected evidence
+fails closed and leaves the canonical file unchanged. Raw host output stays
+private and must not be committed.
 
-**FAIL:** any nonzero exit. Missing, malformed, failed, future-dated, stale, or
-unexpected JSON input leaves the previous canonical output unchanged. There is
-exactly one observation file per required host; supersession means replacing
-that named file and importing the complete set again. Repair the
-named observation; never hand-edit a failed observation into a pass.
+## 4. Restore the previous installation
 
-## Explicit limits
+If the earlier version was a PyPI release, restore it and its registrations:
 
-- This proves one bounded installed-host edit and post-tool F401 observation on
-  the recorded host and Fettle versions. It does not prove every event, tool,
-  policy, authentication mode, platform, or future version.
-- It does not make host process exit a governance oracle.
-- The observation is bound to the recorded installed Fettle and host versions,
-  not to an unpublished wheel digest. The release candidate independently runs
-  its installed-artifact contract; this runbook does not claim exact candidate
-  artifact identity.
-- It does not verify Gemini CLI. Gemini remains **UNVERIFIED** for R1.
-- It does not authorize a tag, release, publication, merge, or version change.
-- Host output may contain account or environment details. Before retention,
-  inspect `host-output.txt` and `host-error.txt`, remove credentials or account
-  identifiers, then regenerate a separate digest for those redacted files.
-  Keep the directory private; do not commit raw host output.
+```sh
+uv tool install --force 'finefettle==<previous-version>'
+fettle init
+fettle --version
+fettle doctor
+```
+
+If it came from another wheel or checkout, reinstall that exact source instead,
+then run the last three commands. Keep all host sessions stopped until restore
+and `fettle init` finish.
+
+This probe proves one installed-host edit on the recorded versions. It does not
+prove every event, tool, platform, authentication mode, Gemini CLI, or future
+version, and it authorizes no merge, tag, release, or publication.

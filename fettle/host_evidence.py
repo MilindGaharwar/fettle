@@ -21,6 +21,22 @@ _UTC_INSTANT = re.compile(
 )
 
 
+def _validate_reference(value: str, expected_host: str) -> None:
+    reference = Path(value)
+    if reference.is_absolute() or value.startswith(("~", "$HOME", "${HOME}")):
+        raise ValueError(f"{expected_host}: reference must be a repository-relative document path")
+    home_parts = {"home", "users"}
+    if (
+        "\\" in value
+        or ".." in reference.parts
+        or not reference.parts
+        or reference.parts[0] != "docs"
+        or reference.suffix.lower() not in {".md", ".txt"}
+        or any(part.lower() in home_parts for part in reference.parts)
+    ):
+        raise ValueError(f"{expected_host}: reference must be a repository-relative document path")
+
+
 def _decode_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
     value: dict[str, object] = {}
     for key, item in pairs:
@@ -51,6 +67,7 @@ def _read_observation(path: Path, expected_host: str) -> dict[str, object]:
         value = document[field]
         if not isinstance(value, str) or not value.strip() or len(value.encode()) > 512:
             raise ValueError(f"{expected_host}: {field} must be non-empty bounded text")
+    _validate_reference(str(document["reference"]), expected_host)
     observed_text = str(document["observed_at"])
     if not _UTC_INSTANT.fullmatch(observed_text):
         raise ValueError(f"{expected_host}: observed_at must be a UTC RFC 3339 instant")
