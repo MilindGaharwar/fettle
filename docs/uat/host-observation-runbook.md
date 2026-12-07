@@ -76,9 +76,9 @@ the verified non-interactive forms:
 
 | Host | Verified command shape | If the host rejects it |
 |---|---|---|
-| Claude Code | `claude -p <prompt> --allowedTools Write` | Check `claude --help`; keep the prompt before the list-valued `--allowedTools` option and update only rejected flags. |
+| Claude Code | `claude -p <prompt> --model sonnet --allowedTools Write` | Check `claude --help`; keep the prompt before the list-valued `--allowedTools` option and use the current Sonnet alias rather than a retired configured default. |
 | Codex CLI | `codex -a never -s workspace-write --dangerously-bypass-hook-trust exec <prompt>` | Check both `codex --help` and `codex exec --help`; keep the workspace-write sandbox and registered-hook trust flag. Do not use an unrestricted sandbox. |
-| OpenCode | `opencode run <prompt>` | Check `opencode run --help`; use its current one-shot subcommand. |
+| OpenCode | `opencode run --auto <prompt>` | Check `opencode run --help`; the machine's configured default must support tool calls. Auto-approval is bounded to the disposable observation project and does not override explicit denials. |
 
 If a fallback is needed, record the accepted replacement flags with the retained
 output and do not claim PASS until the unchanged script oracle prints PASS.

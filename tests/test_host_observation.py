@@ -23,9 +23,15 @@ def test_host_prompts_never_follow_list_valued_options():
     codex = host_command("codex-cli", prompt)
     opencode = host_command("opencode", prompt)
 
-    assert claude == ["claude", "-p", prompt, "--allowedTools", "Write"]
+    assert claude == [
+        "claude", "-p", prompt, "--model", "sonnet", "--allowedTools", "Write",
+    ]
     assert codex[-1] == prompt
-    assert opencode == ["opencode", "run", prompt]
+    assert codex[:-1] == [
+        "codex", "-a", "never", "-s", "workspace-write",
+        "--dangerously-bypass-hook-trust", "exec",
+    ]
+    assert opencode == ["opencode", "run", "--auto", prompt]
     assert claude.index(prompt) < claude.index("--allowedTools")
 
 
@@ -92,6 +98,20 @@ def test_pass_oracle_fails_when_hook_not_registered(tmp_path):
 
     assert passed is False
     assert "trace is missing" in reason
+
+
+def test_pass_oracle_fails_when_host_writes_wrong_content(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    target = project / "observed_host_test.py"
+    target.write_text("VALUE = 1\n")
+
+    passed, reason = check_observation(
+        tmp_path / "state" / "fettle" / "trace.jsonl", target, time.time(),
+    )
+
+    assert passed is False
+    assert "exact requested edit" in reason
 
 
 def test_pass_oracle_fails_when_finding_absent(tmp_path):

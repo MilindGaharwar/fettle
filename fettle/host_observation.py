@@ -23,13 +23,13 @@ HOST_EXECUTABLES = {
 def host_command(host: str, prompt: str) -> list[str]:
     """Build one verified non-interactive host command."""
     if host == "claude-code":
-        return ["claude", "-p", prompt, "--allowedTools", "Write"]
+        return ["claude", "-p", prompt, "--model", "sonnet", "--allowedTools", "Write"]
     if host == "codex-cli":
         return [
             "codex", "-a", "never", "-s", "workspace-write",
             "--dangerously-bypass-hook-trust", "exec", prompt,
         ]
-    return ["opencode", "run", prompt]
+    return ["opencode", "run", "--auto", prompt]
 
 
 def check_observation(trace: Path, target: Path, started_at: float) -> tuple[bool, str]:
