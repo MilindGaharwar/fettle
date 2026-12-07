@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import signal
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -23,7 +24,10 @@ HOST_EXECUTABLES = {
 def host_command(host: str, prompt: str) -> list[str]:
     """Build one verified non-interactive host command."""
     if host == "claude-code":
-        return ["claude", "-p", prompt, "--model", "sonnet", "--allowedTools", "Write"]
+        return [
+            "claude", "-p", prompt, "--model",
+            "eu.anthropic.claude-sonnet-4-20250514-v1:0", "--allowedTools", "Write",
+        ]
     if host == "codex-cli":
         return [
             "codex", "-a", "never", "-s", "workspace-write",
@@ -35,7 +39,7 @@ def host_command(host: str, prompt: str) -> list[str]:
 def check_observation(trace: Path, target: Path, started_at: float) -> tuple[bool, str]:
     """Require the exact edit and a fresh adapter-check Ruff F401 decision."""
     try:
-        if target.read_text(encoding="utf-8") != EXPECTED_SOURCE:
+        if target.read_bytes() != EXPECTED_SOURCE.encode():
             return False, f"{target.name} is missing or does not contain the exact requested edit"
     except OSError:
         return False, f"{target.name} is missing or unreadable"
@@ -97,24 +101,29 @@ def run_host(
         return False, f"{executable} --version exited {version.returncode}"
 
     try:
-        result = subprocess.run(
+        process = subprocess.Popen(
             host_command(host, prompt), cwd=project, env=env, text=True,
-            capture_output=True, timeout=timeout_seconds,
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            start_new_session=True,
         )
+    except OSError as exc:
+        return False, f"host could not start: {exc}"
+    try:
+        stdout, stderr = process.communicate(timeout=timeout_seconds)
     except subprocess.TimeoutExpired as exc:
-        stdout = exc.stdout.decode(errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
-        stderr = exc.stderr.decode(errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
+        os.killpg(process.pid, signal.SIGKILL)
+        stdout, stderr = process.communicate()
+        stdout = stdout or (exc.stdout.decode(errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or ""))
+        stderr = stderr or (exc.stderr.decode(errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or ""))
         (output_directory / "host-output.txt").write_text(stdout, encoding="utf-8")
         (output_directory / "host-error.txt").write_text(stderr, encoding="utf-8")
         (output_directory / "host-exit-code.txt").write_text("timeout\n", encoding="utf-8")
         return False, f"host timed out after {timeout_seconds} seconds"
-    except OSError as exc:
-        return False, f"host could not start: {exc}"
-    (output_directory / "host-output.txt").write_text(result.stdout, encoding="utf-8")
-    (output_directory / "host-error.txt").write_text(result.stderr, encoding="utf-8")
-    (output_directory / "host-exit-code.txt").write_text(f"{result.returncode}\n", encoding="utf-8")
-    if result.returncode:
-        return False, f"host exited {result.returncode}; inspect {output_directory / 'host-error.txt'}"
+    (output_directory / "host-output.txt").write_text(stdout, encoding="utf-8")
+    (output_directory / "host-error.txt").write_text(stderr, encoding="utf-8")
+    (output_directory / "host-exit-code.txt").write_text(f"{process.returncode}\n", encoding="utf-8")
+    if process.returncode:
+        return False, f"host exited {process.returncode}; inspect {output_directory / 'host-error.txt'}"
     return True, "host completed"
 
 

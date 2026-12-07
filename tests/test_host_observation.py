@@ -24,7 +24,8 @@ def test_host_prompts_never_follow_list_valued_options():
     opencode = host_command("opencode", prompt)
 
     assert claude == [
-        "claude", "-p", prompt, "--model", "sonnet", "--allowedTools", "Write",
+        "claude", "-p", prompt, "--model",
+        "eu.anthropic.claude-sonnet-4-20250514-v1:0", "--allowedTools", "Write",
     ]
     assert codex[-1] == prompt
     assert codex[:-1] == [
@@ -114,6 +115,20 @@ def test_pass_oracle_fails_when_host_writes_wrong_content(tmp_path):
     assert "exact requested edit" in reason
 
 
+def test_pass_oracle_rejects_crlf_near_miss(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    target = project / "observed_host_test.py"
+    target.write_bytes(b"import os\r\nVALUE = 1\r\n")
+
+    passed, reason = check_observation(
+        tmp_path / "state" / "fettle" / "trace.jsonl", target, time.time(),
+    )
+
+    assert passed is False
+    assert "exact requested edit" in reason
+
+
 def test_pass_oracle_fails_when_finding_absent(tmp_path):
     project = tmp_path / "project"
     project.mkdir()
@@ -147,32 +162,130 @@ def test_pass_oracle_fails_when_finding_predates_run(tmp_path):
     assert "older than" in reason
 
 
-def test_host_timeout_is_a_fail_and_records_no_pass(monkeypatch, tmp_path):
-    class Timeout:
-        returncode = 0
-        stdout = "host 1\n"
-        stderr = ""
-
-    calls = 0
-
-    def fake_run(*_args, **_kwargs):
-        nonlocal calls
-        calls += 1
-        if calls == 1:
-            return Timeout()
-        raise subprocess.TimeoutExpired(cmd="fake-host", timeout=1, output="partial", stderr="slow")
-
-    monkeypatch.setattr(subprocess, "run", fake_run)
+def test_host_timeout_kills_process_group_and_records_no_pass(monkeypatch, tmp_path):
+    bin_dir = tmp_path / "bin"
     project = tmp_path / "project"
+    output = tmp_path / "output"
+    bin_dir.mkdir()
     project.mkdir()
+    output.mkdir()
+    fake = bin_dir / "opencode"
+    fake.write_text(
+        "#!/usr/bin/env python3\n"
+        "import subprocess, sys, time\n"
+        "if '--version' in sys.argv:\n"
+        "    print('fake-host 1')\n"
+        "    raise SystemExit(0)\n"
+        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+        "print('partial', flush=True)\n"
+        "time.sleep(60)\n"
+    )
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
 
     passed, reason = run_host(
-        "opencode", project, tmp_path / "state", "prompt", tmp_path, timeout_seconds=1,
+        "opencode", project, tmp_path / "state", "prompt", output, timeout_seconds=1,
     )
 
     assert passed is False
     assert "timed out" in reason
-    assert (tmp_path / "host-exit-code.txt").read_text() == "timeout\n"
+    assert (output / "host-exit-code.txt").read_text() == "timeout\n"
+    assert "partial" in (output / "host-output.txt").read_text()
+
+
+@pytest.mark.parametrize("host, executable", (("claude-code", "claude"), ("opencode", "opencode")))
+def test_host_process_receives_prompt_in_project_and_writes_target(
+    monkeypatch, tmp_path, host, executable,
+):
+    bin_dir = tmp_path / "bin"
+    project = tmp_path / "project"
+    output = tmp_path / "output"
+    bin_dir.mkdir()
+    project.mkdir()
+    output.mkdir()
+    record = tmp_path / "record.json"
+    target = project / f"observed_host_{host.replace('-', '_')}.py"
+    fake = bin_dir / executable
+    fake.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, os, pathlib, sys\n"
+        "if '--version' in sys.argv:\n"
+        "    print('fake-host 1')\n"
+        "    raise SystemExit(0)\n"
+        "pathlib.Path(os.environ['FAKE_RECORD']).write_text(json.dumps({\n"
+        "    'argv': sys.argv[1:], 'cwd': os.getcwd(), 'stdin': sys.stdin.read(),\n"
+        "    'env_names': sorted(os.environ),\n"
+        "}))\n"
+        "pathlib.Path(os.environ['FAKE_TARGET']).write_text('import os\\nVALUE = 1\\n')\n"
+    )
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("FAKE_RECORD", str(record))
+    monkeypatch.setenv("FAKE_TARGET", str(target))
+    monkeypatch.setenv("HOST_CREDENTIAL_TEST", "present")
+
+    prompt = "unique observation prompt"
+    assert not target.exists()
+    assert not (tmp_path / "state" / "fettle" / "trace.jsonl").exists()
+    passed, reason = run_host(host, project, tmp_path / "state", prompt, output)
+
+    observed = json.loads(record.read_text())
+    assert passed is True, reason
+    assert observed["cwd"] == str(project)
+    assert observed["stdin"] == ""
+    assert prompt in observed["argv"]
+    assert {"HOME", "PATH", "XDG_STATE_HOME", "HOST_CREDENTIAL_TEST"} <= set(observed["env_names"])
+    assert target.read_text() == EXPECTED_SOURCE
+
+
+def test_zero_exit_without_target_cannot_pass_oracle(monkeypatch, tmp_path):
+    bin_dir = tmp_path / "bin"
+    project = tmp_path / "project"
+    output = tmp_path / "output"
+    bin_dir.mkdir()
+    project.mkdir()
+    output.mkdir()
+    fake = bin_dir / "opencode"
+    fake.write_text(
+        "#!/bin/sh\n"
+        "if [ \"$1\" = --version ]; then echo 'fake-host 1'; fi\n"
+        "exit 0\n"
+    )
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+
+    ran, _ = run_host("opencode", project, tmp_path / "state", "prompt", output)
+    passed, reason = check_observation(
+        tmp_path / "state" / "fettle" / "trace.jsonl",
+        project / "observed_host_opencode.py", time.time(),
+    )
+
+    assert ran is True
+    assert passed is False
+    assert "missing or unreadable" in reason
+
+
+def test_nonzero_exit_fails_even_if_target_exists(monkeypatch, tmp_path):
+    bin_dir = tmp_path / "bin"
+    project = tmp_path / "project"
+    output = tmp_path / "output"
+    bin_dir.mkdir()
+    project.mkdir()
+    output.mkdir()
+    fake = bin_dir / "opencode"
+    fake.write_text(
+        "#!/bin/sh\n"
+        "if [ \"$1\" = --version ]; then echo 'fake-host 1'; exit 0; fi\n"
+        "exit 1\n"
+    )
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    (project / "observed_host_opencode.py").write_text(EXPECTED_SOURCE)
+
+    passed, reason = run_host("opencode", project, tmp_path / "state", "prompt", output)
+
+    assert passed is False
+    assert "host exited 1" in reason
 
 
 def test_installed_cli_observe_host_dispatches_packaged_script(monkeypatch):
