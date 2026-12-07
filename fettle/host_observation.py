@@ -24,10 +24,10 @@ HOST_EXECUTABLES = {
 def host_command(host: str, prompt: str) -> list[str]:
     """Build one verified non-interactive host command."""
     if host == "claude-code":
-        return [
-            "claude", "-p", prompt, "--model",
-            "eu.anthropic.claude-sonnet-4-20250514-v1:0", "--allowedTools", "Write",
-        ]
+        command = ["claude", "-p", prompt]
+        if model := os.environ.get("FETTLE_OBSERVE_CLAUDE_MODEL", "").strip():
+            command.extend(("--model", model))
+        return [*command, "--allowedTools", "Write"]
     if host == "codex-cli":
         return [
             "codex", "-a", "never", "-s", "workspace-write",

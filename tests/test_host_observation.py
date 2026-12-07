@@ -16,17 +16,15 @@ from fettle.host_observation import EXPECTED_SOURCE, check_observation, host_com
 ROOT = Path(__file__).parent.parent
 
 
-def test_host_prompts_never_follow_list_valued_options():
+def test_host_prompts_never_follow_list_valued_options(monkeypatch):
     prompt = "unique observation prompt"
+    monkeypatch.delenv("FETTLE_OBSERVE_CLAUDE_MODEL", raising=False)
 
     claude = host_command("claude-code", prompt)
     codex = host_command("codex-cli", prompt)
     opencode = host_command("opencode", prompt)
 
-    assert claude == [
-        "claude", "-p", prompt, "--model",
-        "eu.anthropic.claude-sonnet-4-20250514-v1:0", "--allowedTools", "Write",
-    ]
+    assert claude == ["claude", "-p", prompt, "--allowedTools", "Write"]
     assert codex[-1] == prompt
     assert codex[:-1] == [
         "codex", "-a", "never", "-s", "workspace-write",
@@ -34,6 +32,28 @@ def test_host_prompts_never_follow_list_valued_options():
     ]
     assert opencode == ["opencode", "run", "--auto", prompt]
     assert claude.index(prompt) < claude.index("--allowedTools")
+
+
+def test_claude_observation_uses_configured_model(monkeypatch):
+    prompt = "unique observation prompt"
+    monkeypatch.setenv("FETTLE_OBSERVE_CLAUDE_MODEL", "configured-model")
+
+    command = host_command("claude-code", prompt)
+
+    assert command == [
+        "claude", "-p", prompt, "--model", "configured-model", "--allowedTools", "Write",
+    ]
+    assert command.index(prompt) < command.index("--allowedTools")
+
+
+@pytest.mark.parametrize("model", ("", "   "))
+def test_claude_observation_omits_empty_model(monkeypatch, model):
+    prompt = "unique observation prompt"
+    monkeypatch.setenv("FETTLE_OBSERVE_CLAUDE_MODEL", model)
+
+    command = host_command("claude-code", prompt)
+
+    assert command == ["claude", "-p", prompt, "--allowedTools", "Write"]
 
 
 def _run_hook(command: str, project: Path, target: Path, state: Path) -> None:
