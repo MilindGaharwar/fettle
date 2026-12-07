@@ -2,9 +2,8 @@
 
 The operator of pull request #86 runs this on the authorized machine after the
 owner authorizes the observation and the PR is at the commit to assess. It
-observes Claude Code, Codex CLI, and OpenCode. Gemini CLI remains
-**UNVERIFIED** for R1. Expected time: **10 minutes to install, then 5–8 minutes
-per host**.
+observes Claude Code, Codex CLI, and OpenCode. Expected time: **10 minutes to
+install, then 5–8 minutes per host**.
 
 ## 1. Install the exact commit
 
@@ -83,10 +82,11 @@ the verified non-interactive forms:
 If a fallback is needed, record the accepted replacement flags with the retained
 output and do not claim PASS until the unchanged script oracle prints PASS.
 
-## 3. Import after all three PASS
+## 3. Import the evidence required by policy
 
-Tell the PR operator that all three commands printed PASS. The operator—not the
-owner—then imports and commits the files in PR #86:
+Tell the PR operator which commands printed PASS. After the authorized attempt
+limit, the operator—not the owner—imports and commits the files required by
+`fettle/host-capabilities.json` in PR #86:
 
 ```sh
 fettle host-evidence import \
@@ -94,9 +94,10 @@ fettle host-evidence import \
   --output fettle/installed-host-evidence.json
 ```
 
-Import must report all three hosts and `gemini-cli: UNVERIFIED`. Missing,
-malformed, failed, future, stale, absolute/home-bearing, or unexpected evidence
-fails closed and leaves the canonical file unchanged. Raw host output stays
+For R1, import must report `codex-cli` and list Claude Code, Gemini CLI, and
+OpenCode as `UNVERIFIED`. Missing, malformed, failed, future, stale,
+absolute/home-bearing, or unexpected evidence fails closed and leaves the
+canonical file unchanged. Raw host output and failed attempt directories stay
 private and must not be committed.
 
 ## 4. Restore the previous installation
@@ -114,6 +115,7 @@ If it came from another wheel or checkout, reinstall that exact source instead,
 then run the last three commands. Keep all host sessions stopped until restore
 and `fettle init` finish.
 
-This probe proves one installed-host edit on the recorded versions. It does not
-prove every event, tool, platform, authentication mode, Gemini CLI, or future
-version, and it authorizes no merge, tag, release, or publication.
+Each passing probe proves one installed-host edit on the recorded version. It
+does not prove every event, tool, platform, authentication mode, unverified
+host, or future version, and it authorizes no merge, tag, release, or
+publication.

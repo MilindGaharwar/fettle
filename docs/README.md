@@ -112,7 +112,7 @@ as a non-success state. It does not change the default closure, Assurance, or CI
 
 | Surface | Current scope | Important boundary |
 |---|---|---|
-| Agent lifecycle | Claude Code, Codex CLI, and OpenCode are supported-installed; Gemini CLI is contract-tested but **UNVERIFIED** for R1 | Local installation, registration, trust, execution, verification, and enforcement remain distinct |
+| Agent lifecycle | Codex CLI is supported-installed; Claude Code, Gemini CLI, and OpenCode are contract-tested but **UNVERIFIED** for R1 | Local installation, registration, trust, execution, verification, and enforcement remain distinct |
 | Runtime secret boundary | Pre-tool blocking on all four hosts; output replacement/withholding on Claude Code and Gemini | Codex and OpenCode pre-model output filtering is unsupported |
 | Post-edit adapters | Python, JavaScript/TypeScript, Go, Rust | Native tools must be available |
 | `fettle check` | Python Ruff and bundled Semgrep rules | Not the full polyglot adapter surface |

@@ -551,13 +551,19 @@ def cmd_doctor(args: argparse.Namespace) -> None:
 def cmd_host_evidence(args: argparse.Namespace) -> None:
     """Import bounded owner observations into canonical host evidence."""
     from fettle.host_evidence import import_observations
+    from fettle.installed_artifact_contract import load_capability_policy
 
     try:
         accepted = import_observations(Path(args.input), Path(args.output))
     except (OSError, ValueError) as exc:
         print(f"host evidence import failed: {exc}", file=sys.stderr)
         sys.exit(1)
-    print("host evidence imported: " + ", ".join(accepted) + "; gemini-cli: UNVERIFIED")
+    policy = load_capability_policy()
+    unverified = [host for host in policy.hosts if host not in accepted]
+    print(
+        "host evidence imported: " + ", ".join(accepted)
+        + "; UNVERIFIED: " + ", ".join(unverified)
+    )
 
 
 # WP-14b: integration adapters wired to the CLI (audit C14).

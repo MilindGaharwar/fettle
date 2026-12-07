@@ -22,8 +22,8 @@ without claiming actions that only the owner can perform.
 
 - `origin/main` at start is
   `ffdecdfbb67760156a6b6eb83df6ff5e5fff6480`.
-- Claude Code, Codex, and OpenCode remain `supported-installed`; Gemini remains
-  `contract-tested` and explicitly unverified for R1.
+- Codex CLI remains `supported-installed`; Claude Code, Gemini CLI, and
+  OpenCode are `contract-tested` and explicitly unverified for R1.
 - The existing 90-day capability-policy maximum is authoritative.
 - Existing canonical evidence remains unchanged until the owner supplies fresh
   observations; this phase provides the importer and proof but does not invent

@@ -2,10 +2,10 @@
   "schema_version": "1",
   "hosts": {
     "claude-code": {
-      "claim": "supported-installed",
+      "claim": "contract-tested",
       "candidate_contract": "required",
       "public_canary": "required",
-      "live_evidence": "required-for-claim",
+      "live_evidence": "not-required-for-claim",
       "live_evidence_max_age_days": 90
     },
     "codex-cli": {
@@ -23,10 +23,10 @@
       "live_evidence_max_age_days": 90
     },
     "opencode": {
-      "claim": "supported-installed",
+      "claim": "contract-tested",
       "candidate_contract": "required",
       "public_canary": "required",
-      "live_evidence": "required-for-claim",
+      "live_evidence": "not-required-for-claim",
       "live_evidence_max_age_days": 90
     }
   }

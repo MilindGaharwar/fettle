@@ -1,5 +1,6 @@
 import json
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 
@@ -7,7 +8,8 @@ from fettle.host_evidence import import_observations
 
 
 NOW = datetime(2026, 12, 5, tzinfo=UTC)
-REQUIRED = ("claude-code", "codex-cli", "opencode")
+REQUIRED = ("codex-cli",)
+UNVERIFIED = ("claude-code", "gemini-cli", "opencode")
 
 
 def _write_observation(directory, host, *, observed_at=None, state="pass"):
@@ -33,22 +35,38 @@ def test_import_writes_complete_canonical_document(tmp_path):
 
     document = json.loads(output.read_text())
     assert accepted == REQUIRED
-    assert document["hosts"]["gemini-cli"] == {
-        "state": "blocked",
-        "observed_at": None,
-        "host_version": "unverified",
+    blocked = {
+        "state": "blocked", "observed_at": None, "host_version": "unverified",
         "reference": "docs/uat/host-observation-runbook.md",
     }
-    assert all(document["hosts"][host]["state"] == "pass" for host in REQUIRED)
+    assert all(document["hosts"][host] == blocked for host in UNVERIFIED)
+    assert document["hosts"]["codex-cli"]["state"] == "pass"
+
+
+def test_cli_reports_imported_and_unverified_hosts(tmp_path, capsys):
+    from fettle.cli import cmd_host_evidence
+
+    source = tmp_path / "observations"
+    source.mkdir()
+    _write_observation(source, "codex-cli")
+
+    cmd_host_evidence(SimpleNamespace(
+        input=str(source), output=str(tmp_path / "installed-host-evidence.json"),
+    ))
+
+    assert capsys.readouterr().out == (
+        "host evidence imported: codex-cli; UNVERIFIED: "
+        "claude-code, gemini-cli, opencode\n"
+    )
 
 
 @pytest.mark.parametrize(
     ("mutation", "message"),
     [
-        (lambda source: (source / "opencode.json").unlink(), "opencode: observation is missing"),
-        (lambda source: _write_observation(source, "opencode", state="failed"), "state must be pass"),
-        (lambda source: _write_observation(source, "opencode", observed_at="2026-08-01T00:00:00Z"), "stale"),
-        (lambda source: _write_observation(source, "opencode", observed_at="2026-12-06T00:00:00Z"), "future"),
+        (lambda source: (source / "codex-cli.json").unlink(), "codex-cli: observation is missing"),
+        (lambda source: _write_observation(source, "codex-cli", state="failed"), "state must be pass"),
+        (lambda source: _write_observation(source, "codex-cli", observed_at="2026-08-01T00:00:00Z"), "stale"),
+        (lambda source: _write_observation(source, "codex-cli", observed_at="2026-12-06T00:00:00Z"), "future"),
     ],
 )
 def test_rejected_import_preserves_existing_output(tmp_path, mutation, message):
@@ -71,8 +89,8 @@ def test_import_rejects_unknown_fields_and_duplicate_keys(tmp_path):
     source.mkdir()
     for host in REQUIRED:
         _write_observation(source, host)
-    (source / "opencode.json").write_text(
-        '{"schema_version":"1","host":"opencode","host":"opencode",'
+    (source / "codex-cli.json").write_text(
+        '{"schema_version":"1","host":"codex-cli","host":"codex-cli",'
         '"state":"pass","observed_at":"2026-12-04T00:00:00Z",'
         '"host_version":"1","reference":"evidence.txt"}'
     )
@@ -81,14 +99,15 @@ def test_import_rejects_unknown_fields_and_duplicate_keys(tmp_path):
         import_observations(source, tmp_path / "output.json", now=NOW)
 
 
-def test_import_rejects_unexpected_observation_file(tmp_path):
+@pytest.mark.parametrize("host", UNVERIFIED)
+def test_import_rejects_observation_for_unverified_host(tmp_path, host):
     source = tmp_path / "observations"
     source.mkdir()
-    for host in REQUIRED:
-        _write_observation(source, host)
-    _write_observation(source, "gemini-cli")
+    for required_host in REQUIRED:
+        _write_observation(source, required_host)
+    _write_observation(source, host)
 
-    with pytest.raises(ValueError, match="unexpected observation file.*gemini-cli.json"):
+    with pytest.raises(ValueError, match=f"unexpected observation file.*{host}.json"):
         import_observations(source, tmp_path / "output.json", now=NOW)
 
 
@@ -98,7 +117,7 @@ def test_import_rejects_noncanonical_timestamp(tmp_path, observed_at):
     source.mkdir()
     for host in REQUIRED:
         _write_observation(source, host)
-    _write_observation(source, "opencode", observed_at=observed_at)
+    _write_observation(source, "codex-cli", observed_at=observed_at)
 
     with pytest.raises(ValueError, match="UTC RFC 3339 instant"):
         import_observations(source, tmp_path / "output.json", now=NOW)
@@ -109,7 +128,7 @@ def test_import_rejects_oversized_observation_without_replacing_output(tmp_path)
     source.mkdir()
     for host in REQUIRED:
         _write_observation(source, host)
-    (source / "opencode.json").write_bytes(b" " * (64 * 1024 + 1))
+    (source / "codex-cli.json").write_bytes(b" " * (64 * 1024 + 1))
     output = tmp_path / "output.json"
     output.write_bytes(b"existing\n")
 
@@ -132,9 +151,9 @@ def test_import_rejects_non_repository_document_reference(tmp_path, reference):
     source.mkdir()
     for host in REQUIRED:
         _write_observation(source, host)
-    document = json.loads((source / "opencode.json").read_text())
+    document = json.loads((source / "codex-cli.json").read_text())
     document["reference"] = reference
-    (source / "opencode.json").write_text(json.dumps(document))
+    (source / "codex-cli.json").write_text(json.dumps(document))
 
     with pytest.raises(ValueError, match="repository-relative document path"):
         import_observations(source, tmp_path / "output.json", now=NOW)
