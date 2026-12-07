@@ -9,6 +9,7 @@ import json
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -116,6 +117,21 @@ class TestRobustness:
             "directory": "/r",
         }
         assert normalize(payload, fallback_cwd="/fb").tool_name == "Bash"
+
+    def test_opencode_patch_exposes_target_path(self) -> None:
+        payload = {
+            "type": "tool.execute.after",
+            "tool": "patch",
+            "args": {
+                "patchText": "*** Begin Patch\n*** Add File: app/new.py\n+x = 1\n*** End Patch",
+            },
+            "directory": "/r",
+        }
+
+        hook_input = normalize(payload, fallback_cwd="/fb")
+
+        assert hook_input.tool_name == "Edit"
+        assert hook_input.targets == (Path("app/new.py"),)
 
     def test_gemini_unmapped_tool_passes_through(self) -> None:
         payload = {"hook_event_name": "BeforeTool", "tool_name": "web_fetch", "tool_input": {}}

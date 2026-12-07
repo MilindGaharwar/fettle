@@ -100,15 +100,18 @@ def test_import_rejects_unknown_fields_and_duplicate_keys(tmp_path):
 
 
 @pytest.mark.parametrize("host", UNVERIFIED)
-def test_import_rejects_observation_for_unverified_host(tmp_path, host):
+def test_import_accepts_optional_observation_from_another_machine(tmp_path, host):
     source = tmp_path / "observations"
     source.mkdir()
     for required_host in REQUIRED:
         _write_observation(source, required_host)
     _write_observation(source, host)
 
-    with pytest.raises(ValueError, match=f"unexpected observation file.*{host}.json"):
-        import_observations(source, tmp_path / "output.json", now=NOW)
+    output = tmp_path / "output.json"
+    accepted = import_observations(source, output, now=NOW)
+
+    assert accepted == tuple(item for item in ("claude-code", "codex-cli", "gemini-cli", "opencode") if item in {host, "codex-cli"})
+    assert json.loads(output.read_text())["hosts"][host]["state"] == "pass"
 
 
 @pytest.mark.parametrize("observed_at", ["2026-12-04Z", "2026-12-04 00:00:00Z", "not-a-time"])

@@ -65,6 +65,9 @@ def test_bridge_manifest_binds_every_owned_file(tmp_path, monkeypatch):
     before_transport = transport.split('"tool.execute.after"', 1)[0]
     assert "if (!tool) return" not in before_transport
     assert 'shell: "Bash"' in transport
+    assert 'patch: "Edit"' in transport
+    assert 'apply_patch: "Edit"' in transport
+    assert 'normalized.command = args.patchText' in transport
     assert 'id: "fettle.policy"' in transport
     assert 'ctx.tool.hook("execute.before"' in transport
     assert "Array.isArray(event.result?.content)" in transport

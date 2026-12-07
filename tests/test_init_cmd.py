@@ -108,8 +108,8 @@ class TestAgentDetection:
         (Path.home() / ".config" / "opencode").mkdir(parents=True)
         named = _by_name(run_init(repo)[0])
         assert named["opencode"].status == "created"
-        config = json.loads((Path.home() / ".config" / "opencode" / "config.json").read_text())
-        assert any("fettle.ts" in p for p in config["plugin"])
+        plugin = Path.home() / ".config" / "opencode" / "plugins" / "fettle.ts"
+        assert "FettlePlugin" in plugin.read_text()
 
     def test_opencode_transport_uses_current_launcher(self) -> None:
         transport = (Path(PLUGIN_DIR) / "integrations" / "opencode" / "fettle.ts").read_text()
@@ -126,12 +126,11 @@ class TestAgentDetection:
     def test_opencode_preserves_existing_config(self, repo) -> None:
         oc_dir = Path.home() / ".config" / "opencode"
         oc_dir.mkdir(parents=True)
-        (oc_dir / "config.json").write_text(json.dumps({"theme": "dark", "plugin": ["file:///x.ts"]}))
+        config_path = oc_dir / "opencode.jsonc"
+        config_path.write_text('{"theme": "dark", "plugins": ["foreign"]}\n')
         named = _by_name(run_init(repo)[0])
         assert named["opencode"].status == "created"
-        config = json.loads((oc_dir / "config.json").read_text())
-        assert config["theme"] == "dark"
-        assert "file:///x.ts" in config["plugin"]
+        assert config_path.read_text() == '{"theme": "dark", "plugins": ["foreign"]}\n'
 
     def test_opencode_idempotent(self, repo) -> None:
         (Path.home() / ".config" / "opencode").mkdir(parents=True)
@@ -139,12 +138,14 @@ class TestAgentDetection:
         named = _by_name(run_init(repo)[0])
         assert named["opencode"].status == "ok"
 
-    def test_opencode_malformed_config_is_action_not_crash(self, repo) -> None:
+    def test_opencode_foreign_discovery_file_is_action_not_overwritten(self, repo) -> None:
         oc_dir = Path.home() / ".config" / "opencode"
-        oc_dir.mkdir(parents=True)
-        (oc_dir / "config.json").write_text("{not json")
+        plugin = oc_dir / "plugins" / "fettle.ts"
+        plugin.parent.mkdir(parents=True)
+        plugin.write_text("export default foreign\n")
         named = _by_name(run_init(repo)[0])
         assert named["opencode"].status == "action"
+        assert plugin.read_text() == "export default foreign\n"
 
     def test_codex_registration(self, repo) -> None:
         (Path.home() / ".codex").mkdir()
@@ -294,11 +295,9 @@ class TestAgentDetection:
         plugins = Path.home() / ".claude" / "plugins"
         plugins.mkdir()
         (plugins / "fettle").symlink_to(old)
-        old_uri = (old / "opencode" / "fettle.ts").as_uri()
-        current_uri = (base / bridge.__version__ / "opencode" / "fettle.ts").as_uri()
-        (opencode_dir / "config.json").write_text(json.dumps({
-            "theme": "dark", "plugin": ["file:///foreign.ts", old_uri, current_uri],
-        }))
+        config_path = opencode_dir / "opencode.jsonc"
+        config_text = '{"theme": "dark", "plugins": ["foreign"]}\n'
+        config_path.write_text(config_text)
         old_command = "/old/venv/bin/python -m fettle.dispatcher"
         current_command = f"{sys.executable} -m fettle.dispatcher"
         codex_config = {"hooks": {"PreToolUse": [
@@ -323,11 +322,9 @@ class TestAgentDetection:
         current = bridge.bridge_dir()
         assert named["claude-code"].status == "created"
         assert (plugins / "fettle").resolve() == current.resolve()
-        config = json.loads((opencode_dir / "config.json").read_text())
-        assert config["theme"] == "dark"
-        assert "file:///foreign.ts" in config["plugin"]
-        assert old_uri not in config["plugin"]
-        assert sum("fettle.ts" in uri for uri in config["plugin"]) == 1
+        assert config_path.read_text() == config_text
+        discovered = opencode_dir / "plugins" / "fettle.ts"
+        assert discovered.read_bytes() == (current / "opencode" / "fettle.ts").read_bytes()
         for path in (Path.home() / ".codex" / "hooks.json",
                      Path.home() / ".gemini" / "settings.json"):
             text = path.read_text()
@@ -355,26 +352,21 @@ class TestAgentDetection:
         plugins.mkdir()
         link = plugins / "fettle"
         link.symlink_to(prior)
-        prior_uri = (prior / "opencode" / "fettle.ts").as_uri()
-        foreign_uri = "file:///foreign.ts"
-        config_path = opencode_dir / "config.json"
-        config_path.write_text(json.dumps({
-            "theme": "dark", "plugin": [foreign_uri, prior_uri],
-        }))
+        config_path = opencode_dir / "opencode.jsonc"
+        config_text = '{"theme": "dark", "plugins": ["foreign"]}\n'
+        config_path.write_text(config_text)
         monkeypatch.setattr(init_cmd, "_is_clone_mode", lambda: False)
         monkeypatch.setattr(bridge, "bridge_base", lambda: base)
 
         named = _by_name(run_init(repo)[0])
 
-        config = json.loads(config_path.read_text())
         assert named["bridge"].status == "created"
         assert named["claude-code"].status == "action"
         assert link.is_symlink()
         assert link.readlink() == prior
-        assert config["theme"] == "dark"
-        assert foreign_uri in config["plugin"]
-        assert prior_uri in config["plugin"]
-        assert (bridge.bridge_dir() / "opencode" / "fettle.ts").as_uri() in config["plugin"]
+        assert config_path.read_text() == config_text
+        discovered = opencode_dir / "plugins" / "fettle.ts"
+        assert discovered.read_bytes() == (bridge.bridge_dir() / "opencode" / "fettle.ts").read_bytes()
 
 
 class TestPreCommit:

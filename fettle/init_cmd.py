@@ -4,7 +4,7 @@ Idempotent. Detects installed agents and wires everything Fettle needs:
 
 1. Repo scaffolding    — .fettle.toml, .fettle-ignore (skipped if present)
 2. Claude Code         — ~/.claude/plugins/fettle symlink to the checkout
-3. OpenCode            — plugin registration in ~/.config/opencode/config.json
+3. OpenCode            — plugin discovery in ~/.config/opencode/plugins/
 4. Codex CLI           — hook registration in ~/.codex/hooks.json
 5. Gemini CLI          — hook registration in ~/.gemini/settings.json
 6. Commit-time guards  — .pre-commit-config.yaml + `pre-commit install`
@@ -24,7 +24,6 @@ import subprocess
 import sys
 import shlex
 from pathlib import Path
-from urllib.parse import unquote, urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # repo root (clone mode)
 from fettle import __version__  # noqa: E402
@@ -125,30 +124,30 @@ def init_opencode(dry_run: bool) -> list[Step]:
     else:
         from fettle.bridge import bridge_dir
         plugin_path = bridge_dir() / "opencode" / "fettle.ts"
-    plugin_uri = plugin_path.resolve().as_uri()
-    config_path = config_dir / "config.json"
+    discovered = config_dir / "plugins" / "fettle.ts"
     try:
-        config = json.loads(config_path.read_text()) if config_path.is_file() else {}
-        if not isinstance(config, dict):
-            raise ValueError("config.json is not an object")
-    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        expected = plugin_path.read_bytes()
+    except OSError as exc:
         return [Step("opencode", "action",
-                     f"could not parse {config_path} ({exc}) — add plugin entry manually: {plugin_uri}")]
-
-    plugins = config.get("plugin")
-    if not isinstance(plugins, list):
-        plugins = []
-    previous = [uri for uri in plugins if uri != plugin_uri and _is_owned_bridge_uri(uri)]
-    if plugin_uri in plugins and not previous:
-        return [Step("opencode", "ok", "plugin already registered")]
+                     f"could not read OpenCode plugin transport {plugin_path} ({exc})")]
+    if discovered.is_file():
+        try:
+            current = discovered.read_bytes()
+        except OSError as exc:
+            return [Step("opencode", "action", f"could not read {discovered} ({exc})")]
+        if current == expected:
+            return [Step("opencode", "ok", f"plugin discovered at {discovered}")]
+        if b"FettlePlugin" not in current:
+            return [Step("opencode", "action",
+                         f"{discovered} is not managed by Fettle — resolve manually")]
     if dry_run:
-        return [Step("opencode", "created", f"(dry-run) would register {plugin_uri}")]
-    plugins = [uri for uri in plugins if uri not in previous]
-    if plugin_uri not in plugins:
-        plugins.append(plugin_uri)
-    config["plugin"] = plugins
-    config_path.write_text(json.dumps(config, indent=2) + "\n")
-    return [Step("opencode", "created", f"registered plugin in {config_path} — restart OpenCode")]
+        return [Step("opencode", "created", f"(dry-run) would install {discovered}")]
+    try:
+        discovered.parent.mkdir(parents=True, exist_ok=True)
+        discovered.write_bytes(expected)
+    except OSError as exc:
+        return [Step("opencode", "action", f"could not install {discovered} ({exc})")]
+    return [Step("opencode", "created", f"installed discovered plugin at {discovered} — restart OpenCode")]
 
 
 def _dispatcher_command() -> str:
@@ -170,13 +169,6 @@ def _is_owned_bridge(path: Path) -> bool:
         return manifest.get("schema_version") == 1 and bool(manifest.get("fettle_version"))
     except (OSError, ValueError, IndexError, json.JSONDecodeError):
         return False
-
-
-def _is_owned_bridge_uri(value: object) -> bool:
-    if not isinstance(value, str):
-        return False
-    parsed = urlparse(value)
-    return parsed.scheme == "file" and _is_owned_bridge(Path(unquote(parsed.path)))
 
 
 def _is_dispatcher_command(command: object) -> bool:

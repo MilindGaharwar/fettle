@@ -326,3 +326,11 @@ def test_installed_cli_observe_host_dispatches_packaged_script(monkeypatch):
     assert captured["command"][1].endswith("fettle/observe_host.sh")
     assert captured["command"][2] == "opencode"
     assert captured["env"]["FETTLE_OBSERVE_PYTHON"] == sys.executable
+
+
+def test_opencode_command_accepts_explicit_tool_capable_model(monkeypatch):
+    monkeypatch.setenv("FETTLE_OBSERVE_OPENCODE_MODEL", "provider/tool-model")
+
+    assert host_command("opencode", "edit once") == [
+        "opencode", "run", "--auto", "--model", "provider/tool-model", "edit once",
+    ]

@@ -33,7 +33,10 @@ def host_command(host: str, prompt: str) -> list[str]:
             "codex", "-a", "never", "-s", "workspace-write",
             "--dangerously-bypass-hook-trust", "exec", prompt,
         ]
-    return ["opencode", "run", "--auto", prompt]
+    command = ["opencode", "run", "--auto"]
+    if model := os.environ.get("FETTLE_OBSERVE_OPENCODE_MODEL", "").strip():
+        command.extend(("--model", model))
+    return [*command, prompt]
 
 
 def check_observation(trace: Path, target: Path, started_at: float) -> tuple[bool, str]:

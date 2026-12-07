@@ -117,13 +117,18 @@ def import_observations(
         host for host in HOST_ORDER
         if policy.hosts[host].live_evidence == "required-for-claim"
     )
-    expected_files = {f"{host}.json" for host in required_hosts}
+    expected_files = {f"{host}.json" for host in HOST_ORDER}
     json_files = {name for name in observed_files if name.endswith(".json")}
     unexpected = sorted(json_files - expected_files)
     if unexpected:
         raise ValueError("unexpected observation file(s): " + ", ".join(unexpected))
     hosts: dict[str, dict[str, object]] = {}
-    for host in required_hosts:
+    supplied_hosts = tuple(
+        host for host in HOST_ORDER if f"{host}.json" in observed_files
+    )
+    for host in HOST_ORDER:
+        if host not in required_hosts and host not in supplied_hosts:
+            continue
         observation = _read_observation(input_directory / f"{host}.json", host)
         observed_at = datetime.fromisoformat(str(observation["observed_at"])[:-1] + "+00:00")
         if observed_at > current:
@@ -144,4 +149,4 @@ def import_observations(
             }
     ordered = {host: hosts[host] for host in HOST_ORDER}
     _write_json_atomic(output, {"schema_version": SCHEMA_VERSION, "hosts": ordered})
-    return required_hosts
+    return tuple(host for host in HOST_ORDER if host in hosts and hosts[host]["state"] == "pass")

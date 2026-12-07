@@ -138,12 +138,10 @@ def test_runner_governance_distinguishes_registration_from_verification(tmp_path
             "command": "python -m fettle.dispatcher",
         }]}]},
     }))
-    (home / ".config" / "opencode").mkdir(parents=True)
+    (home / ".config" / "opencode" / "plugins").mkdir(parents=True)
     plugin = tmp_path / "fettle.ts"
     plugin.write_text('spawn(python, ["-m", "fettle.dispatcher"])')
-    (home / ".config" / "opencode" / "config.json").write_text(json.dumps({
-        "plugin": [plugin.as_uri()],
-    }))
+    (home / ".config" / "opencode" / "plugins" / "fettle.ts").write_text(plugin.read_text())
     monkeypatch.setattr(package_doctor.Path, "home", staticmethod(lambda: home))
     monkeypatch.setattr(package_doctor, "_which", lambda name: f"/bin/{name}")
 

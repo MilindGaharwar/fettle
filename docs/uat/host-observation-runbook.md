@@ -42,6 +42,33 @@ test ! -e "$EVIDENCE_ROOT"
 The path must be absolute. If the final `test` is not silent and successful,
 choose a new path; the script will not reuse an earlier host directory.
 
+### Observing one host on a second machine
+
+Use this when Claude Code is signed in elsewhere. Codex and OpenCode do not
+need to be installed. Replace `COMMIT` with the commit supplied by the PR
+operator; do not use a branch name. These are the only commands needed:
+
+```sh
+git clone https://github.com/MilindGaharwar/fettle.git && cd fettle
+git checkout --detach COMMIT
+uv build --wheel --out-dir "$HOME/fettle-observed-wheel"
+pipx install --force "$HOME"/fettle-observed-wheel/*.whl
+export EVIDENCE_ROOT="$HOME/fettle-claude-observation" # PowerShell/Windows: $env:EVIDENCE_ROOT="$HOME/fettle-claude-observation"
+fettle observe-host claude-code
+cp "$EVIDENCE_ROOT/claude-code.json" /path/to/transfer/ # PowerShell: Copy-Item "$env:EVIDENCE_ROOT/claude-code.json" C:\path\to\transfer\
+pipx install --force 'finefettle==<previous-version>'
+fettle init
+```
+
+Bring back **only `claude-code.json`** and place it beside this machine's other
+`<host>.json` files before running the import in section 3. macOS and Linux use
+the commands above. In PowerShell, replace the wheel argument with
+`(Get-ChildItem "$HOME/fettle-observed-wheel/*.whl").FullName`. `observe-host`
+requires POSIX `sh`; on Windows, run the complete sequence inside WSL. This
+path was contract-tested with isolated fake hosts and
+the cross-machine JSON import, but not run against signed-in Claude Code,
+Linux, native Windows, or WSL during this preparation.
+
 ## 2. Run one command per host
 
 The pull-request operator runs these from the same checkout under the owner's
@@ -77,7 +104,7 @@ the verified non-interactive forms:
 |---|---|---|
 | Claude Code | `claude -p <prompt> [--model "$FETTLE_OBSERVE_CLAUDE_MODEL"] --allowedTools Write` | Check `claude --help`; keep the prompt before the list-valued `--allowedTools` option. Set `FETTLE_OBSERVE_CLAUDE_MODEL` if your default model cannot be used; otherwise no `--model` option is passed. |
 | Codex CLI | `codex -a never -s workspace-write --dangerously-bypass-hook-trust exec <prompt>` | Check both `codex --help` and `codex exec --help`; keep the workspace-write sandbox and registered-hook trust flag. Do not use an unrestricted sandbox. |
-| OpenCode | `opencode run --auto <prompt>` | Check `opencode run --help`; the machine's configured default must support tool calls. Auto-approval is bounded to the disposable observation project and does not override explicit denials. |
+| OpenCode | `opencode run --auto [--model "$FETTLE_OBSERVE_OPENCODE_MODEL"] <prompt>` | Check `opencode run --help`; set `FETTLE_OBSERVE_OPENCODE_MODEL` when the configured default lacks tool calls. Auto-approval is bounded to the disposable observation project and does not override explicit denials. |
 
 If a fallback is needed, record the accepted replacement flags with the retained
 output and do not claim PASS until the unchanged script oracle prints PASS.
@@ -94,11 +121,12 @@ fettle host-evidence import \
   --output fettle/installed-host-evidence.json
 ```
 
-For R1, import must report `codex-cli` and list Claude Code, Gemini CLI, and
-OpenCode as `UNVERIFIED`. Missing, malformed, failed, future, stale,
-absolute/home-bearing, or unexpected evidence fails closed and leaves the
-canonical file unchanged. Raw host output and failed attempt directories stay
-private and must not be committed.
+For R1, Codex CLI remains required. The importer also accepts valid optional
+host files, including `claude-code.json` copied from a second machine, and
+keeps omitted hosts `UNVERIFIED`. Missing required, malformed, failed, future,
+stale, absolute/home-bearing, or unknown-host evidence fails closed and leaves
+the canonical file unchanged. Raw host output and failed attempt directories
+stay private and must not be committed.
 
 ## 4. Restore the previous installation
 

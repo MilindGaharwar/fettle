@@ -15,7 +15,6 @@ import shlex
 import subprocess
 import sys
 from pathlib import Path
-from urllib.parse import unquote, urlparse
 
 
 def _version_of(binary: str, args: list[str] | None = None) -> str | None:
@@ -347,44 +346,18 @@ def _hook_isolated(path: Path, event: str) -> bool:
 
 def _opencode_registered(path: Path) -> bool:
     try:
-        plugins = json.loads(path.read_text())["plugin"]
-    except (OSError, TypeError, KeyError, json.JSONDecodeError):
+        text = path.read_text()
+    except OSError:
         return False
-    if not isinstance(plugins, list):
-        return False
-    for value in plugins:
-        if not isinstance(value, str):
-            continue
-        parsed = urlparse(value)
-        if parsed.scheme != "file":
-            continue
-        plugin = Path(unquote(parsed.path))
-        try:
-            if plugin.is_file() and "fettle.dispatcher" in plugin.read_text():
-                return True
-        except OSError:
-            continue
-    return False
+    return "FettlePlugin" in text or "fettle.dispatcher" in text
 
 
 def _opencode_isolated(path: Path) -> bool:
     try:
-        plugins = json.loads(path.read_text())["plugin"]
-    except (OSError, TypeError, KeyError, json.JSONDecodeError):
+        text = path.read_text()
+    except OSError:
         return False
-    for value in plugins if isinstance(plugins, list) else []:
-        if not isinstance(value, str):
-            continue
-        parsed = urlparse(value)
-        if parsed.scheme != "file":
-            continue
-        try:
-            text = Path(unquote(parsed.path)).read_text()
-        except OSError:
-            continue
-        if "fettle.dispatcher" in text and '"-P"' in text:
-            return True
-    return False
+    return "fettle.dispatcher" in text and '"-P"' in text
 
 
 def check_upgrade_notices() -> list[dict]:
@@ -411,7 +384,7 @@ def check_runner_governance() -> list[dict]:
     }
     for name in sorted(installed_hosts):
         if name == "opencode":
-            path = Path.home() / ".config" / "opencode" / "config.json"
+            path = Path.home() / ".config" / "opencode" / "plugins" / "fettle.ts"
             registered = _opencode_registered(path)
             isolated = _opencode_isolated(path)
         else:
