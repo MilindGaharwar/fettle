@@ -276,6 +276,37 @@ def validate_release_evidence(
     return ReleaseEvidenceResult(not errors, claims, tuple(errors))
 
 
+def validate_candidate_evidence(
+    candidate: str | bytes | Path | Mapping[str, object],
+    *,
+    policy: CapabilityPolicy | None = None,
+    now: datetime | None = None,
+) -> ReleaseEvidenceResult:
+    """Validate claim-required live evidence before publication starts."""
+    policy = policy or load_capability_policy()
+    report = validate_report(candidate, policy=policy)
+    errors: list[str] = []
+    if report.stage != "candidate":
+        errors.append("candidate report has the wrong stage")
+    current = now or datetime.now(UTC)
+    if current.tzinfo is None:
+        raise ValueError("now must be timezone-aware")
+    claims = {name: host.claim for name, host in sorted(policy.hosts.items())}
+    for host_name, host_policy in sorted(policy.hosts.items()):
+        if host_policy.live_evidence != "required-for-claim":
+            continue
+        live = report.hosts[host_name].live_evidence
+        if live.state != "pass" or live.observed_at is None:
+            errors.append(f"{host_name}: candidate live evidence did not pass")
+            continue
+        maximum_age = timedelta(days=host_policy.live_evidence_max_age_days)
+        if live.observed_at > current:
+            errors.append(f"{host_name}: candidate live evidence is future-dated")
+        elif current - live.observed_at > maximum_age:
+            errors.append(f"{host_name}: candidate live evidence is stale")
+    return ReleaseEvidenceResult(not errors, claims, tuple(errors))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Validate installed-artifact release evidence")
     parser.add_argument("candidate", type=Path)

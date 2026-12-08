@@ -115,9 +115,9 @@ Aggregate output cannot convert `conflict`, `stale`, or `manual-action` into a
 clean host result.
 
 The reviewed authority for release claims is
-`fettle/host-capabilities.json`. `supported-installed` currently applies to
-Claude Code, Codex CLI, and OpenCode. Gemini CLI remains `contract-tested`
-because its live OAuth path is blocked upstream by `UNSUPPORTED_CLIENT`.
+`fettle/host-capabilities.json`. `supported-installed` applies to Claude Code,
+Codex CLI, and OpenCode based on fresh passing observations. Gemini CLI remains
+`contract-tested` and **UNVERIFIED** for R1.
 
 ## Threat Review
 

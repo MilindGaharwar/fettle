@@ -75,6 +75,7 @@ fettle = [
     "py.typed",
     "host-capabilities.json",
     "installed-host-evidence.json",
+    "observe_host.sh",
     "*.schema.json",
     "_bridge/*.js",
     "_demo_fixture/*.txt",

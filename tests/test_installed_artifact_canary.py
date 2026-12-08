@@ -50,8 +50,14 @@ def test_canary_emits_schema_valid_report(tmp_path, monkeypatch):
     assert report["package"]["wheel"]["sha256"] == hashlib.sha256(b"wheel bytes").hexdigest()
     assert report["environment"]["checkout_independent"] is True
     assert all(host["registration"] == "pass" for host in report["hosts"].values())
-    assert report["hosts"]["claude-code"]["live_evidence"]["state"] == "pass"
-    assert report["hosts"]["opencode"]["live_evidence"]["state"] == "pass"
+    assert all(
+        report["hosts"][host]["live_evidence"]["state"] == "pass"
+        for host in ("claude-code", "codex-cli", "opencode")
+    )
+    assert all(
+        report["hosts"][host]["live_evidence"]["state"] == "blocked"
+        for host in ("gemini-cli",)
+    )
 
 
 def test_canary_rejects_work_root_or_module_inside_checkout(tmp_path, monkeypatch):
@@ -134,8 +140,14 @@ def test_live_evidence_authority_is_strict_and_complete():
     evidence = canary.load_live_evidence()
 
     assert set(evidence) == set(canary.HOSTS)
-    assert evidence["codex-cli"]["state"] == "pass"
-    assert evidence["gemini-cli"]["observed_at"] is None
+    assert all(
+        evidence[host]["state"] == "pass"
+        for host in ("claude-code", "codex-cli", "opencode")
+    )
+    assert all(
+        evidence[host]["state"] == "blocked" and evidence[host]["observed_at"] is None
+        for host in ("gemini-cli",)
+    )
     assert all("host_version" in item and "reference" in item for item in evidence.values())
 
 
@@ -146,7 +158,8 @@ def test_module_interpreter_is_current_python():
 @pytest.mark.parametrize(
     ("command", "expected"),
     [
-        (f'"{sys.executable}" -m fettle.dispatcher', True),
+        (f'"{sys.executable}" -P -m fettle.dispatcher', True),
+        (f'"{sys.executable}" -m fettle.dispatcher', False),
         (f'"{sys.executable}" XX-mXX fettle.dispatcher', False),
         (f'"{sys.executable}" -m fettle.other', False),
         (f'"{sys.executable}" -m fettle.dispatcher extra', False),

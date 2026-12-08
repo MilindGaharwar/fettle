@@ -208,8 +208,36 @@ jobs:
           name: artifact-contract
           path: artifact-contract/
 
-  publish:
+  host-evidence:
     needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: artifact-contract
+          path: artifact-contract/
+      - name: Validate current installed-host evidence before publication
+        run: |
+          # -S proves this gate imports from the clean checkout without site
+          # packages or an install step; this validator is stdlib-only.
+          python -S - <<'PY'
+          from pathlib import Path
+          from fettle.installed_artifact_contract import validate_candidate_evidence
+          result = validate_candidate_evidence(Path("artifact-contract/candidate.json"))
+          if not result.ok:
+              raise SystemExit("candidate host evidence failed: " + "; ".join(result.errors))
+          print("candidate host evidence passed; claims:", result.claims)
+          PY
+
+  publish:
+    needs: host-evidence
     runs-on: ubuntu-latest
     environment:
       name: pypi

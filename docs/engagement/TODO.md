@@ -918,7 +918,7 @@ their position in this list. Finding IDs refer to the plan's register.
       delivered repair moves the work-item import inside the lock helper, makes
       lock-dependent writes visibly fail closed, and runs the Stop and edit hook
       path in the Windows CI job.
-- [ ] E4c. Host evidence before release (proposed 2026-12-03).
+- [x] E4c. Host evidence before release (implemented in R1 preparation).
       `fettle/installed-host-evidence.json` records Claude Code on 2026-08-17
       at 2.1.233 and Codex and OpenCode on 2026-08-16. `release.yml` already
       checks evidence age through `fettle.installed_artifact_contract`, but
@@ -928,9 +928,10 @@ their position in this list. Finding IDs refer to the plan's register.
       Re-observing Claude Code, Codex and OpenCode is an owner action. Every host
       R1 calls verified needs an observation under 90 days old at the tag; a host
       without one is listed as unverified and does not block. Gemini has never
-      been observed and is unverified for R1 by owner decision. Moving the age
-      check ahead of publish remains proposed.
-- [ ] E4d. Upgrade notes for TR-1 to TR-4 (proposed 2026-12-03). The
+      been observed and is **UNVERIFIED** for R1 by owner decision. The
+      `host-evidence` workflow job now validates the candidate report before
+      `publish`; owner observations remain required before tagging.
+- [x] E4d. Upgrade notes for TR-1 to TR-4 (implemented in R1 preparation). The
       changelog now lists what TR-1 to TR-3 changed for users; extend it for
       TR-4. Also proposed: a `fettle doctor` notice that names the changed
       defaults and detects a host registration written before `-P` was added,

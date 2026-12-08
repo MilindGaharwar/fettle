@@ -44,6 +44,9 @@ def _normalize_args(args: dict[str, Any]) -> dict[str, Any]:
     file_path = args.get("filePath", args.get("file_path"))
     if isinstance(file_path, str):
         normalized["file_path"] = file_path
+    patch_text = args.get("patchText")
+    if isinstance(patch_text, str):
+        normalized["command"] = patch_text
     return normalized
 
 

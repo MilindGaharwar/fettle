@@ -15,7 +15,6 @@ import shlex
 import subprocess
 import sys
 from pathlib import Path
-from urllib.parse import unquote, urlparse
 
 
 def _version_of(binary: str, args: list[str] | None = None) -> str | None:
@@ -301,6 +300,23 @@ def _dispatch_command_registered(command: object) -> bool:
     )
 
 
+def _dispatch_command_isolated(command: object) -> bool:
+    if not isinstance(command, str):
+        return False
+    try:
+        arguments = shlex.split(command)
+    except ValueError:
+        return False
+    if "-P" in arguments and arguments[-2:] == ["-m", "fettle.dispatcher"]:
+        return True
+    if len(arguments) >= 3 and arguments[-1] == "dispatcher.py" and Path(arguments[-2]).name == "run.sh":
+        try:
+            return '"$PYTHON" -P' in Path(arguments[-2]).read_text()
+        except OSError:
+            return False
+    return False
+
+
 def _hook_registered(path: Path, event: str) -> bool:
     try:
         config = json.loads(path.read_text())
@@ -316,26 +332,51 @@ def _hook_registered(path: Path, event: str) -> bool:
     )
 
 
-def _opencode_registered(path: Path) -> bool:
+def _hook_isolated(path: Path, event: str) -> bool:
     try:
-        plugins = json.loads(path.read_text())["plugin"]
+        groups = json.loads(path.read_text())["hooks"][event]
     except (OSError, TypeError, KeyError, json.JSONDecodeError):
         return False
-    if not isinstance(plugins, list):
+    return any(
+        _dispatch_command_isolated(hook.get("command"))
+        for group in groups if isinstance(group, dict)
+        for hook in group.get("hooks", []) if isinstance(hook, dict)
+    )
+
+
+def _opencode_registered(path: Path) -> bool:
+    try:
+        text = path.read_text()
+    except OSError:
         return False
-    for value in plugins:
-        if not isinstance(value, str):
-            continue
-        parsed = urlparse(value)
-        if parsed.scheme != "file":
-            continue
-        plugin = Path(unquote(parsed.path))
-        try:
-            if plugin.is_file() and "fettle.dispatcher" in plugin.read_text():
-                return True
-        except OSError:
-            continue
-    return False
+    return "FettlePlugin" in text or "fettle.dispatcher" in text
+
+
+def _opencode_isolated(path: Path) -> bool:
+    try:
+        text = path.read_text()
+    except OSError:
+        return False
+    if "fettle.dispatcher" in text and '"-P"' in text:
+        return True
+    if '"fettle", "run.sh"' not in text or '"dispatcher.py"' not in text:
+        return False
+    launcher = Path.home() / ".claude" / "plugins" / "fettle" / "fettle" / "run.sh"
+    try:
+        launcher_text = launcher.read_text()
+    except OSError:
+        return False
+    return 'exec "$PYTHON" -P ' in launcher_text
+
+
+def check_upgrade_notices() -> list[dict]:
+    return [{
+        "name": "upgrade:r1",
+        "required": False,
+        "ok": True,
+        "status": "notice",
+        "detail": "upgrading from v1.14.0: installed host launchers now use Python isolated mode (-P); rerun fettle init to refresh registrations",
+    }]
 
 
 def check_runner_governance() -> list[dict]:
@@ -352,12 +393,13 @@ def check_runner_governance() -> list[dict]:
     }
     for name in sorted(installed_hosts):
         if name == "opencode":
-            registered = _opencode_registered(
-                Path.home() / ".config" / "opencode" / "config.json"
-            )
+            path = Path.home() / ".config" / "opencode" / "plugins" / "fettle.ts"
+            registered = _opencode_registered(path)
+            isolated = _opencode_isolated(path)
         else:
             path, event = probes[name]
             registered = _hook_registered(path, event)
+            isolated = _hook_isolated(path, event)
         # No supported host exposes machine-readable local trust or execution
         # evidence. Do not infer either state from a registration file.
         states = {
@@ -367,8 +409,10 @@ def check_runner_governance() -> list[dict]:
             "executed": False,
             "verified": False,
         }
-        status = "registered" if registered else "installed"
-        if registered:
+        status = "legacy-registration" if registered and not isolated else ("registered" if registered else "installed")
+        if registered and not isolated:
+            detail = "legacy registration lacks Python isolated mode (-P) — rerun: fettle init"
+        elif registered:
             detail = "registered; trust and execution are not locally verified"
         else:
             detail = "installed but not registered — run: fettle init"
@@ -629,7 +673,7 @@ def main() -> int:
                         help="Verify pinned tools' installed files against wheel RECORD hashes (WP-147)")
     args = parser.parse_args()
 
-    checks = (check_environment() + check_mutation_readiness()
+    checks = (check_environment() + check_upgrade_notices() + check_mutation_readiness()
               + check_commit_guards() + check_org_policy()
               + check_config_valid() + check_dispatch_health()
               + check_runner_governance() + check_bridge_health() + check_mcp_trust()

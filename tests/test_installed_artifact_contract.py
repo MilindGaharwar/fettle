@@ -7,9 +7,20 @@ import pytest
 
 from fettle.installed_artifact_contract import (
     load_capability_policy,
+    validate_candidate_evidence,
     validate_release_evidence,
     validate_report,
 )
+
+
+def test_candidate_evidence_fails_closed_before_publication():
+    report = _report(observed_at="2026-08-16T12:00:00Z")
+
+    result = validate_candidate_evidence(report, now=NOW + timedelta(days=91))
+
+    assert result.ok is False
+    assert "codex-cli: candidate live evidence is stale" in result.errors
+    assert result.claims["gemini-cli"] == "contract-tested"
 
 
 NOW = datetime(2026, 8, 17, tzinfo=UTC)
@@ -72,6 +83,7 @@ def test_capability_policy_is_valid_and_matches_known_hosts():
     }
     assert policy.hosts["codex-cli"].claim == "supported-installed"
     assert policy.hosts["claude-code"].claim == "supported-installed"
+    assert policy.hosts["opencode"].claim == "supported-installed"
 
 
 def test_report_derives_pass_from_every_required_criterion():
@@ -118,6 +130,7 @@ def test_supported_and_contract_tested_claims_preserve_their_evidence_boundaries
     assert result.claims["claude-code"] == "supported-installed"
     assert result.claims["codex-cli"] == "supported-installed"
     assert result.claims["gemini-cli"] == "contract-tested"
+    assert result.claims["opencode"] == "supported-installed"
 
 
 def test_public_report_must_match_candidate_artifact_identity():

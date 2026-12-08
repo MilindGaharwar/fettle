@@ -11,6 +11,8 @@ const toolNames: Record<string, string> = {
   bash: "Bash",
   shell: "Bash",
   edit: "Edit",
+  patch: "Edit",
+  apply_patch: "Edit",
   read: "Read",
   write: "Write",
 }
@@ -19,6 +21,7 @@ function normalizeArgs(args: Record<string, unknown>) {
   const normalized = { ...args }
   const filePath = args.filePath ?? args.file_path
   if (typeof filePath === "string") normalized.file_path = filePath
+  if (typeof args.patchText === "string") normalized.command = args.patchText
   return normalized
 }
 
