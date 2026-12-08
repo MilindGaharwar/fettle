@@ -268,6 +268,24 @@ Proposed release rules:
 - Unreleased milestones are R1, R2a and R2b. Version numbers are decided at
   release time.
 
+### Sequencing addition (2026-12-06)
+
+Owner decision 2026-12-06: work on the first-hour experience (a status
+view, a message standard, a tutorial, guided setup and settings by command)
+is placed in the order above as follows. The
+[implementation plan](../first-hour-experience-implementation-plan.md)
+defines packages FH-0 to FH-6. The placement is decided; each package still
+needs its own authorisation before implementation starts.
+
+- With step 4 (control-plane core and TR-6) and R2a: the acceptance
+  contract (FH-0), `fettle status` (FH-1) and the message standard (FH-2).
+  Item E6b.
+- With R2b: the tutorial, executed in CI (FH-3). Item E6c.
+- With step 10 (enablement, E13) and R4: guided setup (FH-4) and settings
+  by command (FH-5), then the measurement (FH-6). Item E13a.
+- Nothing is added to R1. No graphical interface is planned; one is
+  reconsidered only after FH-6.
+
 ### Current priority order
 
 Worklog (2026-10-16): approved documentation-only extension of P2-FM using
@@ -992,14 +1010,38 @@ their position in this list. Finding IDs refer to the plan's register.
       sets the false-block bar, and the corpus it is measured on is frozen,
       before R2a ships; a bar chosen after the counts are seen is not
       evidence.
+- [ ] E6b. First-hour experience, part 1 (proposed 2026-12-06; placement
+      decided by the owner 2026-12-06; work item
+      [first-hour-experience](../backlog/first-hour-experience.md)).
+      Packages FH-0 to FH-2 of the
+      [plan](../first-hour-experience-implementation-plan.md), delivered
+      with TR-6.
+      - FH-0: the reviewer writes the acceptance contract; the baseline of
+        a first run from the published wheel is recorded; every message a
+        check can return is inventoried.
+      - FH-1: `fettle status`, one read-only offline screen: gates and
+        their modes with the layer that set each, shadow "would block"
+        counts, host registration, the last decisions, one next action.
+        Unknown is shown as unknown.
+      - FH-2: a message standard for every block and advisory (gate, what
+        happened, why, how to recover, who can act), enforced by a test
+        over the check registry. No message explains how to disable a
+        gate, which also closes finding A9 under E6a.
 - [ ] **R2a. Release — narrow core in shadow (proposed).** Contains E5a,
-      E6 and E6a. The new control-plane coverage and the catastrophic part of
+      E6, E6a and E6b. `fettle status` is where the shadow counts are
+      shown. The new control-plane coverage and the catastrophic part of
       the destructive guard report what they would block and do not block.
       No shadow mode exists today: a gate's `mode` accepts only `advisory`
       and `enforce`, so the reporting is part of this work. Telemetry is off
       by default and a repository cannot turn it on, so counts from users
       will not arrive by themselves; the evidence is the frozen corpus plus
       the owner's own sessions unless a way to collect more is designed.
+- [ ] E6c. Tutorial (proposed 2026-12-06; placement decided by the owner
+      2026-12-06). Package FH-3: `docs/tutorial.md`, about fifteen minutes
+      from install to a caught defect, with a troubleshooting section.
+      Every command and shown output is run by a test from a built wheel,
+      with no network and no real agent host. Ships with R2b, after guard
+      behaviour has settled.
 - [ ] **R2b. Release — narrow core enforced (proposed).** Protection of
       Fettle's own policy, host settings and session state, and the
       catastrophic part of the destructive guard, enforce by default; every
@@ -1095,8 +1137,24 @@ their position in this list. Finding IDs refer to the plan's register.
       and enterprise profiles and in this repository, each choice citing its
       eval result; take claims out of the enterprise profile until TR-7's
       claim fixes have merged. Ships with an upgrade note.
+- [ ] E13a. First-hour experience, part 2 (proposed 2026-12-06; placement
+      decided by the owner 2026-12-06). Packages FH-4 to FH-6, delivered
+      with E13.
+      - FH-4: guided setup. The existing `--interactive` interview gains
+        plain wording and a preview of what each answer switches on, each
+        choice citing its E10 result. It becomes the default on a terminal
+        with no existing config; this is a default change and ships with
+        an upgrade note.
+      - FH-5: `fettle config list`, `get` and `set`, with descriptions
+        from the schema and the settings reference generated from it.
+        `set` refuses a value a policy floor would ignore and, inside a
+        governed session, is subject to config protection. Depends on the
+        owner edit path in E6a.
+      - FH-6: repeat the first-run baseline; one new user follows the
+        tutorial alone (needs the owner). A graphical panel is proposed
+        only if this shows a need the commands cannot meet.
 - [ ] **R4. Release — evidence loop on in team and enterprise profiles
-      (proposed).** Contains E13 and whatever of E11 and E12 has been
+      (proposed).** Contains E13, E13a and whatever of E11 and E12 has been
       promoted.
 - [ ] E14. Property tests and a typing ratchet (proposed 2026-12-03). The
       suite has no property-based test. The trust-boundary type check blocks
