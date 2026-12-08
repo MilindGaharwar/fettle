@@ -32,9 +32,8 @@ cuts the first release after TR-4, keeps the focus on code, and holds the first
 non-code milestone. Later release milestones (R2a to R4) are proposed
 there and not yet authorised.
 
-Trust remediation packages TR-0 to TR-4, the E4a/E4b defect fixes, and the R1
-host-evidence work form the v1.15.0 release candidate. The published package
-remains v1.14.0 until the separately authorised tag and publication complete.
+v1.15.0 is the current release containing TR-0 to TR-4, the E4a/E4b defect
+fixes, and the R1 host-evidence work.
 Later milestones are R2a and R2b; unreleased milestones have no version number
 because numbers are decided at release time.
 
