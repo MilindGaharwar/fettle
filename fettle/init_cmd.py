@@ -24,9 +24,11 @@ import subprocess
 import sys
 import shlex
 from pathlib import Path
+from urllib.parse import unquote, urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # repo root (clone mode)
 from fettle import __version__  # noqa: E402
+from fettle.host_capabilities import CLAUDE_EVENTS  # noqa: E402
 from fettle.install import DEFAULT_FETTLE_TOML, DEFAULT_IGNORE  # noqa: E402
 from fettle.supply_chain import (  # noqa: E402,F401 — canonical home (WP-147)
     PINNED_TOOLS,
@@ -93,26 +95,88 @@ def init_claude_code(dry_run: bool) -> list[Step]:
     else:
         from fettle.bridge import bridge_dir
         root = bridge_dir()
+    settings_path = claude_dir / "settings.json"
+    settings_update = _claude_settings_with_hooks(settings_path)
+    if isinstance(settings_update, Step):
+        return [settings_update]
+    link_step: Step
     if link.is_symlink() or link.exists():
         try:
             if link.resolve() == root.resolve():
-                return [Step("claude-code", "ok", f"plugin already linked: {link} -> {root}")]
-            if not _is_clone_mode() and _is_owned_bridge(link.resolve()):
+                link_step = Step("claude-code", "ok", f"plugin already linked: {link} -> {root}")
+            elif not _is_clone_mode() and _is_owned_bridge(link.resolve()):
                 if dry_run:
                     detail = "(dry-run) would update " + str(link) + " -> " + str(root)
-                    return [Step("claude-code", "created", detail)]
-                link.unlink()
-                link.symlink_to(root)
-                return [Step("claude-code", "created", f"updated {link} -> {root}")]
+                    link_step = Step("claude-code", "created", detail)
+                else:
+                    link.unlink()
+                    link.symlink_to(root)
+                    link_step = Step("claude-code", "created", f"updated {link} -> {root}")
+            else:
+                return [Step("claude-code", "action",
+                             f"{link} exists but does not point to {root} — resolve manually")]
         except OSError:
-            pass
-        return [Step("claude-code", "action",
-                     f"{link} exists but does not point to {root} — resolve manually")]
+            return [Step("claude-code", "action",
+                         f"could not inspect {link} — resolve manually")]
+    elif dry_run:
+        link_step = Step("claude-code", "created", f"(dry-run) would symlink {link} -> {root}")
+    else:
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(root)
+        link_step = Step("claude-code", "created", f"symlinked {link} -> {root}")
+    if settings_update is None:
+        return [link_step]
     if dry_run:
-        return [Step("claude-code", "created", f"(dry-run) would symlink {link} -> {root}")]
-    link.parent.mkdir(parents=True, exist_ok=True)
-    link.symlink_to(root)
-    return [Step("claude-code", "created", f"symlinked {link} -> {root}")]
+        return [Step("claude-code", "created", f"(dry-run) would register hooks in {settings_path}")]
+    try:
+        settings_path.write_text(json.dumps(settings_update, indent=2) + "\n")
+    except OSError as exc:
+        return [Step(
+            "claude-code", "action",
+            "could not update " + str(settings_path) + " (" + str(exc) + ")",
+        )]
+    return [Step("claude-code", "created", f"registered hooks in {settings_path} — restart Claude Code")]
+
+
+def _claude_settings_with_hooks(path: Path) -> dict | Step | None:
+    try:
+        config = json.loads(path.read_text()) if path.is_file() else {}
+        if not isinstance(config, dict):
+            raise ValueError("settings.json is not an object")
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        return Step("claude-code", "action", f"could not parse {path} ({exc})")
+    hooks = config.get("hooks")
+    if not isinstance(hooks, dict):
+        hooks = {}
+    events: dict[str, dict] = {
+        "PreToolUse": {"matcher": "*", "onFailure": "block", "hooks": [
+            {"type": "command", "command": _dispatcher_command(), "timeout": 10},
+        ]},
+        "PostToolUse": {"matcher": "*", "hooks": [
+            {"type": "command", "command": _dispatcher_command(), "timeout": 15},
+        ]},
+        "Stop": {"hooks": [
+            {"type": "command", "command": _dispatcher_command(), "timeout": 60},
+        ]},
+    }
+    subagent_event = CLAUDE_EVENTS[-1]
+    if not _is_clone_mode():
+        from fettle.bridge import bridge_dir
+
+        events[subagent_event] = {"hooks": [{
+            "type": "command",
+            "command": shlex.join(["node", str(bridge_dir() / "hooks" / "subagent_inject.js")]),
+            "timeout": 5,
+        }]}
+    else:
+        events[subagent_event] = {"hooks": [{
+            "type": "command",
+            "command": shlex.join(["node", str(_plugin_root() / "hooks" / "subagent_inject.js")]),
+            "timeout": 5,
+        }]}
+    if not _merge_hook_events(hooks, events):
+        return None
+    return {**config, "hooks": hooks}
 
 
 def init_opencode(dry_run: bool) -> list[Step]:
@@ -125,6 +189,10 @@ def init_opencode(dry_run: bool) -> list[Step]:
         from fettle.bridge import bridge_dir
         plugin_path = bridge_dir() / "opencode" / "fettle.ts"
     discovered = config_dir / "plugins" / "fettle.ts"
+    legacy_config = config_dir / "config.json"
+    legacy_update = _legacy_opencode_config_without_owned_plugins(legacy_config)
+    if isinstance(legacy_update, Step):
+        return [legacy_update]
     try:
         expected = plugin_path.read_bytes()
     except OSError as exc:
@@ -136,6 +204,14 @@ def init_opencode(dry_run: bool) -> list[Step]:
         except OSError as exc:
             return [Step("opencode", "action", f"could not read {discovered} ({exc})")]
         if current == expected:
+            if legacy_update is not None:
+                if dry_run:
+                    return [Step("opencode", "created", f"(dry-run) would clean legacy {legacy_config}")]
+                try:
+                    legacy_config.write_text(json.dumps(legacy_update, indent=2) + "\n")
+                except OSError as exc:
+                    return [Step("opencode", "action", f"could not clean legacy {legacy_config} ({exc})")]
+                return [Step("opencode", "created", f"removed stale Fettle entry from {legacy_config} — restart OpenCode")]
             return [Step("opencode", "ok", f"plugin discovered at {discovered}")]
         if b"FettlePlugin" not in current:
             return [Step("opencode", "action",
@@ -145,9 +221,30 @@ def init_opencode(dry_run: bool) -> list[Step]:
     try:
         discovered.parent.mkdir(parents=True, exist_ok=True)
         discovered.write_bytes(expected)
+        if legacy_update is not None:
+            legacy_config.write_text(json.dumps(legacy_update, indent=2) + "\n")
     except OSError as exc:
         return [Step("opencode", "action", f"could not install {discovered} ({exc})")]
     return [Step("opencode", "created", f"installed discovered plugin at {discovered} — restart OpenCode")]
+
+
+def _legacy_opencode_config_without_owned_plugins(path: Path) -> dict | Step | None:
+    """Return a cleaned legacy config, preserving every non-Fettle value."""
+    if not path.is_file():
+        return None
+    try:
+        config = json.loads(path.read_text())
+        if not isinstance(config, dict):
+            raise ValueError("config.json is not an object")
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        return Step("opencode", "action", f"could not parse legacy {path} ({exc})")
+    plugins = config.get("plugin")
+    if not isinstance(plugins, list):
+        return None
+    retained = [value for value in plugins if not _is_owned_bridge_uri(value)]
+    if retained == plugins:
+        return None
+    return {**config, "plugin": retained}
 
 
 def _dispatcher_command() -> str:
@@ -171,6 +268,13 @@ def _is_owned_bridge(path: Path) -> bool:
         return False
 
 
+def _is_owned_bridge_uri(value: object) -> bool:
+    if not isinstance(value, str):
+        return False
+    parsed = urlparse(value)
+    return parsed.scheme == "file" and _is_owned_bridge(Path(unquote(parsed.path)))
+
+
 def _is_dispatcher_command(command: object) -> bool:
     if not isinstance(command, str):
         return False
@@ -178,7 +282,30 @@ def _is_dispatcher_command(command: object) -> bool:
         arguments = shlex.split(command, posix=os.name != "nt")
     except ValueError:
         return False
-    return len(arguments) == 3 and arguments[1:] == ["-m", "fettle.dispatcher"]
+    return (
+        len(arguments) >= 3 and arguments[-2:] == ["-m", "fettle.dispatcher"]
+    ) or (
+        len(arguments) >= 3
+        and arguments[-1] == "dispatcher.py"
+        and Path(arguments[-2]).name == "run.sh"
+        and "fettle" in Path(arguments[-2]).parts
+    )
+
+
+def _is_fettle_hook_command(command: object) -> bool:
+    if _is_dispatcher_command(command):
+        return True
+    if not isinstance(command, str):
+        return False
+    try:
+        arguments = shlex.split(command, posix=os.name != "nt")
+    except ValueError:
+        return False
+    return (
+        len(arguments) >= 2
+        and Path(arguments[-1]).name == "subagent_inject.js"
+        and "fettle" in Path(arguments[-1]).parts
+    )
 
 
 def _merge_hook_events(existing: dict, events: dict[str, dict]) -> bool:
@@ -188,9 +315,9 @@ def _merge_hook_events(existing: dict, events: dict[str, dict]) -> bool:
     whose groups already invoke the fettle dispatcher is left untouched.
     Returns True when anything changed.
     """
-    command = _dispatcher_command()
     changed = False
     for event, entry in events.items():
+        command = entry["hooks"][0]["command"]
         groups = existing.get(event)
         if not isinstance(groups, list):
             groups = []
@@ -203,7 +330,13 @@ def _merge_hook_events(existing: dict, events: dict[str, dict]) -> bool:
             original_hooks = group.get("hooks") or []
             retained_hooks = []
             for hook in original_hooks:
-                if not isinstance(hook, dict) or not _is_dispatcher_command(hook.get("command")):
+                if (
+                    not isinstance(hook, dict)
+                    or (
+                        hook.get("command") != command
+                        and not _is_fettle_hook_command(hook.get("command"))
+                    )
+                ):
                     retained_hooks.append(hook)
                     continue
                 if dispatcher_seen:
@@ -226,7 +359,10 @@ def _merge_hook_events(existing: dict, events: dict[str, dict]) -> bool:
             existing[event] = groups
         already = any(
             isinstance(g, dict) and any(
-                isinstance(h, dict) and command == h.get("command")
+                isinstance(h, dict) and (
+                    h.get("command") == command
+                    or _is_fettle_hook_command(h.get("command"))
+                )
                 for h in (g.get("hooks") or [])
             )
             for g in groups

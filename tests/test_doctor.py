@@ -154,6 +154,27 @@ def test_runner_governance_distinguishes_registration_from_verification(tmp_path
     assert all(not check["ok"] for check in checks)
 
 
+def test_opencode_isolation_accepts_clone_and_installed_launch_modes(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    clone_root = home / ".claude" / "plugins" / "fettle"
+    launcher = clone_root / "fettle" / "run.sh"
+    launcher.parent.mkdir(parents=True)
+    launcher.write_text('exec "$PYTHON" -P "$SCRIPT_DIR/$TARGET" "$@"\n')
+    clone_transport = tmp_path / "clone.ts"
+    clone_transport.write_text(
+        'const launcher = join(pluginRoot, "fettle", "run.sh")\n'
+        'spawn("/bin/bash", [launcher, "dispatcher.py"])\n'
+    )
+    installed_transport = tmp_path / "installed.ts"
+    installed_transport.write_text(
+        'spawn(python, ["-P", "-m", "fettle.dispatcher"])\n'
+    )
+    monkeypatch.setattr(package_doctor.Path, "home", staticmethod(lambda: home))
+
+    assert package_doctor._opencode_isolated(clone_transport)
+    assert package_doctor._opencode_isolated(installed_transport)
+
+
 def test_runner_governance_rejects_malformed_registration(tmp_path, monkeypatch):
     home = tmp_path / "home"
     (home / ".codex").mkdir(parents=True)

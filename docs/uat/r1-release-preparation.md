@@ -9,31 +9,31 @@ Date: 2026-12-07
 | Source CLI | Strict observation import, diagnostics, atomic write | Focused CLI/parser tests and manual source invocation | PASS |
 | Installed wheel | Current `-P` registration and doctor bridge | Built wheel, isolated install/init/doctor/help proof, and canary tests | PASS |
 | GitHub Actions | Candidate evidence before PyPI publish | Parsed workflow invariant | PASS (static); hosted execution requires a future tag |
-| Claude Code | Three authorized real-host attempts | Final attempt exited before target or trace after the selected model was retired | UNVERIFIED |
+| Claude Code | Real host observation | Exact edit and fresh Ruff F401 trace on the shared observed wheel | PASS |
 | Codex CLI | Real host observation | Exact edit and fresh Ruff F401 trace on the observed wheel | PASS |
-| OpenCode | Three authorized real-host attempts | Final attempt made the exact edit but produced no Fettle trace | UNVERIFIED |
+| OpenCode | Real host observation | Exact edit and fresh Ruff F401 trace on the shared observed wheel | PASS |
 | Gemini CLI | No R1 live claim | Explicitly UNVERIFIED across changed surfaces | UNVERIFIED |
 
 ## Scenarios tested
 
 | Scenario | Persona | Result |
 |---|---|---|
-| Import the policy-required fresh Codex observation | Release owner | PASS |
+| Import the policy-required fresh Claude Code, Codex, and OpenCode observations | Release owner | PASS |
 | Reject missing, malformed, duplicate, failed, future, stale, and unexpected input without replacing output | Release owner | PASS |
 | Identify a legacy non-`-P` registration and provide `fettle init` recovery | Upgrading user | PASS |
 | Accept `gates.verify.report` and explain effective repository disables truthfully | Policy owner | PASS |
 | Make `publish` depend on current candidate host evidence | Release owner | PASS (static workflow proof) |
-| Follow real-host runbook | Release owner | Codex PASS; Claude Code and OpenCode UNVERIFIED after three attempts |
+| Follow real-host runbook | Release owner | Claude Code, Codex, and OpenCode PASS; Gemini CLI UNVERIFIED |
 
 ## Live-observation boundary
 
-The Codex PASS applies to commit
-`8ed5308c5f47fe143a6aa195ec9628e57248adec` and the wheel whose SHA-256 is
-`7ab2227e1b8858dcc28b8edac1bb5ce7f56817b50f98b60cc3dc42c40155aa96`.
-Changes after that artifact comprise the unit-tested optional Claude model
-selection and the evidence-import fallback policy, documentation, and tests.
-They do not change Codex host execution, registration, transport, hook, or
-adapter behavior. They have no live-host observation of their own.
+The Claude Code and OpenCode PASS observations used the same candidate wheel,
+whose SHA-256 is
+`0a0b9936d68d8e5055463514dd6cdfe02b8ad76490704a653cb43c8176d5e6cd`.
+The retained fresh Codex observation applies to commit
+`8ed5308c5f47fe143a6aa195ec9628e57248adec` and wheel SHA-256
+`7ab2227e1b8858dcc28b8edac1bb5ce7f56817b50f98b60cc3dc42c40155aa96`;
+the later changes do not alter Codex registration, transport, or adaptation.
 
 The observation JSON schema records host identity, version, time, state, and a
 repository-relative reference; it does not encode the commit or wheel digest.
@@ -77,6 +77,6 @@ pre-existing warning-only `debug-print-statement` findings in unchanged files:
 ## Decision
 
 **PASS WITH EXPLICIT HOST BOUNDARIES.** Automated and source-CLI UAT pass.
-Codex CLI has fresh passing evidence. Claude Code, Gemini CLI, and OpenCode are
-contract-tested but **UNVERIFIED** for R1. This report authorizes no merge, tag,
-release, or publication.
+Claude Code, Codex CLI, and OpenCode have fresh passing installed-host evidence.
+Gemini CLI remains contract-tested but **UNVERIFIED** for R1. This report
+authorizes no merge, tag, release, or publication.

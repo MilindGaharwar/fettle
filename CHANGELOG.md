@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Upgrade note — OpenCode registration.** OpenCode through `1.16.2` read the
+  legacy `~/.config/opencode/config.json` `plugin` list. That legacy
+  registration stopped loading in `1.17.0`. OpenCode V2 (`2.0.0` and later)
+  reads `~/.config/opencode/opencode.json` or `opencode.jsonc`, but configured
+  local plugin paths must be directories; standalone local files are discovered
+  from `~/.config/opencode/plugins/`. Fettle now installs
+  `plugins/fettle.ts`, removes only its own manifest-owned stale entry from the
+  legacy `config.json`, and leaves every foreign entry and both current config
+  files untouched. After upgrading, run `fettle init` and restart OpenCode.
 - **Upgrade note — Stop config protection:** when config protection was in
   enforce mode at session start or is in enforce mode now, a changed effective
   policy blocks the first Stop for each new digest. Repeated Stops for that

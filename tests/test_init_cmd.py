@@ -88,6 +88,42 @@ class TestAgentDetection:
         link = Path.home() / ".claude" / "plugins" / "fettle"
         assert link.is_symlink()
         assert link.resolve() == Path(PLUGIN_DIR).resolve()
+        settings = json.loads((Path.home() / ".claude" / "settings.json").read_text())
+        command = settings["hooks"]["PostToolUse"][0]["hooks"][0]["command"]
+        assert command.endswith("/fettle/run.sh dispatcher.py")
+        subagent = settings["hooks"]["SubagentStart"][0]["hooks"][0]["command"]
+        assert subagent.endswith("/hooks/subagent_inject.js")
+
+    def test_claude_code_refreshes_owned_settings_hook_and_preserves_foreign(self, repo) -> None:
+        claude = Path.home() / ".claude"
+        claude.mkdir()
+        settings_path = claude / "settings.json"
+        settings_path.write_text(json.dumps({
+            "theme": "dark",
+            "hooks": {
+                "PostToolUse": [{
+                    "matcher": "Write",
+                    "hooks": [
+                        {"type": "command", "command": "bash /old/fettle/run.sh dispatcher.py"},
+                        {"type": "command", "command": "foreign-hook"},
+                        {"type": "command", "command": "bash /foreign/run.sh dispatcher.py"},
+                    ],
+                }],
+            },
+        }))
+
+        named = _by_name(run_init(repo)[0])
+
+        assert named["claude-code"].status == "created"
+        settings = json.loads(settings_path.read_text())
+        assert settings["theme"] == "dark"
+        post = settings["hooks"]["PostToolUse"]
+        commands = [hook["command"] for group in post for hook in group["hooks"]]
+        assert "foreign-hook" in commands
+        assert "bash /foreign/run.sh dispatcher.py" in commands
+        assert "bash /old/fettle/run.sh dispatcher.py" not in commands
+        assert sum(command.endswith("/fettle/run.sh dispatcher.py") for command in commands) == 1
+        assert post[0]["matcher"] == "*"
 
     def test_claude_code_idempotent(self, repo) -> None:
         (Path.home() / ".claude").mkdir()
@@ -131,6 +167,34 @@ class TestAgentDetection:
         named = _by_name(run_init(repo)[0])
         assert named["opencode"].status == "created"
         assert config_path.read_text() == '{"theme": "dark", "plugins": ["foreign"]}\n'
+
+    def test_opencode_removes_owned_legacy_entry_and_preserves_foreign_config(self, repo, monkeypatch) -> None:
+        from fettle import bridge
+
+        oc_dir = Path.home() / ".config" / "opencode"
+        oc_dir.mkdir(parents=True)
+        owned_root = Path.home() / "owned-bridge" / "1.13.0"
+        owned_plugin = owned_root / "opencode" / "fettle.ts"
+        owned_plugin.parent.mkdir(parents=True)
+        owned_plugin.write_text("owned")
+        (owned_root / "manifest.json").write_text(json.dumps({
+            "schema_version": 1, "fettle_version": "1.13.0",
+        }))
+        monkeypatch.setattr(bridge, "bridge_base", lambda: Path.home() / "owned-bridge")
+        legacy = oc_dir / "config.json"
+        foreign = "file:///foreign/plugin.ts"
+        legacy.write_text(json.dumps({
+            "theme": "dark", "plugin": [owned_plugin.as_uri(), foreign],
+        }))
+        current = oc_dir / "opencode.json"
+        current_text = '{"plugins":["foreign-package"]}\n'
+        current.write_text(current_text)
+
+        named = _by_name(run_init(repo)[0])
+
+        assert named["opencode"].status == "created"
+        assert json.loads(legacy.read_text()) == {"theme": "dark", "plugin": [foreign]}
+        assert current.read_text() == current_text
 
     def test_opencode_idempotent(self, repo) -> None:
         (Path.home() / ".config" / "opencode").mkdir(parents=True)

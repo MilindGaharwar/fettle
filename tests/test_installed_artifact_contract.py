@@ -67,10 +67,10 @@ def _report(stage="candidate", *, observed_at="2026-08-16T12:00:00Z"):
         },
         "doctor": "pass",
         "hosts": {
-            "claude-code": _host(live_state="blocked", observed_at=None),
+            "claude-code": _host(observed_at=observed_at),
             "codex-cli": _host(observed_at=observed_at),
             "gemini-cli": _host(live_state="blocked", observed_at=None),
-            "opencode": _host(live_state="blocked", observed_at=None),
+            "opencode": _host(observed_at=observed_at),
         },
     }
 
@@ -82,8 +82,8 @@ def test_capability_policy_is_valid_and_matches_known_hosts():
         "claude-code", "codex-cli", "gemini-cli", "opencode",
     }
     assert policy.hosts["codex-cli"].claim == "supported-installed"
-    assert policy.hosts["claude-code"].claim == "contract-tested"
-    assert policy.hosts["opencode"].claim == "contract-tested"
+    assert policy.hosts["claude-code"].claim == "supported-installed"
+    assert policy.hosts["opencode"].claim == "supported-installed"
 
 
 def test_report_derives_pass_from_every_required_criterion():
@@ -127,10 +127,10 @@ def test_supported_and_contract_tested_claims_preserve_their_evidence_boundaries
     result = validate_release_evidence(_report(), _report("public"), now=NOW)
 
     assert result.ok
-    assert result.claims["claude-code"] == "contract-tested"
+    assert result.claims["claude-code"] == "supported-installed"
     assert result.claims["codex-cli"] == "supported-installed"
     assert result.claims["gemini-cli"] == "contract-tested"
-    assert result.claims["opencode"] == "contract-tested"
+    assert result.claims["opencode"] == "supported-installed"
 
 
 def test_public_report_must_match_candidate_artifact_identity():

@@ -357,7 +357,16 @@ def _opencode_isolated(path: Path) -> bool:
         text = path.read_text()
     except OSError:
         return False
-    return "fettle.dispatcher" in text and '"-P"' in text
+    if "fettle.dispatcher" in text and '"-P"' in text:
+        return True
+    if '"fettle", "run.sh"' not in text or '"dispatcher.py"' not in text:
+        return False
+    launcher = Path.home() / ".claude" / "plugins" / "fettle" / "fettle" / "run.sh"
+    try:
+        launcher_text = launcher.read_text()
+    except OSError:
+        return False
+    return 'exec "$PYTHON" -P ' in launcher_text
 
 
 def check_upgrade_notices() -> list[dict]:

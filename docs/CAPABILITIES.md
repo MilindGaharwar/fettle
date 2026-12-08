@@ -5,7 +5,7 @@ Fettle describes support by surface. A broad label such as "polyglot" or
 
 | Area | Current scope | Important boundary |
 |---|---|---|
-| Agent lifecycle | Codex CLI is supported-installed; Claude Code, Gemini CLI, and OpenCode are contract-tested but **UNVERIFIED** for R1 | Local installation, registration, trust, execution, verification, and enforcement differ; `fettle doctor` does not infer verification from registration |
+| Agent lifecycle | Claude Code, Codex CLI, and OpenCode are supported-installed; Gemini CLI is contract-tested but **UNVERIFIED** for R1 | Local installation, registration, trust, execution, verification, and enforcement differ; `fettle doctor` does not infer verification from registration |
 | Runtime secret boundary | Strict pre-tool blocking on all four hosts; output replacement on Claude Code and withholding on Gemini | Pre-model output filtering is unsupported on Codex and OpenCode; this is defense in depth, not a sandbox |
 | Post-edit adapters | Python, JavaScript/TypeScript, Go, Rust | Native tools must be installed for their workspace |
 | `fettle check` | Python Ruff plus bundled language-neutral Semgrep rules | Not the complete polyglot adapter surface |

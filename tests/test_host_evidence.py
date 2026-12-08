@@ -8,8 +8,8 @@ from fettle.host_evidence import import_observations
 
 
 NOW = datetime(2026, 12, 5, tzinfo=UTC)
-REQUIRED = ("codex-cli",)
-UNVERIFIED = ("claude-code", "gemini-cli", "opencode")
+REQUIRED = ("claude-code", "codex-cli", "opencode")
+UNVERIFIED = ("gemini-cli",)
 
 
 def _write_observation(directory, host, *, observed_at=None, state="pass"):
@@ -40,7 +40,7 @@ def test_import_writes_complete_canonical_document(tmp_path):
         "reference": "docs/uat/host-observation-runbook.md",
     }
     assert all(document["hosts"][host] == blocked for host in UNVERIFIED)
-    assert document["hosts"]["codex-cli"]["state"] == "pass"
+    assert all(document["hosts"][host]["state"] == "pass" for host in REQUIRED)
 
 
 def test_cli_reports_imported_and_unverified_hosts(tmp_path, capsys):
@@ -48,15 +48,16 @@ def test_cli_reports_imported_and_unverified_hosts(tmp_path, capsys):
 
     source = tmp_path / "observations"
     source.mkdir()
-    _write_observation(source, "codex-cli")
+    for host in REQUIRED:
+        _write_observation(source, host)
 
     cmd_host_evidence(SimpleNamespace(
         input=str(source), output=str(tmp_path / "installed-host-evidence.json"),
     ))
 
     assert capsys.readouterr().out == (
-        "host evidence imported: codex-cli; UNVERIFIED: "
-        "claude-code, gemini-cli, opencode\n"
+        "host evidence imported: claude-code, codex-cli, opencode; UNVERIFIED: "
+        "gemini-cli\n"
     )
 
 
@@ -110,7 +111,7 @@ def test_import_accepts_optional_observation_from_another_machine(tmp_path, host
     output = tmp_path / "output.json"
     accepted = import_observations(source, output, now=NOW)
 
-    assert accepted == tuple(item for item in ("claude-code", "codex-cli", "gemini-cli", "opencode") if item in {host, "codex-cli"})
+    assert accepted == ("claude-code", "codex-cli", "gemini-cli", "opencode")
     assert json.loads(output.read_text())["hosts"][host]["state"] == "pass"
 
 
