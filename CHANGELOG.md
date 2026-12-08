@@ -11,6 +11,12 @@
   `plugins/fettle.ts`, removes only its own manifest-owned stale entry from the
   legacy `config.json`, and leaves every foreign entry and both current config
   files untouched. After upgrading, run `fettle init` and restart OpenCode.
+- **Upgrade note — Claude Code registration.** After upgrading, run `fettle
+  init`. It adds Fettle's hook entries under `PreToolUse`, `PostToolUse`, `Stop`,
+  and `SubagentStart` in `~/.claude/settings.json`, replaces entries written by
+  earlier Fettle versions, and leaves all other settings and hooks unchanged.
+  It is safe to re-run. Restart Claude Code for the installed isolated
+  dispatcher to take effect; running sessions keep their existing hooks.
 - **Upgrade note — Stop config protection:** when config protection was in
   enforce mode at session start or is in enforce mode now, a changed effective
   policy blocks the first Stop for each new digest. Repeated Stops for that

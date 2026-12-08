@@ -38,11 +38,13 @@ the later changes do not alter Codex registration, transport, or adaptation.
 The observation JSON schema records host identity, version, time, state, and a
 repository-relative reference; it does not encode the commit or wheel digest.
 The artifact binding above therefore comes from the retained operator record,
-not from importer enforcement. Claude Code failed before reaching the target
-because the selected model had been retired. Gemini CLI was not attempted.
-OpenCode completed the exact edit but emitted no Fettle trace, with cause
-undetermined. The policy reduction to `contract-tested` reflects those distinct
-outcomes and does not imply the optional Claude model would have fixed its run.
+not from importer enforcement. In the passing Claude Code observation of one
+edit, the unique target produced one `authorship_gate` pass and one
+`adapter_check` violation with Ruff `F401`. Trace decisions are appended without
+deduplication, so this shows the post-edit dispatcher ran once for that edit.
+The settings migration is separately covered by preservation and idempotence
+tests. Earlier failed Claude Code and OpenCode attempts remain diagnostic-only
+and were not imported. Gemini CLI was not attempted.
 
 ## Accessibility
 
