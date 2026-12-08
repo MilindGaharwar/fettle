@@ -40,11 +40,15 @@ repository-relative reference; it does not encode the commit or wheel digest.
 The artifact binding above therefore comes from the retained operator record,
 not from importer enforcement. In the passing Claude Code observation of one
 edit, the unique target produced one `authorship_gate` pass and one
-`adapter_check` violation with Ruff `F401`. Trace decisions are appended without
-deduplication, so this shows the post-edit dispatcher ran once for that edit.
-The settings migration is separately covered by preservation and idempotence
-tests. Earlier failed Claude Code and OpenCode attempts remain diagnostic-only
-and were not imported. Gemini CLI was not attempted.
+`adapter_check` violation with Ruff `F401`. That proves the installed-mode
+post-edit outcome, but trace cardinality does not prove invocation cardinality:
+a later bounded clone-mode observation started and completed two concurrent
+`PostToolUse:Write` hooks while retaining one authorship trace record. Clone-mode
+duplicate registration is recorded under TR-9 and does not alter the earlier
+installed-wheel outcome claim. The settings migration is separately covered by
+preservation and idempotence tests. Earlier failed Claude Code and OpenCode
+attempts remain diagnostic-only and were not imported. Gemini CLI was not
+attempted.
 
 ## Accessibility
 
