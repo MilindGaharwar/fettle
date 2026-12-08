@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.15.0 — Trust-Remediation Release Candidate (cut 2026-12-08)
 
 - **Upgrade note — OpenCode registration.** OpenCode through `1.16.2` read the
   legacy `~/.config/opencode/config.json` `plugin` list. That legacy

@@ -6,7 +6,7 @@ and `docs/engagement/` as provenance.
 
 ## Current Baseline
 
-The current source version is v1.14.0. It includes the R1 evidence contract, the
+The current source version is v1.15.0. It includes the R1 evidence contract, the
 graduated R2 canonical workspace/adapter substrate, scanner and CI result
 integrity, deterministic change-integrity contracts, accepted application audit
 hardening, retained mutation calibration evidence, and wheel-native
@@ -32,10 +32,11 @@ cuts the first release after TR-4, keeps the focus on code, and holds the first
 non-code milestone. Later release milestones (R2a to R4) are proposed
 there and not yet authorised.
 
-Trust remediation packages TR-0 to TR-4 and the E4a/E4b defect fixes are merged
-on `main` and are not yet released; the published package is still v1.14.0. The
-first release is R1. Later milestones are R2a and R2b; unreleased milestones have
-no version number because numbers are decided at release time.
+Trust remediation packages TR-0 to TR-4, the E4a/E4b defect fixes, and the R1
+host-evidence work form the v1.15.0 release candidate. The published package
+remains v1.14.0 until the separately authorised tag and publication complete.
+Later milestones are R2a and R2b; unreleased milestones have no version number
+because numbers are decided at release time.
 
 ## Priorities
 

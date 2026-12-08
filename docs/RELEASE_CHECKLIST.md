@@ -29,8 +29,8 @@ assumed.
 - [ ] Completion evidence valid (`uv run fettle completion validate`).
 - [ ] Host evidence is current: every host the release calls verified has an
       observation less than 90 days old at the tag. A host without one is
-      listed as unverified and does not block. Claude Code, Gemini CLI, and
-      OpenCode are unverified for R1; Codex CLI requires fresh passing evidence.
+      listed as unverified and does not block. Claude Code, Codex CLI, and
+      OpenCode have fresh passing R1 evidence; Gemini CLI is unverified.
       `release.yml` validates the candidate report in the `host-evidence` job;
       `publish` depends on that job, so stale or incomplete required evidence
       blocks publication.
