@@ -44,13 +44,13 @@ edit, the unique target produced one `authorship_gate` pass and one
 post-edit outcome, but trace cardinality does not prove invocation cardinality:
 a later bounded clone-mode observation started and completed two concurrent
 `PostToolUse:Write` hooks while retaining one authorship trace record. A separate
-installed-mode observation after `fettle init` from the release wheel recorded
-one Write and exactly one `PostToolUse:Write` hook start in Claude Code's hook
-lifecycle output. Clone-mode duplicate registration is recorded under TR-9 and
-does not alter the installed-wheel result. The settings migration is separately
-covered by preservation and idempotence tests. Earlier failed Claude Code and
-OpenCode attempts remain diagnostic-only and were not imported. Gemini CLI was
-not attempted.
+installed-mode observation in a fresh isolated home after `fettle init` from
+the release wheel recorded one Write and exactly one `PostToolUse:Write` hook
+start in Claude Code's hook lifecycle output. Clone-mode duplicate registration
+is recorded under TR-9 and does not alter the installed-wheel result. The
+settings migration is separately covered by preservation and idempotence tests.
+Earlier failed Claude Code and OpenCode attempts remain diagnostic-only and were
+not imported. Gemini CLI was not attempted.
 
 ## Accessibility
 
