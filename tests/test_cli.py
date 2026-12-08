@@ -365,6 +365,20 @@ def test_cli_help(capsys):
     assert "consistency         State-consistency contracts (P53/SC2)" in capsys.readouterr().out
 
 
+def test_host_evidence_help_is_registered(capsys):
+    from fettle.cli import main
+
+    with pytest.raises(SystemExit) as exc_info, patch(
+        "sys.argv", ["fettle", "host-evidence", "-h"],
+    ):
+        main()
+
+    assert exc_info.value.code == 0
+    output = capsys.readouterr().out
+    assert "installed-host observations" in output
+    assert "import" in output
+
+
 def test_ci_classify_mutation_advisory_emits_json(monkeypatch, capsys):
     from fettle.cli import main
 

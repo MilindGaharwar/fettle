@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **Upgrade note — OpenCode registration.** OpenCode through `1.16.2` read the
+  legacy `~/.config/opencode/config.json` `plugin` list. That legacy
+  registration stopped loading in `1.17.0`. OpenCode V2 (`2.0.0` and later)
+  reads `~/.config/opencode/opencode.json` or `opencode.jsonc`, but configured
+  local plugin paths must be directories; standalone local files are discovered
+  from `~/.config/opencode/plugins/`. Fettle now installs
+  `plugins/fettle.ts`, removes only its own manifest-owned stale entry from the
+  legacy `config.json`, and leaves every foreign entry and both current config
+  files untouched. After upgrading, run `fettle init` and restart OpenCode.
+- **Upgrade note — Claude Code registration.** After upgrading, run `fettle
+  init`. It adds Fettle's hook entries under `PreToolUse`, `PostToolUse`, `Stop`,
+  and `SubagentStart` in `~/.claude/settings.json`, replaces entries written by
+  earlier Fettle versions, and leaves all other settings and hooks unchanged.
+  It is safe to re-run. Restart Claude Code for the installed isolated
+  dispatcher to take effect; running sessions keep their existing hooks.
 - **Upgrade note — Stop config protection:** when config protection was in
   enforce mode at session start or is in enforce mode now, a changed effective
   policy blocks the first Stop for each new digest. Repeated Stops for that
@@ -37,8 +52,11 @@
   still follow normal precedence, so a repository can change them. Capsule
   policy was already tighten-only. Repository policy can no longer disable a
   fail-closed check, and under any organisation, team or remote pack every
-  repository `dispatcher.disabled_checks` entry is ignored. `fettle config --explain` shows which layer set each
-  value.
+  repository `dispatcher.disabled_checks` entry is ignored. `fettle config
+  --explain` shows which layer set each value. R1 fixes two inspection defects:
+  `[gates.verify] report` now validates as a supported key, and effective
+  repository `dispatcher.disabled_checks` values are no longer mislabeled as
+  ignored floor attempts.
 - **Upgrade note — remote policy.** If `.fettle.toml` declares `[extends]`
   and the pinned policy is not in the local cache, every hook event, including
   Stop, blocks until you run `fettle policy sync`. Run it once after
@@ -71,9 +89,8 @@
   command that exits 0 without a test count is recorded as unknown:
   `fettle verify` prints RED and exits 1, and the Stop gate is advisory for
   this release even in enforce mode. pytest is counted automatically; for any
-  other runner set `[gates.verify] report` to a JUnit XML path. Known limits:
-  `fettle config --validate` wrongly warns that this key is unknown, and
-  nested workspaces do not read it. The default verify scope is now `full`;
+  other runner set `[gates.verify] report` to a JUnit XML path. Nested
+  workspaces do not read it. The default verify scope is now `full`;
   set `[gates.verify] scope = "impacted"` to select impacted scope, which now
   falls back to the full suite when an edited file has no matching test.
   `fettle assurance` and `fettle brief` read the same validators, and CI

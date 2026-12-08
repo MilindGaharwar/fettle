@@ -3,27 +3,27 @@
   "hosts": {
     "claude-code": {
       "state": "pass",
-      "observed_at": "2026-08-17T03:30:06Z",
-      "host_version": "2.1.233",
-      "reference": "docs/uat/installed-bridge-v1.11.1.md"
+      "observed_at": "2026-12-08T00:52:54Z",
+      "host_version": "2.1.339 (Claude Code)",
+      "reference": "docs/uat/host-observation-runbook.md"
     },
     "codex-cli": {
       "state": "pass",
-      "observed_at": "2026-08-16T00:00:00Z",
-      "host_version": "0.147.0",
-      "reference": "docs/uat/installed-bridge-v1.11.1.md"
+      "observed_at": "2026-12-07T01:19:30Z",
+      "host_version": "codex-cli 0.171.0-alpha.13.2",
+      "reference": "docs/uat/host-observation-runbook.md"
     },
     "gemini-cli": {
       "state": "blocked",
       "observed_at": null,
-      "host_version": "0.55.1",
-      "reference": "docs/uat/installed-bridge-v1.11.1.md"
+      "host_version": "unverified",
+      "reference": "docs/uat/host-observation-runbook.md"
     },
     "opencode": {
       "state": "pass",
-      "observed_at": "2026-08-16T00:00:00Z",
-      "host_version": "1.18.15",
-      "reference": "docs/uat/installed-bridge-v1.11.1.md"
+      "observed_at": "2026-12-08T00:53:06Z",
+      "host_version": "opencode v2.4.3",
+      "reference": "docs/uat/host-observation-runbook.md"
     }
   }
 }

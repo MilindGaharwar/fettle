@@ -9,7 +9,7 @@ import pytest
 SCRIPTS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts")
 sys.path.insert(0, SCRIPTS)
 
-from fettle.config import DEFAULTS, load_config, state_dir, trace_path  # noqa: E402
+from fettle.config import DEFAULTS, load_config, resolve_with_provenance, state_dir, trace_path  # noqa: E402
 
 
 # --- load_config layering ---
@@ -22,6 +22,22 @@ def test_defaults_when_no_file(tmp_path):
     for gate in ("plan", "ux_spec", "ui_colors", "tests", "mcp_trust"):
         assert cfg["gates"][gate]["enabled"] is False, gate
     assert cfg["severity"]["error_rules"] == ["BLE001", "S110", "S608", "S701"]
+
+
+def test_verify_report_is_valid_and_repository_disable_keeps_repo_provenance(tmp_path):
+    (tmp_path / ".fettle.toml").write_text(
+        '[gates.verify]\nreport = "reports/verify.json"\n'
+        '[dispatcher]\ndisabled_checks = ["policy_integrity"]\n'
+    )
+
+    config, layers = resolve_with_provenance(str(tmp_path))
+
+    assert config["gates"]["verify"]["report"] == "reports/verify.json"
+    assert any(
+        layer.name == "repo"
+        and layer.config["dispatcher"]["disabled_checks"] == ["policy_integrity"]
+        for layer in layers
+    )
 
 
 def test_file_overrides_merge_deep(tmp_path):

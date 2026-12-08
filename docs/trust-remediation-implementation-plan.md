@@ -147,7 +147,7 @@ authorisation.
 |---|---|
 | Decided: first release after TR-4 | TR-4 pull request #83 merged as `f16a99e` on 2026-12-04 |
 | Subsequently authorised additions after TR-4 | E4a (bounded Stop convergence) and E4b (Windows work-item imports with fail-closed writes) merged together in pull request #85 as `a40ea9f` on 2026-12-05 |
-| Proposed: host evidence before release | Bring `fettle/installed-host-evidence.json` up to date and move the existing age check in `release.yml` ahead of the publish job |
+| Implemented in R1 preparation: host evidence before release | The owner runbook and fail-closed importer prepare fresh evidence; `release.yml` validates the candidate report in a pre-publish job. Owner observations remain outstanding |
 | Proposed: control-plane core | Files outside the repository, project-root pinning, interpreter pinning in `fettle/run.sh`, `gates.<name>.enabled` under `protected_from_repo_disable`, and messages that explain how to disable a gate. Runs with TR-6 |
 | Proposed: base-ref policy in CI moves forward | The "policy read from the base ref" part of TR-5 needs no signing; it would run with TR-6, ahead of the rest of TR-5 |
 | Proposed: TR-5 scheduled after TR-6 | TR-5's dependency on TR-3 is met. This would change the order column above, not the dependency column |
@@ -161,7 +161,7 @@ version numbers are decided at release time.
 
 | Milestone | Contains | Condition |
 |---|---|---|
-| R1 (decided: after TR-4) | TR-0 to TR-4, E4a and E4b | Every host called verified has an observation under 90 days old at the tag; a host without one is listed as unverified and does not block. Gemini is unverified for R1 by owner decision; re-observing the other three hosts is an owner action. Upgrade notes cover every changed default and defect correction. TR-1 to TR-4 and E4a repair existing gates, so they need no shadow release |
+| R1 (decided: after TR-4) | TR-0 to TR-4, E4a and E4b | Every host called verified has an observation under 90 days old at the tag; a host without one is listed as unverified and does not block. Claude Code, Gemini CLI, and OpenCode are unverified for R1; Codex CLI requires fresh passing evidence. Upgrade notes cover every changed default and defect correction. TR-1 to TR-4 and E4a repair existing gates, so they need no shadow release |
 | R2a (proposed) | Control-plane core, TR-6, base-ref policy in CI | From this milestone onward, new blocking behaviour and default-mode changes first report what they would block and do not block. The false-block bar and corpus are fixed before this release |
 | R2b (proposed) | The narrow core enforces by default | R2a meets the bar; the Stop lock-out is fixed and tested; a documented way back to advisory exists; protection of ordinary linter configuration stays out of the enforcing default |
 | R3 (proposed) | TR-5 | Fettle's own `main` requires a verified A2 attestation |

@@ -3,6 +3,7 @@
 from pathlib import Path
 import os
 import subprocess
+import sys
 import zipfile
 
 import yaml
@@ -24,6 +25,41 @@ def _workflow() -> str:
     return WORKFLOW.read_text()
 
 
+def test_candidate_host_evidence_gate_precedes_publish():
+    workflow = yaml.safe_load(_workflow())
+    jobs = workflow["jobs"]
+
+    assert jobs["host-evidence"]["needs"] == "build"
+    assert jobs["publish"]["needs"] == "host-evidence"
+    script = "\n".join(
+        step.get("run", "") for step in jobs["host-evidence"]["steps"]
+        if isinstance(step, dict)
+    )
+    assert "validate_candidate_evidence" in script
+    assert "python -S -" in script
+
+
+def test_candidate_host_evidence_validator_imports_without_site_packages():
+    result = subprocess.run(
+        [
+            sys.executable, "-S", "-c",
+            "from fettle.installed_artifact_contract import validate_candidate_evidence",
+        ],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+        env={"PATH": os.environ.get("PATH", "")},
+    )
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_host_observation_script_is_packaged_for_installed_cli():
+    project = __import__("tomllib").loads((ROOT / "pyproject.toml").read_text())
+
+    assert "observe_host.sh" in project["tool"]["setuptools"]["package-data"]["fettle"]
+
+
 def test_repository_actions_use_immutable_node24_pins():
     action_files = [ROOT / "action.yml", *(ROOT / ".github" / "workflows").glob("*.yml")]
     contents = "\n".join(path.read_text(encoding="utf-8") for path in action_files)
@@ -42,7 +78,8 @@ def test_release_preflight_blocks_build_and_publish():
     assert "head_sha=$TARGET_SHA" in workflow
     assert "conclusion" in workflow
     assert "build:\n    needs: preflight" in workflow
-    assert "publish:\n    needs: build" in workflow
+    assert "host-evidence:\n    needs: build" in workflow
+    assert "publish:\n    needs: host-evidence" in workflow
     assert "public-canary:\n    needs: publish" in workflow
     assert "release:\n    needs: public-canary" in workflow
 
@@ -95,6 +132,8 @@ def test_built_wheel_contains_installed_hook_and_demo_assets(tmp_path):
     assert "fettle/_bridge/subagent_inject.js" in names
     assert "fettle/_demo_fixture/calculator.py.txt" in names
     assert "fettle/_demo_fixture/test_calculator.py.txt" in names
+    assert "fettle/observe_host.sh" in names
+    assert "fettle/host_observation.py" in names
 
 
 def test_sdist_smoke_runs_demo():

@@ -280,6 +280,13 @@ def cmd_config(args: argparse.Namespace) -> None:
                 layer = item.get("layer", "policy floor")
                 reason = item.get("floor", "a policy floor kept the stricter value")
                 print(f"  {key} ({layer}): {reason}")
+        if config.repository_check_overrides:
+            print("\nrepository check overrides:")
+            for item in config.repository_check_overrides:
+                print(
+                    f"  {item['name']}: {item['status']} by {item['key']} "
+                    f"({item['reason']})"
+                )
         dir_layers = discover_directory_layers(project_root)
         if dir_layers:
             print("\npath-scoped layers (apply to files under their directory only):")
@@ -287,6 +294,17 @@ def cmd_config(args: argparse.Namespace) -> None:
                 print(f"  {lyr.name}: {lyr.source}")
     else:
         print("Use --print-effective, --explain, or --validate to inspect config.")
+
+
+def cmd_observe_host(args: argparse.Namespace) -> None:
+    """Run the owner host-observation workflow."""
+    import subprocess
+
+    script = __import__("pathlib").Path(__file__).with_name("observe_host.sh")
+    env = {**__import__("os").environ, "FETTLE_OBSERVE_PYTHON": __import__("sys").executable}
+    raise SystemExit(
+        subprocess.run(["sh", str(script), args.host], check=False, env=env).returncode
+    )
 
 
 def cmd_explain(args: argparse.Namespace) -> None:
@@ -528,6 +546,24 @@ def cmd_doctor(args: argparse.Namespace) -> None:
     proc = subprocess.run(cmd, check=False)
     if proc.returncode != 0:  # WP-10 (audit M-06): propagate failure to CI
         sys.exit(proc.returncode)
+
+
+def cmd_host_evidence(args: argparse.Namespace) -> None:
+    """Import bounded owner observations into canonical host evidence."""
+    from fettle.host_evidence import import_observations
+    from fettle.installed_artifact_contract import load_capability_policy
+
+    try:
+        accepted = import_observations(Path(args.input), Path(args.output))
+    except (OSError, ValueError) as exc:
+        print(f"host evidence import failed: {exc}", file=sys.stderr)
+        sys.exit(1)
+    policy = load_capability_policy()
+    unverified = [host for host in policy.hosts if host not in accepted]
+    print(
+        "host evidence imported: " + ", ".join(accepted)
+        + "; UNVERIFIED: " + ", ".join(unverified)
+    )
 
 
 # WP-14b: integration adapters wired to the CLI (audit C14).
@@ -1975,7 +2011,19 @@ def main() -> None:
     p_doctor.add_argument("--fix", action="store_true",
                           help="Apply mechanical fixes only (wire declared pre-commit hooks)")
     p_doctor.add_argument("--verify-hashes", dest="verify_hashes", action="store_true",
-                          help="Verify pinned tools against wheel RECORD hashes (WP-147)")
+                           help="Verify pinned tools against wheel RECORD hashes (WP-147)")
+
+    p_host_evidence = subparsers.add_parser(
+        "host-evidence", help="Manage installed-host observations",
+        description="Manage installed-host observations",
+    )
+    host_evidence_sub = p_host_evidence.add_subparsers(dest="host_evidence_action", required=True)
+    p_host_import = host_evidence_sub.add_parser("import", help="Import fresh owner observations")
+    p_host_import.add_argument("--input", required=True, help="Directory containing one JSON file per required host")
+    p_host_import.add_argument("--output", required=True, help="Canonical installed-host-evidence.json path")
+
+    p_observe = subparsers.add_parser("observe-host", help="Run one bounded installed-host observation")
+    p_observe.add_argument("host", choices=("claude-code", "codex-cli", "opencode"))
 
     subparsers.add_parser(
         "demo", help="Run an offline detect-repair-verify demonstration")
@@ -2414,6 +2462,8 @@ def main() -> None:
         "mutation": cmd_mutation,
         "completion": cmd_completion,
         "doctor": cmd_doctor,
+        "host-evidence": cmd_host_evidence,
+        "observe-host": cmd_observe_host,
         "demo": cmd_demo,
         "integrations": cmd_integrations,
         "init": cmd_init,
