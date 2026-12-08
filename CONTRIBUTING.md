@@ -67,6 +67,10 @@ include credentials, private transcripts, proprietary source, or generated
 Security vulnerabilities follow [SECURITY.md](SECURITY.md), not the public issue
 tracker.
 
+Before asking for review, complete the steps in the
+[review playbook](docs/review-playbook.md); the pull-request template asks for
+the result of each.
+
 ## Developer Certificate of Origin
 
 Contributions must include a `Signed-off-by` line certifying the

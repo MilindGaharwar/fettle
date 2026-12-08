@@ -109,6 +109,13 @@ Rules:
 - an unreadable or missing source is shown as unknown with the recovery
   command, and the exit status is non-zero only for a broken installation.
 
+Added 2026-12-07: the `--json` output is also the agent's obligation
+list: what is required, what passed, what is stale or unknown, and where
+the evidence is. An obligation stays listed until evidence closes it,
+whatever the agent keeps in its own context. No separate surface is built
+for this. Reason: the
+[review of 2026-12-07](reviews/2026-12-07/harness-research-review.md).
+
 Owning seam: a new read-only CLI command; the
 [behaviour map](behavior-map.md) gains a row. No dispatcher change.
 
@@ -131,6 +138,10 @@ Also:
   closes advisory finding A9, recorded under E6a);
 - a length limit, so that a message does not flood the agent's context;
 - wording for unknown, as distinct from failed.
+
+Added 2026-12-07: a message describes; it does not prescribe a method.
+It gives no advice on how to approach the work beyond the one recovery
+command.
 
 Enforced by a test over the check registry and the message inventory from
 FH-0: a new check cannot be registered without conforming messages.
