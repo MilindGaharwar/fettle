@@ -15,12 +15,12 @@ approval, or live-host authority.
 | Release is a milestone or patch | PASS | `docs/trust-remediation-implementation-plan.md` R1 milestone |
 | New blockers shadow first | PASS | Checklist records R1 defect-correction exception for TR-1–TR-4/E4a |
 | No version assigned before release | PASS | Owner assigned v1.15.0 on 2026-12-08; no tag exists |
-| Full test suite | PASS | `5612 passed, 23 skipped` from the clean candidate tree with a fresh HL-24 state root; retained evidence is keyed externally to the exact commit and tree |
-| Ruff | PASS | `uv run ruff check fettle tests` passed with a fresh HL-24 state root |
-| `fettle check --changed` | PASS | Changed-file scan passed from the v1.15.0 candidate with a fresh HL-24 state root |
-| Completion validate | PASS | Completion-criterion validation passed from the v1.15.0 candidate with a fresh HL-24 state root; this is separate from the full test suite |
+| Full test suite | PASS | Passed from the final clean candidate tree with a fresh HL-25 state root; retained evidence is keyed externally to the exact commit and tree, and earlier HL-24 evidence is corroboration only |
+| Ruff | PASS | `uv run ruff check fettle tests` passed with a fresh HL-25 state root |
+| `fettle check --changed` | PASS | Changed-file scan passed from the final v1.15.0 candidate with a fresh HL-25 state root |
+| Completion validate | PASS | Completion-criterion validation passed from the final candidate tree with a fresh HL-25 state root; this is separate from the full test suite |
 | Current host evidence | PARTIAL | Claude Code, Codex CLI, and OpenCode have fresh passing live evidence; Gemini CLI has a candidate-canary pass but remains live-unverified |
-| Exact installed wheel | PASS | Built from the clean final candidate tree; isolated pipx canary passed bridge and all four host registration/transport probes. The exact commit, tree, wheel bytes, and SHA-256 are retained externally; any tracked change invalidates this proof |
+| Exact installed wheel | PASS | Built from the final clean candidate tree; isolated pipx canary passed bridge and all four host registration/transport probes. The exact commit, tree, wheel bytes, and SHA-256 are retained externally; any tracked change invalidates this proof |
 | PR opened and exact head checked | PENDING | One authorized PR; verify `headRefOid` after final push |
 | Resolve blocked/dirty mergeability | PENDING | Agent may inspect and repair ordinary branch conflicts; no merge authority |
 | Squash merge and verify `main` | OWNER ACTION | Merge is explicitly unauthorized in HL-20 |
