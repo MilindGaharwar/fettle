@@ -8,7 +8,7 @@ Date: 2026-12-07
 |---|---|---|---|
 | Source CLI | Strict observation import, diagnostics, atomic write | Focused CLI/parser tests and manual source invocation | PASS |
 | Installed wheel | Current `-P` registration and doctor bridge | Built wheel, isolated install/init/doctor/help proof, and canary tests | PASS |
-| GitHub Actions | Candidate evidence before PyPI publish | Parsed workflow invariant | PASS (static); hosted execution requires a future tag |
+| GitHub Actions | Release evidence before PyPI publish | Parsed workflow invariant | PASS (static); hosted execution requires a future tag |
 | Claude Code | Real host observation | Exact edit and fresh Ruff F401 trace on the shared observed wheel | PASS |
 | Codex CLI | Real host observation | Exact edit and fresh Ruff F401 trace on the observed wheel | PASS |
 | OpenCode | Real host observation | Exact edit and fresh Ruff F401 trace on the shared observed wheel | PASS |
@@ -22,12 +22,12 @@ Date: 2026-12-07
 | Reject missing, malformed, duplicate, failed, future, stale, and unexpected input without replacing output | Release owner | PASS |
 | Identify a legacy non-`-P` registration and provide `fettle init` recovery | Upgrading user | PASS |
 | Accept `gates.verify.report` and explain effective repository disables truthfully | Policy owner | PASS |
-| Make `publish` depend on current candidate host evidence | Release owner | PASS (static workflow proof) |
+| Make `publish` depend on current release host evidence | Release owner | PASS (static workflow proof) |
 | Follow real-host runbook | Release owner | Claude Code, Codex, and OpenCode PASS; Gemini CLI UNVERIFIED |
 
 ## Live-observation boundary
 
-The Claude Code and OpenCode PASS observations used the same candidate wheel,
+The Claude Code and OpenCode PASS observations used the same release wheel,
 whose SHA-256 is
 `0a0b9936d68d8e5055463514dd6cdfe02b8ad76490704a653cb43c8176d5e6cd`.
 The retained fresh Codex observation applies to commit
@@ -43,12 +43,14 @@ edit, the unique target produced one `authorship_gate` pass and one
 `adapter_check` violation with Ruff `F401`. That proves the installed-mode
 post-edit outcome, but trace cardinality does not prove invocation cardinality:
 a later bounded clone-mode observation started and completed two concurrent
-`PostToolUse:Write` hooks while retaining one authorship trace record. Clone-mode
-duplicate registration is recorded under TR-9 and does not alter the earlier
-installed-wheel outcome claim. The settings migration is separately covered by
-preservation and idempotence tests. Earlier failed Claude Code and OpenCode
-attempts remain diagnostic-only and were not imported. Gemini CLI was not
-attempted.
+`PostToolUse:Write` hooks while retaining one authorship trace record. A separate
+installed-mode observation after `fettle init` from the release wheel recorded
+one Write and exactly one `PostToolUse:Write` hook start in Claude Code's hook
+lifecycle output. Clone-mode duplicate registration is recorded under TR-9 and
+does not alter the installed-wheel result. The settings migration is separately
+covered by preservation and idempotence tests. Earlier failed Claude Code and
+OpenCode attempts remain diagnostic-only and were not imported. Gemini CLI was
+not attempted.
 
 ## Accessibility
 
