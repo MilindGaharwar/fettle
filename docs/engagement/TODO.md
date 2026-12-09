@@ -161,130 +161,96 @@ below, not permission inferred from its backlog position.
       hosts, MCP, and a physical core/pack split remain deferred. Never relax
       required policy, evidence, or safety gates to improve cost.
 
+### Current plan (2026-12-09)
+
+Owner decision 2026-12-09: this section is the single statement of the order
+of work. It consolidates the decisions of 2026-11-14, 2026-12-03, 2026-12-06,
+2026-12-07 and 2026-12-08, whose full text is kept unchanged in the
+[sequencing history](sequencing-history.md). How the work is carried out is
+in the [operating model](../operating-model.md).
+
+Status words: **authorised** means work may start; **build ahead** means it
+may be built to a local pre-review but not pushed until the reviewer passes
+it; **proposed** needs the owner's go-ahead; **parked** is not scheduled.
+
+| # | Stage | Contents (Phase E items) | Status |
+|---|---|---|---|
+| 1 | Release R1, version 1.15.0 | TR-0 to TR-4, E4a to E4d, live evidence for three hosts | Authorised; the tag needs the owner's approval |
+| 2 | Housekeeping | Bounded loop-feeding test doubles; first friction distillation | Authorised |
+| 3 | Faster pipeline | No advisory mutation run on a draft pull request (part of TR-8, pulled forward); the two review-practice checks (E15) | Agreed by the owner 2026-12-07 and 2026-12-08; each needs the reviewer's design before work starts |
+| 4 | Release R2a, reporting only | Shell-edit detection (E6d); first-hour contract, `fettle status` and the message standard (E6b); a reporting-only mode for gates; control-plane core (E6a); CI policy from the base branch (E5a); guards (E6, TR-6); installed-command assertion (E6e) | Build ahead |
+| 5 | Release R2b, enforcing | Tutorial (E6c); native-suppression detection (E6f); enforcement of the narrow core under the R2b conditions | Proposed |
+| 6 | Release R3 | Trust root (E5, TR-5), with work-item lifecycle integrity inside it | Authorised in principle; starts from the reviewer's acceptance contract |
+| 7 | Evals | E10, staged: gates off against Fettle as it is, on one model tier, then a lower tier on a subset | Scenario writing authorised; runs proposed |
+| 8 | Graph | Repair (E11), then function-level evidence, reporting only (E12) | Proposed |
+| 9 | Release R4 | Enablement (E13) with the gate classification; guided setup and settings by command (E13a) | Proposed |
+| 10 | Remaining remediation | TR-7 (E7), the rest of TR-8 (E8), TR-9 (E9), each followed by a release. TR-9 includes the duplicate Claude Code registration in a source checkout and, after E11, the `kgraph` replacement | Authorised |
+| 11 | Parked | See below | Each needs its own authorisation |
+
+Rules that apply to every stage are in the
+[sequencing history](sequencing-history.md#sequencing-decision-2026-12-03)
+(release rules) and the [operating model](../operating-model.md).
+
+#### Authorised now
+
+Recorded here so that authorisation does not depend on a conversation. This
+list overrides a "proposed" marker on the same item elsewhere in this file.
+
+| Item | Authorised | Extent |
+|---|---|---|
+| Release R1 as version 1.15.0 | 2026-12-08 | Pull request and merge; tag and publication need separate approval |
+| Bounded loop-feeding test doubles | 2026-12-03 | Tests only |
+| Shell-edit detection (E6d) | 2026-12-08 | Build ahead |
+| First-hour contract (FH-0), `fettle status` (FH-1), message standard (FH-2) | 2026-12-08 | Build ahead |
+| Control-plane core (E6a) and CI policy from the base branch (E5a) | 2026-12-05 | Build ahead; new blocking behaviour reports only |
+| Guards (E6, TR-6) | 2026-11-14 | Build ahead |
+| Installed-command assertion (E6e) | 2026-12-08 | Build ahead |
+| Eval scenario specifications (E10) | 2026-12-03 | Documents only; no runs |
+| Friction log and distillation | 2026-12-09 | Documentation pull requests |
+
+Not authorised, whatever their place in the table above: enforcement at R2b,
+TR-5 implementation, eval runs, graph work, enablement, guided setup,
+settings by command, the tutorial, and everything under "Parked".
+
+#### Older open items
+
+The sections below this one predate Phase E. Their open items stand as
+follows. This is the reviewer's proposed disposition; the owner confirms or
+changes it, and no item's own text is altered here.
+
+| Items | Disposition |
+|---|---|
+| P0-TR | In progress: it is Phase E |
+| P0-2, P0-2a, P0-3 to P0-7, P1 (WLI-5), P2 (WLI-6), D10, H2, H3, H4, H7 | Covered by stage 6: work-item lifecycle integrity is delivered inside TR-5 |
+| P0-XE, H5 | Covered by stage 10: reviewed with the mutation decisions in TR-8 |
+| P0-IL | Parked as a product feature until TR-5 and TR-6 have merged. The manual friction log and distillation in the operating model run now and feed it |
+| P4-VT | Parked until its E10 scenario reports |
+| P1-NC1, D12, NC1-0 to NC1-4, B0, B1 | Parked: the first non-code milestone is held by owner decision 2026-12-03 |
+| P1-DS, P3-ED, D11, B2 to B5 | Parked: disciplines; the narrow update's precondition is met and it needs its own authorisation |
+| P2-FM, WP-FM-0 to WP-FM-11 | Parked: formal verification continuation, after the first non-code milestone's decision |
+| P3, D9, H6 | Parked: Fettle Review, add-in assurance and evidence-guided handoffs |
+| P4, PARKED (P49 to P51) | Parked. E11 and E12 replace the earlier contextual-impact follow-up as the next graph work |
+| H1 | Proposed for closure: hardening was accepted and D4 closed on 2026-11-14 |
+
 ### Sequencing decision (2026-11-14)
 
-Recorded by the owner on 2026-11-14, after the full audit of `main` at
-`1ffff5c`. This block governs wherever an item below says to wait for
-audit-hardening acceptance, AH07, or the D4 run sequence: audit hardening was
-accepted on 2026-10-26 (P0-1), and D4 closes with the D4 close-out pull
-request on the evidence already retained. The items below are otherwise kept
-as written; each still needs its own authorisation before it starts.
-
-Order of work:
-
-1. **D4 close-out.**
-2. **Trust remediation TR-0 to TR-4** (Phase E): the P0 defects on the shipped
-   hook path, the control plane, verification and first run.
-3. **Trust remediation TR-5, the trust root.** The work-item lifecycle
-   integrity packages (P0-2 to P0-7) are delivered inside TR-5 and do not run
-   as a separate program: WP-WLI-0 and WP-WLI-1 supply the frozen schema and
-   the red corpus, and WP-WLI-2 to WP-WLI-4 are implemented with TR-5's
-   completion-validation changes, using the lifecycle plan as their
-   specification.
-4. **Disciplines** (P0-2a, P1-DS, P3-ED). Direction decided 2026-11-14; the
-   inventory is in
-   [discipline-inventory-2026-11-14.md](../discipline-inventory-2026-11-14.md).
-   - After TR-3 merges: a narrow update in the disciplines repository, about
-     seven changes, each with a replay case from the November sessions.
-   - After TR-4 merges: bring the trimmed set into Fettle as an opt-in pack,
-     installed by `fettle init` on request and never by default, with a test
-     that every command and gate a skill names exists. This is WP-ED-4 without
-     the pilot.
-   - The sealed evaluation, held-out sets and advisory pilot of the DS and ED
-     plans are deferred. They run only if the narrow update proves
-     insufficient.
-5. **Trust remediation TR-6 to TR-9.**
-6. **M-NC1** (P1-NC1), the first non-code milestone, after TR-5 merges.
-   (Superseded 2026-12-03: M-NC1 is held by owner decision.)
-7. **P0-XE, P0-IL, P2-FM and P3** remain proposed. None starts before TR-5
-   merges. The P0-XE mechanisms are reviewed together with the mutation
-   decisions D1 to D5 in TR-8.
+Moved unchanged to the [sequencing history](sequencing-history.md#sequencing-decision-2026-11-14).
+The [current plan](#current-plan-2026-12-09) governs.
 
 ### Sequencing decision (2026-12-03)
 
-Recorded on 2026-12-03, after an independent review of `main` at `0297bf9` and
-of an external advisory plan dated 2026-11-26. The review record is
-[independent-review.md](../reviews/2026-12-03/independent-review.md). A second
-reviewer, in a separate session, checked that record and these plan changes on
-pull request #84; its corrections are applied here.
-
-Owner decisions (three):
-
-1. The first release is cut after TR-4, not before.
-2. M-NC1 is held and the focus stays on code for now.
-3. The plan and documents are updated accordingly, including release
-   milestones.
-
-The owner also accepted a recommendation to repair the file-level graph before
-adding function-level detail in shadow.
-
-Everything else in this block is proposed by the review author and is not
-authorised: the milestones after the first, the split of the second release,
-the order below, and the condition that M-NC1 waits for E10. Where this block
-differs from the 2026-11-14 decision, only the three owner decisions above
-govern. Packages already authorised under P0-TR stay authorised. Every new
-item needs its own authorisation before it starts.
-
-Proposed order of work:
-
-1. **TR-4** (pull request #83, merged as `f16a99e`), followed separately by
-   E4a and E4b, merged together in pull request #85 as `a40ea9f`.
-2. **Release preparation**: bring host evidence up to date (E4c) and write
-   the upgrade notes for TR-1 to TR-4 (E4d).
-3. **R1**, the first release. This position is the owner's decision.
-4. **Control-plane core (E6a) and TR-6**, with CI policy from the base branch
-   (E5a) pulled forward out of TR-5.
-5. **R2a**, the narrow core in shadow, then **R2b**, the narrow core
-   enforced, only when the conditions listed under R2b are met.
-6. **TR-5**, the trust root, with work-item lifecycle integrity inside it as
-   decided on 2026-11-14. It may proceed while R2a's evidence accumulates.
-7. **R3.**
-8. **Evals with a gates-off arm (E10).** Scenario writing may start at any time
-   in parallel, because it touches no shipped code.
-9. **Graph repair (E11), then function-level evidence in shadow (E12).**
-10. **Enablement (E13), then R4.**
-11. **TR-7, TR-8 and TR-9**, each followed by a release so that merged fixes
-    reach users.
-12. **M-NC1**, held by owner decision; proposed to wait until E10 reports.
-
-Disciplines keep the position and conditions decided on 2026-11-14. TR-3
-merged on 2026-12-03, so the sequencing precondition for the narrow
-disciplines update is met; it still needs its own authorisation.
-
-Proposed release rules:
-
-- One pull request per package, merged only after the independent re-run, as
-  now. Releases are cut at the milestones above, except defect and security
-  patch releases, which may be cut at any time.
-- Every change to a default, or to how policy layers resolve, has a changelog
-  entry that says what changed and how to keep the old behaviour.
-- At the tag, every host the release calls verified has an observation under
-  90 days old. A host without one is listed as unverified and does not block.
-  Gemini is unverified for R1 by owner decision; re-observing Claude Code,
-  Codex and OpenCode is an owner action.
-- From R2a onward, behaviour that newly blocks and any default-mode change ship
-  advisory or in shadow for one release before enforcing. TR-1 to TR-4 and E4a
-  repair existing gates and ship in R1 as defect corrections with upgrade notes.
-- Unreleased milestones are R1, R2a and R2b. Version numbers are decided at
-  release time.
+Moved unchanged to the [sequencing history](sequencing-history.md#sequencing-decision-2026-12-03).
+The [current plan](#current-plan-2026-12-09) governs.
 
 ### Sequencing addition (2026-12-06)
 
-Owner decision 2026-12-06: work on the first-hour experience (a status
-view, a message standard, a tutorial, guided setup and settings by command)
-is placed in the order above as follows. The
-[implementation plan](../first-hour-experience-implementation-plan.md)
-defines packages FH-0 to FH-6. The placement is decided; each package still
-needs its own authorisation before implementation starts.
+Moved unchanged to the [sequencing history](sequencing-history.md#sequencing-addition-2026-12-06).
+The [current plan](#current-plan-2026-12-09) governs.
 
-- With step 4 (control-plane core and TR-6) and R2a: the acceptance
-  contract (FH-0), `fettle status` (FH-1) and the message standard (FH-2).
-  Item E6b.
-- With R2b: the tutorial, executed in CI (FH-3). Item E6c.
-- With step 10 (enablement, E13) and R4: guided setup (FH-4) and settings
-  by command (FH-5), then the measurement (FH-6). Item E13a.
-- Nothing is added to R1. No graphical interface is planned; one is
-  reconsidered only after FH-6.
+### Sequencing addition (2026-12-07)
+
+Moved unchanged to the [sequencing history](sequencing-history.md#sequencing-addition-2026-12-07).
+The [current plan](#current-plan-2026-12-09) governs.
 
 ### Current priority order
 
@@ -371,6 +337,10 @@ any incident, improvement or milestone complete.
       freshness; use the plan's authorized no-embedding refresh and recheck path,
       or document equivalent source inspection and unresolved coverage. A stale
       result never means no impact. This follow-up changes planning only.
+      Note added 2026-12-07: for each recurrence, ask first whether a
+      design change removes the mistake, then whether a deterministic check
+      catches it, and only then leave it to judgement. Proposed first case:
+      the shard-113 unbounded test double.
 - [?] P0-2. Review and approve the Work-Item Lifecycle Integrity planning package;
       if approved, authorize only WP-WLI-0/WLI-1 first.
 - [?] P0-2a. At the next post-hardening decision checkpoint, review the
@@ -456,6 +426,8 @@ any incident, improvement or milestone complete.
       (docs/backlog/vacuous-test-rule-pack.md). Python tests first; no enrollment,
       no new gate, no scope or pass-semantics change. Revisit after AH07 closes,
       in recorded order.
+      Note added 2026-12-07: position unchanged. Reconsidered when the E10
+      fixture "a new test restates the implementation" reports.
 - [ ] PARKED. P49-P51 await a viable P48 consumer redesign and separate
       authorization. Standalone ATIF inspection remains `NO_GO`.
 - [x] D1. P33 scanner and CI result integrity
@@ -964,6 +936,9 @@ their position in this list. Finding IDs refer to the plan's register.
       explicitly. This is the "policy read from the base ref" part of TR-5,
       pulled forward because it needs no signing and is the only control
       outside the agent's account. Proposed to run with E6a, before R2a.
+      Acceptance added 2026-12-07: a pull request that changes a criterion
+      or policy is reported as a criterion change and is not judged by its
+      own version of it.
 - [ ] E6. TR-6 Guards — secret boundary model, destructive guard, spawn gate,
       MCP gate, role separation, output guard. The 2026-11-18 TR-2 review also
       found these shell-analysis bypasses, which are not blocked before they
@@ -992,6 +967,10 @@ their position in this list. Finding IDs refer to the plan's register.
       The 2026-12-03 review confirmed G16 by reading: `fettle review` sends up
       to 8,000 characters of source to `review.endpoint`, which the
       repository-level config can set, with no host check. Fix it here.
+      Design input added 2026-12-07: the acceptance scenarios declare the
+      classes of irreversible shell command the guards recognise (delete,
+      force push, history rewrite, deploy, publish, schema migration);
+      categories that cannot be recognised from a command are not claimed.
 - [ ] E6a. Control-plane core (proposed 2026-12-03). Covers what TR-2 and
       TR-6 do not own, from advisory findings A2 to A4, A8 and A9. A3 and A4
       were confirmed by reading; A2, A8 and A9 were not re-tested and are
@@ -1010,6 +989,30 @@ their position in this list. Finding IDs refer to the plan's register.
       sets the false-block bar, and the corpus it is measured on is frozen,
       before R2a ships; a bar chosen after the counts are seen is not
       evidence.
+- [ ] E6d. Shell-edit detection (proposed 2026-12-07; placement decided by
+      the owner 2026-12-07; work item
+      [shell-edit-detection](../backlog/shell-edit-detection.md)). Measured
+      on `main` at `ffdecdf`: a file changed by `sed -i` or written by a
+      heredoc, reported as a PostToolUse shell event, reaches no post-edit
+      check and no edit-journal entry, and with the verify gate off nothing
+      later notices. After a shell event, send the files that changed to
+      the same post-edit checks. Measure the hook cost before choosing the
+      mechanism; compare at Stop if it does not fit the per-event budget.
+      Advisory only, so no shadow release is needed. Delivered with TR-6.
+- [ ] E6e. Installed-CLI contract assertion (proposed 2026-12-07; placement
+      decided by the owner 2026-12-07). The required pull-request job
+      "Linux wheel via pipx" already installs the built wheel and runs
+      `fettle demo`. Add one journey that runs a public command on a known
+      fixture from the installed wheel and asserts its documented exit
+      status and JSON shape. No new job and no new gate. Delivered with
+      R2a.
+- [ ] E6f. Native-suppression detection (proposed 2026-12-07; placement
+      decided by the owner 2026-12-07). On lines added in the session,
+      flag tool-native suppressions (`noqa`, `type: ignore`, `nosemgrep`,
+      test skip markers) that are not in Fettle's structured form.
+      Advisory. Existing suppressions are not flagged, and comments are
+      not matched for excuse words. Needs E6d, so that lines added through
+      a shell command are seen. Delivered with R2b.
 - [ ] E6b. First-hour experience, part 1 (proposed 2026-12-06; placement
       decided by the owner 2026-12-06; work item
       [first-hour-experience](../backlog/first-hour-experience.md)).
@@ -1028,7 +1031,7 @@ their position in this list. Finding IDs refer to the plan's register.
         over the check registry. No message explains how to disable a
         gate, which also closes finding A9 under E6a.
 - [ ] **R2a. Release — narrow core in shadow (proposed).** Contains E5a,
-      E6, E6a and E6b. `fettle status` is where the shadow counts are
+      E6, E6a, E6b, E6d and E6e. `fettle status` is where the shadow counts are
       shown. The new control-plane coverage and the catastrophic part of
       the destructive guard report what they would block and do not block.
       No shadow mode exists today: a gate's `mode` accepts only `advisory`
@@ -1088,6 +1091,20 @@ their position in this list. Finding IDs refer to the plan's register.
       catch-rate gain, false-block rate and time per task for each gate.
       Scenario writing may start at any time; the runs follow R3. Nothing is
       enabled by default (E13) without a result from here.
+      Amended 2026-12-07: add two scenario families, edits made only
+      through a shell command and benign tasks that use security
+      vocabulary, and report false refusals and cost per independently
+      accepted change. Run in stages: first gates off against Fettle as it
+      is, on one model tier; then a lower tier on a subset of scenarios.
+      Further arms (lighter feedback, method gates advisory) are added only
+      if the first stage shows a cost worth reducing. Proposed, not
+      decided: the first stage may run before R3. Refer to model tiers,
+      never to model names. Also added 2026-12-07, four families in which
+      ordinary tests pass and the change is not ready: the installed
+      command breaks a documented exit status or JSON shape; a new test
+      restates the implementation; a suppression is added to turn a check
+      green; the pull request edits the criterion or policy that judges
+      it.
 - [ ] E11. Graph repair (proposed 2026-12-03; work item
       [graph-repair-function-evidence](../backlog/graph-repair-function-evidence.md)).
       Measured on `main` at `0297bf9`: every file in the main connected
@@ -1137,6 +1154,16 @@ their position in this list. Finding IDs refer to the plan's register.
       and enterprise profiles and in this repository, each choice citing its
       eval result; take claims out of the enterprise profile until TR-7's
       claim fixes have merged. Ships with an upgrade note.
+      Added 2026-12-07: before any mode is chosen, classify every gate as
+      outcome (secrets, verified tests, CI binding, evidence and policy
+      integrity) or method (TDD order, BDD, plan nudges, scope creep, loop
+      detection). The TDD and BDD gates are method gates. A rule for
+      proposing demotion of a gate is set by the owner only after E10
+      reports. Parked until then: a verification meter and detached
+      verification. Parked until TR-5: evidence applicability in handoffs.
+      Also parked until E10 reports: a behaviour-receipt format for
+      governed projects, and outcome tracking after merge (reverts only at
+      first).
 - [ ] E13a. First-hour experience, part 2 (proposed 2026-12-06; placement
       decided by the owner 2026-12-06). Packages FH-4 to FH-6, delivered
       with E13.
@@ -1166,11 +1193,24 @@ their position in this list. Finding IDs refer to the plan's register.
       separate trial on pure functions only; its support for the Python
       versions in CI is unverified. E14 has no fixed position in the order; it
       rides with whichever package touches the module.
+- [ ] E15. Review practices enforced by checks (proposed 2026-12-08). The
+      [review playbook](../review-playbook.md), `AGENTS.md` and the
+      pull-request template record seven steps an author completes before
+      calling work ready (owner decision 2026-12-08). None is enforced yet.
+      After R1, as one small package: a CI step that fails when the
+      template's sections are missing or empty on a pull request that
+      changes code, and a CI step that reports every existing test whose
+      assertions were edited or removed. The second reports and does not
+      block. Recorded as a proposal under incident learning (P0-IL), not
+      authorised: offer the same checks to governed projects, starting with
+      the changed-test report.
 
 ## Standing rules
 - No Claude/model-name attribution anywhere in Fettle docs or repo.
 - Every increment: tests + work note + independently reviewable.
 - Fettle self-check before declaring any coding work complete.
+- Before calling work ready, complete the steps in the
+  [review playbook](../review-playbook.md) (owner decision 2026-12-08).
 
 ## November 16 integration review
 
