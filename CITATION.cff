@@ -4,8 +4,8 @@ title: "Fettle"
 type: software
 authors:
   - name: "Milind"
-version: 1.14.0
-date-released: 2026-09-03
+version: 1.15.0
+date-released: 2026-12-09
 url: "https://github.com/MilindGaharwar/fettle"
 repository-code: "https://github.com/MilindGaharwar/fettle"
 license: Apache-2.0

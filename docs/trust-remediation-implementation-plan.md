@@ -929,6 +929,17 @@ for plugin mode and 108.922 ms median / 121.438 ms p95 for bridge mode. All
 400 runs reached the first check with zero deadline blocks, skipped checks, or
 measurement errors. This unloaded evidence does not verify E24 under load.
 
+Also assigned to TR-9 is clone-mode Claude Code duplicate registration. A
+bounded Claude Code 2.1.339 observation on 2026-12-08 loaded the clone's
+`hooks/hooks.json` through `--plugin-dir` and an isolated settings file with the
+same clone dispatcher command. One Write produced two distinct
+`PostToolUse:Write` hook starts and two successful responses, one identified as
+the inline plugin hook. The fresh-state Fettle trace retained only one
+`authorship_gate` record, so trace cardinality does not reliably reveal this
+concurrent duplicate dispatch. Retained evidence is under
+`~/.local/share/fettle/phases/hl24/tr-9/claude-double-load-debug/`. This release
+records the defect only; TR-9 owns the registration and evidence fix.
+
 Also in TR-9: triage of the roughly 10,300 non-message mutation survivors in
 the trust-critical modules (`verify_gate` 125, `completion` 92, `assurance` 94,
 `mcp_trust_gate` 84, `dispatcher` 82), using the D4 run 1 report.

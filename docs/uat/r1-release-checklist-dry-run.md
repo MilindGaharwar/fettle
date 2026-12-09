@@ -1,6 +1,6 @@
 # R1 Release Checklist Dry Run
 
-Date: 2026-12-05
+Date: 2026-12-08
 
 Status: implementation-time classification. Final command results and PR
 checks are filled only after they run. A dry run grants no tag, publish, merge,
@@ -10,16 +10,17 @@ approval, or live-host authority.
 
 | Release checklist item | Dry-run state | Evidence or owner action |
 |---|---|---|
-| Finalize and rename `Unreleased` | OWNER ACTION | Explicitly unauthorized in HL-20; keep `CHANGELOG.md` as `Unreleased` |
+| Finalize and rename `Unreleased` | PARTIAL | Owner selected v1.15.0; changelog records the 2026-12-08 candidate cut, but the release date remains pending publication |
 | Upgrade notes cover defaults and policy resolution | PASS | `CHANGELOG.md` upgrade notes; R1 doctor notice; config regressions |
 | Release is a milestone or patch | PASS | `docs/trust-remediation-implementation-plan.md` R1 milestone |
 | New blockers shadow first | PASS | Checklist records R1 defect-correction exception for TR-1–TR-4/E4a |
-| No version assigned before release | PASS | `pyproject.toml` remains 1.14.0; no R1 version chosen |
-| Full test suite | PASS | Final run: 5,579 passed; 23 pre-existing platform/runtime skips; retained as `full-tests-final.txt`; changed-seam replay: 351 passed |
-| Ruff | PASS | `ruff-final.txt` reports all checks passed |
-| `fettle check --changed` | PASS | `fettle-check-final.txt` reports no issues |
-| Completion validate | PASS | `completion-validate-final-precommit.txt`; rerun strictly before every push |
-| Current host evidence | OWNER ACTION | Follow `docs/uat/host-observation-runbook.md`; no real host run is authorized in HL-20 |
+| No version assigned before release | PASS | Owner assigned v1.15.0 on 2026-12-08; no tag exists |
+| Full test suite | PASS | Passed from the final clean candidate tree with a fresh HL-25 state root; retained evidence is keyed externally to the exact commit and tree, and earlier HL-24 evidence is corroboration only |
+| Ruff | PASS | `uv run ruff check fettle tests` passed with a fresh HL-25 state root |
+| `fettle check --changed` | PASS | Changed-file scan passed from the final v1.15.0 candidate with a fresh HL-25 state root |
+| Completion validate | PASS | Completion-criterion validation passed from the final candidate tree with a fresh HL-25 state root; this is separate from the full test suite |
+| Current host evidence | PARTIAL | Claude Code, Codex CLI, and OpenCode have fresh passing live evidence; Gemini CLI has a candidate-canary pass but remains live-unverified |
+| Exact installed wheel | PASS | Built from the final clean candidate tree; isolated pipx canary passed bridge and all four host registration/transport probes. The exact commit, tree, wheel bytes, and SHA-256 are retained externally; any tracked change invalidates this proof |
 | PR opened and exact head checked | PENDING | One authorized PR; verify `headRefOid` after final push |
 | Resolve blocked/dirty mergeability | PENDING | Agent may inspect and repair ordinary branch conflicts; no merge authority |
 | Squash merge and verify `main` | OWNER ACTION | Merge is explicitly unauthorized in HL-20 |

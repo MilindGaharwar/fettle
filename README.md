@@ -36,7 +36,7 @@ or repository is needed for the demo. Python 3.11+ and Git are prerequisites.
 
 > **fettle** *(v.)* - a foundry term for trimming and cleaning a rough casting.
 
-Current source release: **v1.14.0**.
+Current release: **v1.15.0**.
 
 ## Why Fettle
 
