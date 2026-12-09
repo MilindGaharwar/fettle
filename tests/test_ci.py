@@ -1979,7 +1979,7 @@ def test_pr_advisory_retries_manifest_download_and_report_upload_fail_closed():
     assert {step["run"] for step in shard["steps"] if step.get("name", "").startswith("Back off")} == {
         "sleep 30", "sleep 60",
     }
-    assert all(step["with"]["path"] == "mutation-report.json" for step in uploads)
+    assert all(step["with"]["path"] == "mutation-pr-upload" for step in uploads)
 
 
 def test_pr_advisory_fanout_needs_real_bounded_admission_gate():
@@ -2251,6 +2251,14 @@ def test_changed_mutation_workflow_aggregates_fail_closed_retained_evidence():
     assert "Aggregate mutation evidence is missing or malformed" in workflow
     assert "--github-summary mutation-report.json" in workflow
     assert "pattern: mutation-pr-shard-${{ github.run_id }}-*-*" in workflow
+    lineage_path = (
+        "mutation-pr-shard-${{ github.run_id }}-"
+        "${{ github.run_attempt }}-${{ matrix.shard }}/mutation-report.json"
+    )
+    assert f"mkdir -p mutation-pr-upload/{lineage_path.rsplit('/', 1)[0]}" in workflow
+    assert f"mv mutation-report.json.tmp mutation-pr-upload/{lineage_path}" in workflow
+    assert workflow.count("path: mutation-pr-upload") == 3
+    assert "find mutation-pr-raw-reports -type f -name mutation-report.json -print" in workflow
     assert "--select-bounded-attempts mutation-pr-raw-reports" in workflow
     assert "--allow-successful-reuse" in workflow
     assert "mutation-pr-attempt-selection.json" in workflow

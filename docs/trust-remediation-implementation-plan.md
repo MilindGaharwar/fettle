@@ -887,6 +887,7 @@ decisions. Starts after D4 closes.
 | M9 | Mutation runs tests in Fettle's own environment | `mutation_test.py:53-65` | U |
 | M12 | A weekly schedule launches 256 jobs | `mutation.yml:6,462-498` | U |
 | M15 | The release job holding signing permissions also runs tests and unhashed installs | `release.yml:89-106,182` | U |
+| M16 | D4 shard artifacts use the same report-at-artifact-root upload pattern as the corrected pull-request advisory path. A D4 execution with only one retained shard artifact would be extracted directly into `d4-raw-shard-reports`, leaving no lineage directory for bounded selection. The 256-shard execute path normally nests each artifact and does not trigger this condition. | `mutation-d4.yml:638,654-669`, `mutation-d4-shard.yml` | S, C |
 
 Changes: move the serialisation guard after scope is known and skip it for
 zero-shard pull requests; pin the fingerprint representation so it does not

@@ -5271,6 +5271,92 @@ def test_bounded_attempt_selection_accepts_pr_advisory_artifact_lineage():
 
 
 @pytest.mark.parametrize(
+    ("shard_count", "provider_nests_artifacts"),
+    [(1, False), (2, True)],
+)
+def test_pr_advisory_selection_accepts_single_and_multi_artifact_download_layouts(
+    tmp_path, shard_count, provider_nests_artifacts,
+):
+    """The report-owned lineage directory survives either provider layout."""
+    reports = []
+    for index in range(shard_count):
+        artifact = f"mutation-pr-shard-900-1-{index}"
+        lineage = tmp_path / artifact
+        if provider_nests_artifacts:
+            lineage /= artifact
+        lineage.mkdir(parents=True)
+        report = {
+            **_shard_report(index, [f"fettle/{index}.py"], shard_count=shard_count),
+            "run_id": "900", "run_attempt": "1", "fresh_execution": True,
+        }
+        (lineage / "mutation-report.json").write_text(
+            json.dumps(report), encoding="utf-8",
+        )
+        reports.append(report)
+
+    report_paths = sorted(tmp_path.rglob("mutation-report.json"))
+    selected, _ = select_bounded_shard_attempts(
+        [json.loads(path.read_text(encoding="utf-8")) for path in report_paths],
+        shard_count,
+        run_id="900",
+        report_sources=[str(path) for path in report_paths],
+    )
+
+    assert selected == reports
+
+
+def test_pr_advisory_nested_layout_selects_attempt_2_and_reused_report(tmp_path):
+    """A provider directory may wrap fresh lineage while reused reports stay numeric."""
+    fresh = {
+        **_shard_report(0, ["fettle/a.py"], shard_count=2),
+        "run_id": "900", "run_attempt": "2", "fresh_execution": True,
+    }
+    artifact = "mutation-pr-shard-900-2-0"
+    fresh_path = tmp_path / artifact / artifact / "mutation-report.json"
+    fresh_path.parent.mkdir(parents=True)
+    fresh_path.write_text(json.dumps(fresh), encoding="utf-8")
+    reused = {
+        **_shard_report(1, ["fettle/b.py"], shard_count=2),
+        "reuse_provenance": {"source_run_id": "899", "source_run_attempt": "1"},
+    }
+    reused_path = tmp_path / "1" / "mutation-report.json"
+    reused_path.parent.mkdir()
+    reused_path.write_text(json.dumps(reused), encoding="utf-8")
+    report_paths = sorted(tmp_path.rglob("mutation-report.json"))
+
+    selected, record = select_bounded_shard_attempts(
+        [json.loads(path.read_text(encoding="utf-8")) for path in report_paths],
+        2,
+        run_id="900",
+        allow_successful_reuse=True,
+        report_sources=[str(path) for path in report_paths],
+    )
+
+    assert selected == [fresh, reused]
+    assert record["selections"][0]["reason"] == "provider_retained_attempt_2"
+    assert record["selections"][1]["reason"] == "validated_successful_run_reuse"
+
+
+def test_pr_advisory_single_retained_artifact_cannot_complete_multi_shard_run(tmp_path):
+    """Preserved lineage does not let one retained report satisfy two shards."""
+    report = {
+        **_shard_report(0, ["fettle/a.py"], shard_count=2),
+        "run_id": "900", "run_attempt": "1", "fresh_execution": True,
+    }
+    report_path = tmp_path / "mutation-pr-shard-900-1-0" / "mutation-report.json"
+    report_path.parent.mkdir()
+    report_path.write_text(json.dumps(report), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="shard 1 has no attempt report"):
+        select_bounded_shard_attempts(
+            [report],
+            2,
+            run_id="900",
+            report_sources=[str(report_path)],
+        )
+
+
+@pytest.mark.parametrize(
     ("source", "message"),
     [
         ("unexpected/mutation-report.json", "artifact lineage is malformed"),
