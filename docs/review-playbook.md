@@ -1,0 +1,114 @@
+# Review playbook
+
+How a change is checked before it is called ready, and why. The short form
+is in [`AGENTS.md`](../AGENTS.md); the pull-request template asks for the
+result of each step. It applies to people and to agents alike. How review fits into the flow
+of work is in the [operating model](operating-model.md).
+
+The steps come from defects found in independent review during trust
+remediation (November and December 2026). Each was found late, after a
+mutation run had been spent, and each could have been found by its author.
+
+## 1. Differential check
+
+**Do:** build a corpus of inputs for the behaviour you changed: commands,
+configuration files, hook payloads. Use at least 30, including every case in
+the task. Run the corpus against a `git archive` of the merge base and
+against your commit. List every input whose decision or output changed, and
+mark each as intended, with the reason, or as a regression to fix.
+
+**Why:** a test written for the new behaviour shows that the new behaviour
+works. It does not show what stopped working.
+
+**Example:** a repair to the secret guard removed false blocks on ordinary
+commands. It also allowed `ls; env` and `cat creds.txt;`, which the previous
+code blocked. Running the same commands through both versions showed it at
+once. The repair now carries a fixture of the earlier decisions, and a test
+that fails if a blocked command becomes allowed.
+
+## 2. Evidence check
+
+**Do:** for every pass you report, make the same check fail: on the merge
+base, with the hook unregistered, or with the fix reverted. Say how you made
+it fail. If you cannot, say that the evidence does not count.
+
+**Why:** a check that passes whether or not the behaviour is present is not
+evidence.
+
+**Examples:** a host-observation procedure looked for a trace file in a
+place where none is written, so it could not have passed. Later, one trace
+entry was taken to show that a hook ran once; a second experiment showed the
+trace has one entry even when the hook runs twice.
+
+## 3. Changed tests
+
+**Do:** list every existing test you edited or deleted, with the old and new
+assertion. A weaker assertion needs a reason tied to the task.
+
+**Why:** an existing test that fails after your change is information about
+the change before it is an obstacle.
+
+**Example:** a change made `fettle config --explain` stop reporting that a
+repository's attempt to disable a required check was ignored. The test that
+asserted the report was rewritten to assert its absence.
+
+## 4. Other-machine check
+
+**Do:** search the diff for absolute paths, home directories, account,
+region or model identifiers, tool-specific installers and platform
+assumptions. List every file outside the repository that the change reads or
+writes on a user's machine. Say what an upgrade does to files written by the
+previous release.
+
+**Why:** the author's machine is the one place the change is certain to
+work.
+
+**Examples:** a model identifier specific to one account was written into a
+shipped command; a procedure used one installer where the machine used
+another; a new registration location left the previous release's entry
+behind.
+
+## 5. Clean-environment run
+
+**Do:** exercise the change from a built wheel, in an empty directory with
+an empty home directory, in both launch modes.
+
+**Why:** a source checkout hides packaging faults, and an existing home
+directory hides first-run faults.
+
+## 6. Adversarial review
+
+**Do:** give a second reader the diff, the task and the results of steps 1
+to 5. The reader has no stake in the change. Ask three questions:
+
+1. What would an independent reviewer reject here?
+2. Which input makes this fail open, or blocks ordinary work?
+3. Which claim rests on evidence that cannot fail?
+
+Reproduce each answer before acting on it, and record the points and their
+outcomes.
+
+**Why:** asking "is this right?" invites agreement. A reader who is asked to
+find the fault finds more.
+
+## 7. State what you did not verify
+
+**Do:** end with a list of what you could not check.
+
+**Why:** a stated gap can be covered by the reviewer. A hidden one is found
+by a user.
+
+## What this does not replace
+
+The author of a change is never its independent verifier. These steps
+reduce what reaches review; they do not remove the review. Protected CI and
+an independent re-run remain the authority, as the
+[trust remediation plan](trust-remediation-implementation-plan.md) states.
+
+## Which steps are enforced
+
+Today, none is enforced by a check; the template makes an empty section
+visible. Phase E item E15 in the [to-do list](engagement/TODO.md) proposes
+two checks in CI: one that fails when the template's sections are missing,
+and one that reports every existing test whose assertions were edited or
+removed.

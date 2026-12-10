@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v1.15.0 — Truthful Local Path
+
+**Released 2026-12-10**
 
 - **Upgrade note — OpenCode registration.** OpenCode through `1.16.2` read the
   legacy `~/.config/opencode/config.json` `plugin` list. That legacy

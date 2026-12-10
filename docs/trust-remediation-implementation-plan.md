@@ -887,6 +887,7 @@ decisions. Starts after D4 closes.
 | M9 | Mutation runs tests in Fettle's own environment | `mutation_test.py:53-65` | U |
 | M12 | A weekly schedule launches 256 jobs | `mutation.yml:6,462-498` | U |
 | M15 | The release job holding signing permissions also runs tests and unhashed installs | `release.yml:89-106,182` | U |
+| M16 | D4 shard artifacts use the same report-at-artifact-root upload pattern as the corrected pull-request advisory path. A D4 execution with only one retained shard artifact would be extracted directly into `d4-raw-shard-reports`, leaving no lineage directory for bounded selection. The 256-shard execute path normally nests each artifact and does not trigger this condition. | `mutation-d4.yml:638,654-669`, `mutation-d4-shard.yml` | S, C |
 
 Changes: move the serialisation guard after scope is known and skip it for
 zero-shard pull requests; pin the fingerprint representation so it does not
@@ -927,6 +928,17 @@ pre-clock operations are excluded from the configured budget. Item G measured
 for plugin mode and 108.922 ms median / 121.438 ms p95 for bridge mode. All
 400 runs reached the first check with zero deadline blocks, skipped checks, or
 measurement errors. This unloaded evidence does not verify E24 under load.
+
+Also assigned to TR-9 is clone-mode Claude Code duplicate registration. A
+bounded Claude Code 2.1.339 observation on 2026-12-08 loaded the clone's
+`hooks/hooks.json` through `--plugin-dir` and an isolated settings file with the
+same clone dispatcher command. One Write produced two distinct
+`PostToolUse:Write` hook starts and two successful responses, one identified as
+the inline plugin hook. The fresh-state Fettle trace retained only one
+`authorship_gate` record, so trace cardinality does not reliably reveal this
+concurrent duplicate dispatch. Retained evidence is under
+`~/.local/share/fettle/phases/hl24/tr-9/claude-double-load-debug/`. This release
+records the defect only; TR-9 owns the registration and evidence fix.
 
 Also in TR-9: triage of the roughly 10,300 non-message mutation survivors in
 the trust-critical modules (`verify_gate` 125, `completion` 92, `assurance` 94,

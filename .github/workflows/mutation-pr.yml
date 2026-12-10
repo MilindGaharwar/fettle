@@ -272,7 +272,8 @@ jobs:
           )
           path.write_text(json.dumps(report, separators=(",", ":")) + "\n", encoding="utf-8")
           PY
-          mv mutation-report.json.tmp mutation-report.json
+          mkdir -p mutation-pr-upload/mutation-pr-shard-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}
+          mv mutation-report.json.tmp mutation-pr-upload/mutation-pr-shard-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}/mutation-report.json
           exit "$status"
       - name: Retain shard report (attempt 1)
         id: shard_report_upload_1
@@ -281,7 +282,7 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: mutation-pr-shard-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}
-          path: mutation-report.json
+          path: mutation-pr-upload
           if-no-files-found: error
           retention-days: 90
       - name: Back off before shard report upload attempt 2
@@ -294,7 +295,7 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: mutation-pr-shard-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}
-          path: mutation-report.json
+          path: mutation-pr-upload
           if-no-files-found: error
           retention-days: 90
       - name: Back off before shard report upload attempt 3
@@ -305,7 +306,7 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: mutation-pr-shard-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}
-          path: mutation-report.json
+          path: mutation-pr-upload
           if-no-files-found: error
           retention-days: 90
 
@@ -344,6 +345,9 @@ jobs:
         run: |
           mkdir -p mutation-pr-raw-reports
           cp -R mutation-pr-source/mutation-pr-reused-reports/. mutation-pr-raw-reports/
+      - name: List retained shard report layout
+        if: always() && needs.changed-prepare.outputs.shard_count != '0'
+        run: find mutation-pr-raw-reports -type f -name mutation-report.json -print
       - name: Select bounded advisory shard attempts
         if: always() && needs.changed-prepare.outputs.shard_count != '0'
         continue-on-error: true
