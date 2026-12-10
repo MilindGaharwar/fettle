@@ -1,0 +1,106 @@
+"""Q1 incident-exact contract for commit-judgeable release conditions."""
+
+from __future__ import annotations
+
+from io import BytesIO
+from pathlib import Path
+import os
+import subprocess
+import sys
+import tarfile
+
+
+ROOT = Path(__file__).parents[1]
+INCIDENT = "888af8a0a85d12875506be0a7fd6aab395da4108"
+REPAIRED = "4ee6a798ca4b70b1817c1e2db9564ce524da8338"
+
+
+def _archive(ref: str, destination: Path) -> None:
+    archive = subprocess.run(
+        ["git", "archive", "--format=tar", ref],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+    ).stdout
+    with tarfile.open(fileobj=BytesIO(archive), mode="r:") as bundle:
+        bundle.extractall(destination, filter="data")
+
+
+def _check(candidate: Path) -> subprocess.CompletedProcess[str]:
+    env = {**os.environ, "PYTHONPATH": str(ROOT)}
+    return subprocess.run(
+        [sys.executable, "-m", "fettle.release_conditions", "--root", str(candidate)],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_incident_commit_fails_for_missing_authored_release_notes(tmp_path):
+    candidate = tmp_path / "incident"
+    candidate.mkdir()
+    _archive(INCIDENT, candidate)
+
+    result = _check(candidate)
+
+    assert result.returncode == 1
+    assert "docs/engagement/v1.15.0-release-notes.md" in result.stderr
+
+
+def test_repaired_release_commit_passes_all_commit_conditions(tmp_path):
+    candidate = tmp_path / "repaired"
+    candidate.mkdir()
+    _archive(REPAIRED, candidate)
+
+    result = _check(candidate)
+
+    assert result.returncode == 0, result.stderr
+    assert "release conditions passed for v1.15.0" in result.stdout
+
+
+def test_unreleased_top_heading_passes_trivially(tmp_path):
+    candidate = tmp_path / "ordinary-change"
+    (candidate / "fettle").mkdir(parents=True)
+    (candidate / "pyproject.toml").write_text(
+        '[project]\nname = "finefettle"\nversion = "9.9.9"\n', encoding="utf-8",
+    )
+    (candidate / "fettle" / "__init__.py").write_text(
+        '__version__ = "different"\n', encoding="utf-8",
+    )
+    (candidate / "CITATION.cff").write_text("version: another\n", encoding="utf-8")
+    (candidate / "CHANGELOG.md").write_text(
+        "# Changelog\n\n## Unreleased\n\n- Work in progress.\n", encoding="utf-8",
+    )
+
+    result = _check(candidate)
+
+    assert result.returncode == 0, result.stderr
+    assert "not applicable: top changelog heading is Unreleased" in result.stdout
+
+
+def test_released_heading_requires_three_equal_versions_and_date(tmp_path):
+    candidate = tmp_path / "bad-versions"
+    (candidate / "fettle").mkdir(parents=True)
+    (candidate / "docs" / "engagement").mkdir(parents=True)
+    (candidate / "pyproject.toml").write_text(
+        '[project]\nname = "finefettle"\nversion = "2.0.0"\n', encoding="utf-8",
+    )
+    (candidate / "fettle" / "__init__.py").write_text(
+        '__version__ = "2.0.1"\n', encoding="utf-8",
+    )
+    (candidate / "CITATION.cff").write_text(
+        "version: 2.0.2\ndate-released: 2026-12-10\n", encoding="utf-8",
+    )
+    (candidate / "CHANGELOG.md").write_text(
+        "# Changelog\n\n## v2.0.0 — Candidate\n\n- No release date.\n", encoding="utf-8",
+    )
+    (candidate / "docs" / "engagement" / "v2.0.0-release-notes.md").write_text(
+        "# Notes\n", encoding="utf-8",
+    )
+
+    result = _check(candidate)
+
+    assert result.returncode == 1
+    assert "version disagreement" in result.stderr
+    assert "dated top changelog heading" in result.stderr

@@ -96,6 +96,49 @@ def test_begin_refuses_any_existing_session_state_without_changing_bytes(
     assert after == before
 
 
+@pytest.mark.parametrize(
+    ("relative", "content"),
+    (
+        ("hook-session/session-start.json", '{"policy_digest":"sha256:different"}\n'),
+        ("session-start.json", '{"policy_digest":"sha256:different"}\n'),
+        ("hook-session/session-start.json", "{malformed\n"),
+        ("hook-session/edits.jsonl", "{}\n"),
+        ("hook-session", None),
+    ),
+)
+def test_begin_refuses_state_anywhere_in_root_without_changing_bytes(
+    tmp_path, monkeypatch, relative, content,
+):
+    from fettle.assurance_start import assessment_start_path, begin_assessment
+
+    state = tmp_path / "state"
+    monkeypatch.setenv("FETTLE_STATE_DIR", str(state))
+    root = _init_repo(tmp_path)
+    existing = state / relative
+    if content is None:
+        existing.mkdir(parents=True)
+    else:
+        existing.parent.mkdir(parents=True, exist_ok=True)
+        existing.write_text(content, encoding="utf-8")
+    before = {
+        path.relative_to(state): path.read_bytes()
+        for path in state.rglob("*")
+        if path.is_file()
+    }
+
+    result = begin_assessment(root, "release-1")
+
+    after = {
+        path.relative_to(state): path.read_bytes()
+        for path in state.rglob("*")
+        if path.is_file()
+    }
+    assert result["status"] == "refused"
+    assert "isolated state root" in result["message"]
+    assert after == before
+    assert not assessment_start_path("release-1").exists()
+
+
 def test_second_begin_refuses_and_preserves_original_artifact(tmp_path, monkeypatch):
     from fettle.assurance_start import assessment_start_path, begin_assessment
 
@@ -206,6 +249,52 @@ def test_assurance_accepts_start_before_verify_and_reports_distinct_producer(
     assert dimension["producer"] == PRODUCER_ID
     assert PRODUCER_ID != "fettle.dispatcher.session-start"
     assert any(item["path"].endswith("assessment-start.evidence.json") for item in dimension["evidence"])
+
+
+@pytest.mark.parametrize(
+    ("relative", "content"),
+    (
+        ("hook-session/session-start.json", '{"policy_digest":"sha256:different"}\n'),
+        ("session-start.json", '{"policy_digest":"sha256:different"}\n'),
+        ("hook-session/session-start.json", "{malformed\n"),
+        ("hook-session/edits.jsonl", "{}\n"),
+        ("hook-session", None),
+    ),
+)
+def test_assurance_returns_unknown_when_foreign_state_appears_after_begin(
+    tmp_path, monkeypatch, relative, content,
+):
+    from fettle.assurance_start import begin_assessment
+
+    state = tmp_path / "state"
+    monkeypatch.setenv("FETTLE_STATE_DIR", str(state))
+    root = _init_repo(tmp_path)
+    assert begin_assessment(root, "release-1")["status"] == "completed"
+    _write_verify(root, monkeypatch, "release-1")
+    foreign = state / relative
+    if content is None:
+        foreign.mkdir(parents=True)
+    else:
+        foreign.parent.mkdir(parents=True, exist_ok=True)
+        foreign.write_text(content, encoding="utf-8")
+
+    dimension = build_assurance_record(str(root))["record"]["dimensions"]["policy_integrity"]
+
+    assert dimension["status"] == "UNKNOWN"
+    assert dimension["reason"] == "assessment requires an isolated state root"
+
+
+def test_verify_with_assessment_id_and_missing_nonce_names_nonce(tmp_path, monkeypatch):
+    monkeypatch.setenv("FETTLE_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.delenv("FETTLE_ASSESSMENT_NONCE")
+    root = _init_repo(tmp_path)
+
+    _write_verify(root, monkeypatch, "release-1")
+
+    stamp = json.loads((root / ".fettle" / "verify.json").read_text(encoding="utf-8"))
+    assert stamp["ok"] is False
+    assert stamp["canonical_evidence_error"] == "unavailable"
+    assert "FETTLE_ASSESSMENT_NONCE" in stamp["error"]
 
 
 def test_human_assurance_output_names_assessment_start_producer(tmp_path, monkeypatch, capsys):

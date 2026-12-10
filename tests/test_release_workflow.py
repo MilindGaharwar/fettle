@@ -15,6 +15,7 @@ REHEARSAL_WORKFLOW = Path(__file__).parent.parent / ".github" / "workflows" / "r
 ROOT = Path(__file__).parent.parent
 CANDIDATE_SCRIPT = ROOT / "scripts" / "release_candidate.sh"
 PREFLIGHT_SCRIPT = ROOT / "scripts" / "release_preflight.sh"
+EXACT_CI_SCRIPT = ROOT / "scripts" / "require_exact_ci.sh"
 
 NODE24_ACTIONS = {
     "actions/checkout": "3d3c42e5aac5ba805825da76410c181273ba90b1",
@@ -90,10 +91,8 @@ def test_release_prerequisites_are_checked_before_publication():
     workflow = _workflow()
     preflight = PREFLIGHT_SCRIPT.read_text(encoding="utf-8")
 
-    notes_check = workflow.index("Verify authored release notes")
     assurance_check = workflow.index("Verify production Assurance policy")
     publish = workflow.index("pypa/gh-action-pypi-publish")
-    assert notes_check < publish
     assert assurance_check < workflow.index("  build:") < publish
     assert workflow.index("pytest==9.1.1", assurance_check) < workflow.index(
         "scripts/release_preflight.sh", assurance_check,
@@ -103,6 +102,55 @@ def test_release_prerequisites_are_checked_before_publication():
     assert "python -m fettle.security_review --path . --json" in preflight
     assert "fettle ledger anchor" in preflight
     assert "fettle assurance --policy production --json" in preflight
+
+
+def test_commit_judgeable_release_conditions_exist_only_in_shared_preflight():
+    release = _workflow()
+    ci = CI_WORKFLOW.read_text(encoding="utf-8")
+    rehearsal = REHEARSAL_WORKFLOW.read_text(encoding="utf-8")
+    preflight = PREFLIGHT_SCRIPT.read_text(encoding="utf-8")
+    shared_check = "python -m fettle.release_conditions --root ."
+
+    assert preflight.count(shared_check) == 1
+    assert "scripts/release_preflight.sh" in release
+    assert "scripts/release_preflight.sh" in ci
+    assert "scripts/release_preflight.sh" in rehearsal
+    for forbidden in (
+        "Verify authored release notes",
+        "docs/engagement/${GITHUB_REF_NAME}-release-notes.md",
+        "CITATION.cff",
+        "CHANGELOG.md",
+        "fettle/__init__.py",
+    ):
+        assert forbidden not in release
+
+
+def test_release_checklist_names_every_shared_commit_condition():
+    checklist = (ROOT / "docs" / "RELEASE_CHECKLIST.md").read_text(encoding="utf-8")
+
+    assert "shared commit-condition check" in checklist
+    assert "authored release notes" in checklist
+    assert "`pyproject.toml`, `fettle/__init__.py`, and `CITATION.cff`" in checklist
+    assert "dated matching top `CHANGELOG.md` heading" in checklist
+
+
+def test_release_and_main_rehearsal_share_exact_commit_ci_check():
+    release = _workflow()
+    rehearsal = REHEARSAL_WORKFLOW.read_text(encoding="utf-8")
+
+    assert EXACT_CI_SCRIPT.exists()
+    assert 'scripts/require_exact_ci.sh "$TARGET_SHA"' in release
+    assert 'scripts/require_exact_ci.sh "$EXPECTED_SHA" --if-current-main' in rehearsal
+    assert "head_sha=$TARGET_SHA" in EXACT_CI_SCRIPT.read_text(encoding="utf-8")
+
+
+def test_release_and_rehearsal_share_type_ratchet_through_preflight():
+    ratchet = "python -m fettle.quality_ratchet types --policy .github/quality-ratchet.json"
+    preflight = PREFLIGHT_SCRIPT.read_text(encoding="utf-8")
+
+    assert ratchet in preflight
+    assert ratchet not in _workflow()
+    assert ratchet not in REHEARSAL_WORKFLOW.read_text(encoding="utf-8")
 
 
 def test_release_rehearsal_has_no_publish_authority_or_mechanism():

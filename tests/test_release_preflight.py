@@ -7,6 +7,7 @@ import subprocess
 
 ROOT = Path(__file__).parent.parent
 SCRIPT = ROOT / "scripts" / "release_preflight.sh"
+CONDITIONS = "python -m fettle.release_conditions --root ."
 
 
 def test_preflight_keeps_one_policy_context_for_all_producers():
@@ -25,6 +26,15 @@ def test_preflight_keeps_one_policy_context_for_all_producers():
     assert script.index("fettle ledger anchor") < script.index(
         "fettle assurance --policy production --json"
     )
+
+
+def test_preflight_owns_commit_conditions_and_type_ratchet_before_assurance():
+    script = SCRIPT.read_text(encoding="utf-8")
+    type_ratchet = "python -m fettle.quality_ratchet types --policy .github/quality-ratchet.json"
+
+    assert script.count(CONDITIONS) == 1
+    assert script.count(type_ratchet) == 1
+    assert script.index(CONDITIONS) < script.index(type_ratchet) < script.index("assurance begin")
 
 
 def test_preflight_requires_fresh_explicit_state_and_assessment_identity():
