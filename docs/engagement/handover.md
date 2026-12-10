@@ -18,9 +18,11 @@ Last updated: 2026-12-10, by the implementing agent for Q1.
   after local commit `ca24e42`; no push occurred. The B-1 repair makes ordinary
   release-condition tests independent of repository history and reserves exact
   incident replay for full-history release preflight, where missing objects are
-  a failure rather than a skip. It awaits final shallow-clone evidence, a local
-  commit/tree, and independent pre-review. It must not be pushed until that
-  exact tree receives `PRE-REVIEW PASSED`.
+  a failure rather than a skip. The complete depth-1 suite passed 5,655 tests
+  with 44 skipped on immutable implementation commit `775619c`; the final
+  evidence-only commit still needs the same exact-tree rerun and independent
+  pre-review. It must not be pushed until that exact tree receives
+  `PRE-REVIEW PASSED`.
 
 - Bounded loop-feeding test doubles — stale after `main` moved; rebase required
   before review. Branch `test/bound-loop-doubles`, commit

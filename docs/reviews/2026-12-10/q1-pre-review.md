@@ -261,5 +261,18 @@ tests. The sdist does not package the repository-only `scripts` symlink, so the
 separate preflight-script contract test is not claimed as an sdist test. Adviser
 attacks also led to an exact sole-diagnostic assertion for the incident and
 controlled optional-skip/required-fail behavior when `git` itself is absent.
-Final shallow-clone full-suite and exact-tree gate results are reported with the
-next ready commit.
+The first depth-1 attempt was invalid: a global `FETTLE_STATE_DIR` overrode
+test-local state roots, a non-canonical macOS temporary path broke path identity
+assertions, and empty `HOME` hid the local Rust toolchain that CI installs. It
+is not counted as evidence. The corrected run used a canonical temporary path,
+an empty `HOME`, no global Fettle state override, no host session variables,
+one commit at `HEAD`, and an explicitly available Cargo/Rustup toolchain. On
+immutable implementation commit `775619c`, the complete depth-1 suite passed
+5,655 tests with 44 skipped in 743.14 seconds. The final evidence-only commit is
+rerun under the same depth-1 contract before the next ready claim.
+
+The search matches outside the Q1 replay were reviewed: `HEAD~1` is inert hook
+input, source-snapshot and changeset cases create their own multi-commit
+repositories, release-workflow exact-CI cases create their own refs, and
+mutation `origin/main` cases mock subprocess calls. None reads a commit outside
+the checkout's `HEAD` history.
