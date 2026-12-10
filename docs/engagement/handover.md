@@ -14,15 +14,13 @@ Last updated: 2026-12-10, by the implementing agent for Q1.
 
 ## Waiting at pre-review
 
-- Release-readiness preflight and no-publish rehearsal (Q1) was returned after
-  local commit `dbfdbf2`; no push occurred. The repaired branch now has root-wide
-  assessment isolation, incident-exact shared commit conditions, and rehearsal
-  parity. The 44-case differential has no unintended decision; the full suite
-  passed 5,673 tests with 23 skipped; both clean-wheel launch modes passed; and
-  changed-scope preparation predicts 256 advisory mutation shards without
-  running mutants. It awaits a final local commit/tree and independent
-  pre-review. It must not be pushed until that exact tree receives
-  `PRE-REVIEW PASSED`.
+- Release-readiness preflight and no-publish rehearsal (Q1) was returned again
+  after local commit `ca24e42`; no push occurred. The B-1 repair makes ordinary
+  release-condition tests independent of repository history and reserves exact
+  incident replay for full-history release preflight, where missing objects are
+  a failure rather than a skip. It awaits final shallow-clone evidence, a local
+  commit/tree, and independent pre-review. It must not be pushed until that
+  exact tree receives `PRE-REVIEW PASSED`.
 
 - Bounded loop-feeding test doubles — stale after `main` moved; rebase required
   before review. Branch `test/bound-loop-doubles`, commit

@@ -12,6 +12,13 @@ incident through one shared commit-condition owner; and rehearsal omitted the
 critical type ratchet and exact-main CI check. Evidence below is being rebuilt
 for the repaired tree and supersedes the earlier ready claim.
 
+Candidate `ca24e42` was returned because three ordinary tests archived commits
+outside `HEAD`; shallow CI and release-build checkouts did not contain those
+objects. The B-1 repair uses synthetic release-file trees for ordinary tests and
+runs the exact `888af8a`/`4ee6a79` replay separately in full-history preflight.
+Required replay mode fails if either object is absent. R-1, R-2, R-3, and the
+accepted drift tests are unchanged.
+
 ## Work-queue acceptance contract
 
 > Accept when: the script fails on commit `888af8a` and passes on the
@@ -84,6 +91,8 @@ No existing test was deleted.
 | `tests/test_release_workflow.py` | Inspected exact-CI query text inline in the workflow. | Inspects the shared exact-CI script and executes audit-only rejection plus advanced-main ancestry cases. | Extraction must preserve and exercise exact-main provenance rather than only move matching text. |
 | `tests/test_release_workflow.py` | Rehearsal required only `contents: read` and no sensitive environment names. | Allows only `actions: read` plus `contents: read`, and only the bounded `${{ github.token }}` exact-CI lookup. | Exact-CI parity needs read-only Actions API access without publication authority. |
 | `tests/test_release_conditions.py` | Accepted `Unreleased` trivially for ordinary CI. | Retains ordinary-CI pass and adds expected-version rejection for release/rehearsal. | The ordinary compatibility path remains allowed while tag-context bypass is closed. |
+| `tests/test_release_conditions.py` | Three cases archived fixed historical commits during every suite run. | The ordinary cases use synthetic candidate files; one separate replay archives both commits and fails on absent history in required mode. | Shallow and sdist suites remain portable while full-history preflight retains incident-exact evidence. |
+| `tests/test_release_preflight.py` | Expected commit conditions as the first preflight stage and four closed groups before a later failure. | Expects required historical replay first, shifts the commit-condition call to index 1, and expects five closed groups. | The authoritative full-history replay must execute and fail fast before existing preflight stages. |
 
 New tests cover first-write behavior, non-empty state, duplicate begin, symlink
 redirection, governed sessions, source/policy/assessment/nonce/repository
@@ -224,3 +233,33 @@ passed:
 The only edits after the terminal full suite record its outcome and move Q1 and
 the handover from returned to local pre-review. Document-sensitive focused tests
 and all final static/Fettle gates are rerun after those evidence-only edits.
+
+## Returned B-1 repair
+
+The ordinary incident, repaired, and symlink tests no longer read repository
+history. Their candidate files are created entirely in the test temporary
+directory, so the same tests run from a shallow checkout and an extracted
+sdist. Exact historical replay remains a separate test. The shared release
+preflight invokes it with `FETTLE_REQUIRE_RELEASE_HISTORY=1` before commit
+conditions, so either missing commit object is a hard failure and cannot become
+a skip.
+
+Execution-path audit:
+
+| Job | Checkout | Effect |
+|---|---|---|
+| CI `test` and `coverage` | default shallow checkout of the event commit | Full suite runs synthetic cases; historical replay may report a visible skip. |
+| CI `release-preflight` | event commit with `fetch-depth: 0` | Required exact-history replay runs and missing objects fail. |
+| Release and rehearsal `preflight` | tag/requested commit with `fetch-depth: 0` | Required replay runs before Assurance. |
+| Release and rehearsal `build` | default shallow tag/requested commit | `release_candidate.sh` full suite runs synthetic cases without older objects. |
+
+The whole `tests/` history-dependency search found only the separated Q1 replay
+requiring repository commits outside `HEAD`. Other Git matches either create
+their own temporary history, inspect workflow text, or use refs only in mocked
+unit contracts. An extracted sdist passed the three B-1 ordinary-condition
+tests. The sdist does not package the repository-only `scripts` symlink, so the
+separate preflight-script contract test is not claimed as an sdist test. Adviser
+attacks also led to an exact sole-diagnostic assertion for the incident and
+controlled optional-skip/required-fail behavior when `git` itself is absent.
+Final shallow-clone full-suite and exact-tree gate results are reported with the
+next ready commit.

@@ -11,6 +11,16 @@ mutation run had been spent, and each could have been found by its author.
 
 ## 1. Differential check
 
+Before relying on a new test, run it in a shallow clone the way CI checks out
+the repository. A test that needs merge-base history must declare that boundary
+and run in a job whose checkout supplies it; ordinary test jobs must not depend
+on commit objects outside `HEAD`.
+
+For release and workflow changes, list every job that reaches the changed test
+or script and the checkout depth/ref each job receives. Run new tests with an
+empty `HOME`, an isolated state directory, and no network assumption where the
+job has none.
+
 **Do:** build a corpus of inputs for the behaviour you changed: commands,
 configuration files, hook payloads. Use at least 30, including every case in
 the task. Run the corpus against a `git archive` of the merge base and
