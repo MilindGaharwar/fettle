@@ -1466,6 +1466,21 @@ def cmd_assurance(args: argparse.Namespace) -> None:
     """P80/P81: canonical Assurance Record and release-policy decision."""
     import json as _json
 
+    if getattr(args, "assurance_action", None) == "begin":
+        from fettle.assurance_start import begin_assessment
+
+        result = begin_assessment(Path(args.root), args.session)
+        if args.json:
+            print(_json.dumps(result, indent=2))
+        elif result["status"] == "completed":
+            print(
+                f"Assessment {result['assessment_id']} started with "
+                f"{result['producer']} under {result['policy_digest']}"
+            )
+        else:
+            print(f"Assurance begin refused: {result['message']}")
+        raise SystemExit(0 if result["status"] == "completed" else 2)
+
     from fettle.assurance import (
         build_assurance_record,
         evaluate_assurance_policy,
@@ -1511,6 +1526,8 @@ def cmd_assurance(args: argparse.Namespace) -> None:
             if dim.get("reason"):
                 line += f" — {dim['reason']}"
             print(line)
+            if dim.get("producer"):
+                print(f"    Producer: {dim['producer']}")
             evidence = dim.get("evidence", [])
             refs = ", ".join(
                 item["path"] for item in evidence if isinstance(item.get("path"), str)
@@ -2341,8 +2358,15 @@ def main() -> None:
 
     p_assurance = subparsers.add_parser(
         "assurance", help="Canonical Assurance Record (P80)")
+    p_assurance.add_argument(
+        "assurance_action", nargs="?", choices=("begin",),
+        help="Begin one isolated non-hook assessment",
+    )
     p_assurance.add_argument("--root", default=".")
     p_assurance.add_argument("--json", action="store_true")
+    p_assurance.add_argument(
+        "--session", help="Unique assessment session identifier (required by begin)",
+    )
     p_assurance.add_argument(
         "--policy", help="Evaluate [assurance.release.NAME] against the record")
 

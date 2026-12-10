@@ -4,7 +4,7 @@ Kept current by the implementing agent in every pull request it opens. It
 tells a reviewer or a new session what waits and in what order. No private
 paths. The format is fixed by the [operating model](../operating-model.md).
 
-Last updated: 2026-12-10, by the implementing agent for DOC-6.
+Last updated: 2026-12-10, by the implementing agent for Q1.
 
 ## Merged recently
 
@@ -13,6 +13,13 @@ Last updated: 2026-12-10, by the implementing agent for DOC-6.
   progress.
 
 ## Waiting at pre-review
+
+- Release-readiness preflight and no-publish rehearsal (Q1) is completing
+  author-side review on branch `hl29/q1-release-readiness`, based on merged
+  governance commit `70c7abaf`. The 38-case differential has no unintended
+  authorization, the built-wheel two-mode check passes, and changed-scope
+  preparation predicts 256 mutation shards without running mutants. It must
+  not be pushed until the exact committed tree receives `PRE-REVIEW PASSED`.
 
 - Bounded loop-feeding test doubles — stale after `main` moved; rebase required
   before review. Branch `test/bound-loop-doubles`, commit
@@ -37,8 +44,11 @@ Last updated: 2026-12-10, by the implementing agent for DOC-6.
 
 ## Blocked
 
-- Release readiness as a check waits for successful publication of R1.
+- Q1 hosted timing, exact-merged-`main` rehearsal, and release publication wait
+  for Q1 pre-review, push, and merge. The authorized one-time `v1.15.0` tag
+  move must not occur before those gates pass.
 
 ## Next three items
 
-Release recovery; Q1 after publication; Q2 rebase after Q1.
+Finish Q1 pre-review and merge; rehearse exact merged `main` and publish R1;
+then resume Q18 mutation-timing evidence in the authorized queue order.

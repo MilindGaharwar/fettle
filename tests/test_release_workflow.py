@@ -11,7 +11,10 @@ import yaml
 
 WORKFLOW = Path(__file__).parent.parent / ".github" / "workflows" / "release.yml"
 CI_WORKFLOW = Path(__file__).parent.parent / ".github" / "workflows" / "ci.yml"
+REHEARSAL_WORKFLOW = Path(__file__).parent.parent / ".github" / "workflows" / "release-rehearsal.yml"
 ROOT = Path(__file__).parent.parent
+CANDIDATE_SCRIPT = ROOT / "scripts" / "release_candidate.sh"
+PREFLIGHT_SCRIPT = ROOT / "scripts" / "release_preflight.sh"
 
 NODE24_ACTIONS = {
     "actions/checkout": "3d3c42e5aac5ba805825da76410c181273ba90b1",
@@ -35,8 +38,7 @@ def test_candidate_host_evidence_gate_precedes_publish():
         step.get("run", "") for step in jobs["host-evidence"]["steps"]
         if isinstance(step, dict)
     )
-    assert "validate_candidate_evidence" in script
-    assert "python -S -" in script
+    assert "bash scripts/validate_candidate_host_evidence.sh" in script
 
 
 def test_candidate_host_evidence_validator_imports_without_site_packages():
@@ -86,6 +88,7 @@ def test_release_preflight_blocks_build_and_publish():
 
 def test_release_prerequisites_are_checked_before_publication():
     workflow = _workflow()
+    preflight = PREFLIGHT_SCRIPT.read_text(encoding="utf-8")
 
     notes_check = workflow.index("Verify authored release notes")
     assurance_check = workflow.index("Verify production Assurance policy")
@@ -93,12 +96,47 @@ def test_release_prerequisites_are_checked_before_publication():
     assert notes_check < publish
     assert assurance_check < workflow.index("  build:") < publish
     assert workflow.index("pytest==9.1.1", assurance_check) < workflow.index(
-        "fettle verify --full", assurance_check,
+        "scripts/release_preflight.sh", assurance_check,
     )
-    assert "fettle verify --full" in workflow
-    assert "python -m fettle.security_review --path . --json" in workflow
-    assert "fettle ledger anchor" in workflow
-    assert "fettle assurance --policy production --json" in workflow
+    assert "fettle assurance begin" in preflight
+    assert "fettle verify --full" in preflight
+    assert "python -m fettle.security_review --path . --json" in preflight
+    assert "fettle ledger anchor" in preflight
+    assert "fettle assurance --policy production --json" in preflight
+
+
+def test_release_rehearsal_has_no_publish_authority_or_mechanism():
+    workflow_text = REHEARSAL_WORKFLOW.read_text(encoding="utf-8")
+    workflow = yaml.load(workflow_text, Loader=yaml.BaseLoader)
+
+    assert workflow["on"]["workflow_dispatch"]
+    assert workflow.get("permissions") == {"contents": "read"}
+    allowed_actions = {
+        f"actions/checkout@{NODE24_ACTIONS['actions/checkout']}",
+        f"actions/setup-python@{NODE24_ACTIONS['actions/setup-python']}",
+        f"actions/upload-artifact@{NODE24_ACTIONS['actions/upload-artifact']}",
+        f"actions/download-artifact@{NODE24_ACTIONS['actions/download-artifact']}",
+    }
+    for job in workflow["jobs"].values():
+        assert job.get("permissions", {"contents": "read"}) == {"contents": "read"}
+        assert "environment" not in job
+        for step in job["steps"]:
+            if "uses" in step:
+                assert step["uses"] in allowed_actions
+            assert not any(
+                key.upper().endswith(("TOKEN", "PASSWORD", "SECRET", "API_KEY"))
+                for key in step.get("env", {})
+            )
+    assert "environment" not in workflow_text
+    assert "id-token: write" not in workflow_text
+    assert "packages: write" not in workflow_text
+    assert "contents: write" not in workflow_text
+    assert "pypa/gh-action-pypi-publish" not in workflow_text
+    assert "gh release" not in workflow_text
+    assert "git push" not in workflow_text
+    assert "publish" not in {name.lower() for name in workflow["jobs"]}
+    assert "RELEASE_VERSION: 1.15.0" not in workflow_text
+    assert "tomllib.load(open('pyproject.toml','rb'))['project']['version']" in workflow_text
 
 
 def test_release_candidate_runs_on_minimum_supported_python():
@@ -111,16 +149,18 @@ def test_release_candidate_runs_on_minimum_supported_python():
 def test_release_tests_exact_wheel_through_pipx_and_retains_digest():
     workflow = _workflow()
     build = workflow[workflow.index("  build:"):workflow.index("  publish:")]
+    candidate = CANDIDATE_SCRIPT.read_text(encoding="utf-8")
 
     assert "pipx==1.7.1" in build
-    assert "pipx install \"$WHEEL\"" in build
-    assert "/tmp/candidate-bin/fettle demo" in build
-    assert "sha256sum \"$WHEEL\"" in build
+    assert "scripts/release_candidate.sh" in build
+    assert 'pipx install "$WHEEL"' in candidate
+    assert '"$RUN_ROOT/bin/fettle" demo' in candidate
+    assert 'sha256sum "$WHEEL"' in candidate
     assert "name: artifact-contract" in build
-    assert "fettle.installed_artifact_canary" in build
-    assert "cd /tmp" in build
-    assert '--output "$GITHUB_WORKSPACE/artifact-contract/candidate.json"' in build
-    assert "relative_to(Path('/tmp/candidate-pipx/venvs/finefettle').resolve())" in build
+    assert "fettle.installed_artifact_canary" in candidate
+    assert "cd /tmp" in candidate
+    assert '--output "$GITHUB_WORKSPACE/artifact-contract/candidate.json"' in candidate
+    assert "relative_to(Path('$RUN_ROOT/pipx/venvs/finefettle').resolve())" in candidate
 
 
 def test_built_wheel_contains_installed_hook_and_demo_assets(tmp_path):
@@ -137,23 +177,25 @@ def test_built_wheel_contains_installed_hook_and_demo_assets(tmp_path):
 
 
 def test_sdist_smoke_runs_demo():
-    build = _workflow()[_workflow().index("  build:"):_workflow().index("  publish:")]
-    assert "/tmp/sdist-smoke/bin/fettle demo" in build
+    candidate = CANDIDATE_SCRIPT.read_text(encoding="utf-8")
+    assert '"$RUN_ROOT/sdist-smoke/bin/fettle" demo' in candidate
 
 
 def test_release_smokes_complete_default_install_and_all_compatibility_extra():
     workflow = _workflow()
     build = workflow[workflow.index("  build:"):workflow.index("  publish:")]
+    candidate = CANDIDATE_SCRIPT.read_text(encoding="utf-8")
 
-    assert "/tmp/smoke/bin/pip install --quiet dist/*.whl" in build
-    assert "/tmp/smoke/bin/fettle demo" in build
-    assert "import playwright, pytest, yaml" in build
-    assert "bindir = Path('/tmp/smoke/bin')" in build
-    assert "('fettle', 'mutmut', 'ruff', 'semgrep')" in build
-    assert '"${WHEEL}[all]"' in build
-    assert "import fettle.evals_runner, playwright, pytest, yaml" in build
-    assert "bindir = Path('/tmp/all-smoke/bin')" in build
-    assert "('deptry', 'mutmut', 'pre-commit', 'pyright', 'ruff', 'semgrep')" in build
+    assert "scripts/release_candidate.sh" in build
+    assert '"$RUN_ROOT/smoke/bin/pip" install --quiet "$WHEEL"' in candidate
+    assert '"$RUN_ROOT/smoke/bin/fettle" demo' in candidate
+    assert "import playwright, pytest, yaml" in candidate
+    assert "bindir = Path('$RUN_ROOT/smoke/bin')" in candidate
+    assert "('fettle', 'mutmut', 'ruff', 'semgrep')" in candidate
+    assert '"${WHEEL}[all]"' in candidate
+    assert "import fettle.evals_runner, playwright, pytest, yaml" in candidate
+    assert "bindir = Path('$RUN_ROOT/all-smoke/bin')" in candidate
+    assert "('deptry', 'mutmut', 'pre-commit', 'pyright', 'ruff', 'semgrep')" in candidate
 
 
 def test_public_canary_verifies_digest_and_installed_behavior():
@@ -190,7 +232,7 @@ def test_ci_exposes_one_stable_required_check():
 
     assert "  required:\n" in workflow
     assert "name: CI required" in workflow
-    assert "needs: [lint, test, coverage, windows-bridge, linux-wheel, completion-strict]" in workflow
+    assert "needs: [lint, test, coverage, windows-bridge, linux-wheel, completion-strict, release-preflight]" in workflow
     assert "if: always()" in workflow
     assert "LINT_RESULT: ${{ needs.lint.result }}" in workflow
     assert "TEST_RESULT: ${{ needs.test.result }}" in workflow
@@ -198,7 +240,8 @@ def test_ci_exposes_one_stable_required_check():
     assert "WINDOWS_BRIDGE_RESULT: ${{ needs.windows-bridge.result }}" in workflow
     assert "LINUX_WHEEL_RESULT: ${{ needs.linux-wheel.result }}" in workflow
     assert "COMPLETION_RESULT: ${{ needs.completion-strict.result }}" in workflow
-    assert workflow.count('!= "success"') == 6
+    assert "RELEASE_PREFLIGHT_RESULT: ${{ needs.release-preflight.result }}" in workflow
+    assert workflow.count('!= "success"') == 7
 
 
 def test_ci_pushes_delivery_branch_and_verifies_every_checkout_identity():
@@ -223,7 +266,7 @@ fi
 """
     checkout_jobs = {
         "lint", "typecheck", "test", "coverage", "windows-bridge", "linux-wheel",
-        "completion-strict",
+        "completion-strict", "release-preflight",
     }
 
     assert parsed["on"]["push"]["branches"] == [
@@ -345,10 +388,13 @@ def test_ci_runs_acceptance_jobs_before_strict_completion_can_pass():
 def test_precommit_uses_checkpoint_but_release_remains_strict():
     precommit = (ROOT / ".pre-commit-config.yaml").read_text()
     release = WORKFLOW.read_text()
+    candidate = CANDIDATE_SCRIPT.read_text(encoding="utf-8")
 
     assert "completion validate --checkpoint" in precommit
-    assert "fettle completion validate\n" in release
+    assert "scripts/release_candidate.sh" in release
+    assert "fettle completion validate\n" in candidate
     assert "completion validate --checkpoint" not in release
+    assert "completion validate --checkpoint" not in candidate
 
 
 def test_ci_runs_blocking_windows_bridge_publication_uat():

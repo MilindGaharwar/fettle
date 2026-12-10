@@ -46,15 +46,15 @@ jobs:
           python -m fettle.quality_ratchet types --policy .github/quality-ratchet.json
 
       - name: Verify production Assurance policy
-        timeout-minutes: 15
+        # Provisional safety bound. Q1 finalizes this from the complete
+        # GitHub-hosted rehearsal measurement before release authorization.
+        timeout-minutes: 30
+        env:
+          FETTLE_STATE_DIR: ${{ runner.temp }}/fettle-release-assessment
         run: |
           python -m pip install --quiet pytest==9.1.1 ruff==0.15.20 semgrep==1.168.0 pyyaml==6.0.3
           python -m pip install --quiet -e .
-          export FETTLE_POLICY_CAPSULE=$(python -c 'from fettle.policy_capsule import write_capsule; print(write_capsule({}, {"actor": "github-actions", "workflow": "release"}))')
-          env -u FETTLE_POLICY_CAPSULE fettle verify --full
-          python -m fettle.security_review --path . --json > /tmp/security-review.json
-          fettle ledger anchor
-          fettle assurance --policy production --json
+          bash scripts/release_preflight.sh "release-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 
       - name: Verify exact commit CI succeeded
         env:
@@ -102,79 +102,16 @@ jobs:
           python-version: "3.11"
 
       - name: Run tests
+        env:
+          GITHUB_WORKSPACE: ${{ github.workspace }}
+          RELEASE_VERSION: ${{ github.ref_name }}
         run: |
           python -m pip install --quiet pytest==9.1.1 pytest-cov==7.1.0 ruff==0.15.20 semgrep==1.168.0 pyyaml==6.0.3
           # CLI subprocess tests spawn `python -m fettle.cli` from tmp dirs —
           # fettle must be importable from any cwd (same fix as ci.yml).
           python -m pip install --quiet -e .
-          python -m pytest tests/ -q --cov=fettle --cov-branch --cov-report=
-          mv .coverage .coverage.main
-          coverage run --rcfile=.github/coverage-subprocess.toml -m pytest tests/test_quality_ratchet_subprocess.py -q
-          coverage combine
-          coverage report
-          coverage json -o coverage.json
-          python -m fettle.quality_ratchet coverage --policy .github/quality-ratchet.json --report coverage.json
-          fettle completion validate
-
-      - name: Build sdist + wheel
-        run: |
-          python -m pip install --quiet build==1.5.0
-          python -m build
-
-      - name: Record candidate wheel identity
-        run: |
-          mkdir -p artifact-contract
-          WHEEL=$(ls dist/*.whl)
-          sha256sum "$WHEEL" | sed 's#  dist/#  #' > artifact-contract/wheel.sha256
-
-      - name: Smoke-test complete default wheel
-        run: |
-          python -m venv /tmp/smoke
-          /tmp/smoke/bin/pip install --quiet dist/*.whl
-          /tmp/smoke/bin/fettle --version
-          /tmp/smoke/bin/fettle demo
-          /tmp/smoke/bin/python -c "from fettle._resources import rules_dir, commands_dir; r = rules_dir(); c = commands_dir(); assert r.is_dir() and any(r.glob('*.yml')), r; assert c.is_dir() and len(list(c.glob('*.md'))) == 17, c"
-          /tmp/smoke/bin/python -c "import playwright, pytest, yaml"
-          /tmp/smoke/bin/python -I -c "from fettle.providers import default_providers; import fettle.graph_cli; assert len(default_providers()) == 5"
-          /tmp/smoke/bin/python -c "from pathlib import Path; bindir = Path('/tmp/smoke/bin'); assert all((bindir / tool).is_file() for tool in ('fettle', 'mutmut', 'ruff', 'semgrep'))"
-
-      - name: Smoke-test compatibility all extra
-        run: |
-          python -m venv /tmp/all-smoke
-          WHEEL=$(realpath dist/*.whl)
-          /tmp/all-smoke/bin/pip install --quiet "${WHEEL}[all]"
-          /tmp/all-smoke/bin/python -c "import fettle.evals_runner, playwright, pytest, yaml"
-          /tmp/all-smoke/bin/python -c "from pathlib import Path; bindir = Path('/tmp/all-smoke/bin'); assert all((bindir / tool).is_file() for tool in ('deptry', 'mutmut', 'pre-commit', 'pyright', 'ruff', 'semgrep'))"
-
-      - name: Validate exact wheel through pipx outside checkout
-        run: |
-          python -m pip install --quiet pipx==1.7.1
-          WHEEL=$(realpath dist/*.whl)
-          export PIPX_HOME=/tmp/candidate-pipx
-          export PIPX_BIN_DIR=/tmp/candidate-bin
-          pipx install "$WHEEL"
-          /tmp/candidate-bin/fettle demo
-          PIPX_PYTHON=/tmp/candidate-pipx/venvs/finefettle/bin/python
-          test -x "$PIPX_PYTHON"
-          cd /tmp
-          "$PIPX_PYTHON" -c "from pathlib import Path; import fettle; Path(fettle.__file__).resolve().relative_to(Path('/tmp/candidate-pipx/venvs/finefettle').resolve())"
-          "$PIPX_PYTHON" -m fettle.installed_artifact_canary \
-            --stage candidate \
-            --wheel "$WHEEL" \
-            --output "$GITHUB_WORKSPACE/artifact-contract/candidate.json" \
-            --work-root /tmp/candidate-canary \
-            --checkout-root "$GITHUB_WORKSPACE" \
-            --pipx-version 1.7.1
-
-      - name: Prove sdist reconstructs a complete wheel
-        run: |
-          python -m venv /tmp/sdist-smoke
-          /tmp/sdist-smoke/bin/pip install --quiet dist/*.tar.gz
-          /tmp/sdist-smoke/bin/python -c "from fettle._resources import rules_dir, commands_dir; assert any(rules_dir().glob('*.yml')); assert len(list(commands_dir().glob('*.md'))) == 17"
-          /tmp/sdist-smoke/bin/fettle workflows list
-          /tmp/sdist-smoke/bin/fettle demo
-          /tmp/sdist-smoke/bin/python -I -c "from fettle.providers import default_providers; import fettle.graph_cli; assert len(default_providers()) == 5"
-          /tmp/sdist-smoke/bin/python -c "from fettle.bridge import _source_subagent_hook; assert _source_subagent_hook().is_file()"
+          python -m pip install --quiet build==1.5.0 pipx==1.7.1 cyclonedx-bom==7.3.1
+          RELEASE_VERSION="${RELEASE_VERSION#v}" bash scripts/release_candidate.sh
 
       # WP-147: SLSA provenance + Sigstore signatures for every artifact,
       # via GitHub's native attestation (verify: `gh attestation verify`).
@@ -182,16 +119,6 @@ jobs:
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
           subject-path: dist/*
-
-      # WP-147: CycloneDX SBOM of the smoke venv — exactly the wheel and
-      # runtime dependency set that ship. Kept out of dist/ so
-      # the PyPI publish step only sees real distributions.
-      - name: Generate SBOM (CycloneDX)
-        run: |
-          python -m pip install --quiet cyclonedx-bom==7.3.1
-          mkdir -p sbom
-          cyclonedx-py environment /tmp/smoke/bin/python \
-            --output-reproducible -o "sbom/finefettle-${GITHUB_REF_NAME#v}.cdx.json"
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -224,17 +151,7 @@ jobs:
           name: artifact-contract
           path: artifact-contract/
       - name: Validate current installed-host evidence before publication
-        run: |
-          # -S proves this gate imports from the clean checkout without site
-          # packages or an install step; this validator is stdlib-only.
-          python -S - <<'PY'
-          from pathlib import Path
-          from fettle.installed_artifact_contract import validate_candidate_evidence
-          result = validate_candidate_evidence(Path("artifact-contract/candidate.json"))
-          if not result.ok:
-              raise SystemExit("candidate host evidence failed: " + "; ".join(result.errors))
-          print("candidate host evidence passed; claims:", result.claims)
-          PY
+        run: bash scripts/validate_candidate_host_evidence.sh
 
   publish:
     needs: host-evidence

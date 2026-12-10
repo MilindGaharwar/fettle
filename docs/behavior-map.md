@@ -33,6 +33,7 @@ by `tests/test_doc_claims.py::test_behavior_map_covers_public_commands`).
 | Goal | Mechanism |
 |---|---|
 | Produce the canonical Assurance Record for this change | `fettle assurance` (`fettle/assurance.py` aggregating verify stamps, mutation reports, UAT reports, governance ledger, CI binding, spec coverage) |
+| Begin an isolated non-hook Assurance assessment | `fettle assurance begin --session ID` creates one first-write `EvidenceArtifact` only in a truly empty state session; `fettle/assurance_start.py` binds source, commit, policy, assessment identity, digest-bound occurrence, repository identity, and the distinct `fettle.assurance.begin` producer; Assurance requires the start to precede valid canonical verification with its own digest-bound occurrence under the same assessment and policy |
 | Demonstrate the complete control loop without setup or network | `fettle demo` (`fettle/demo.py` over the bundled fixture and independent behavioral verifier) |
 | Inspect the composed gate/check pipeline with provenance | `fettle pipeline` (`fettle/pipeline_dump.py` over `dispatcher_registry.CHECKS` + policy layers) |
 | Add a user-facing CLI command | `cmd_*` function + subparser + entry in `cli.py::commands` dispatch dict + tests (`tests/test_cli.py`) |

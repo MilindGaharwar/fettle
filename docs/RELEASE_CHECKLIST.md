@@ -27,6 +27,13 @@ assumed.
 - [ ] `uv run ruff check fettle tests` clean.
 - [ ] `uv run fettle check --changed` clean.
 - [ ] Completion evidence valid (`uv run fettle completion validate`).
+- [ ] The shared production preflight passes. CI and `release.yml` both invoke
+      `scripts/release_preflight.sh` with a fresh isolated `FETTLE_STATE_DIR`
+      and unique assessment ID. The script resolves one strict effective
+      policy into a complete capsule before `fettle assurance begin`, then
+      keeps that capsule unchanged through full verification, security review,
+      ledger anchoring, and production Assurance. Do not unset
+      `FETTLE_POLICY_CAPSULE` between those stages.
 - [ ] Host evidence is current: every host the release calls verified has an
       observation less than 90 days old at the tag. A host without one is
       listed as unverified and does not block. Claude Code, Codex CLI, and
@@ -47,7 +54,24 @@ assumed.
 - [ ] Squash-merged. Verify `origin/main` contains the release-commit
       content (`git show origin/main:CHANGELOG.md | head`).
 
-## 4. Tag and publish
+## 4. Rehearse the exact merged commit without publication authority
+
+- [ ] Record the full merged `main` SHA. Dispatch
+      `.github/workflows/release-rehearsal.yml` with that immutable SHA, not a
+      branch name or tag.
+- [ ] Confirm all three jobs pass: shared production preflight, shared
+      candidate build/install checks, and installed-host evidence validation.
+      The rehearsal workflow has only `contents: read`; it has no OIDC,
+      package/release write permission, PyPI environment, publish action, tag
+      push, attestation, or release-creation step.
+- [ ] Record the complete GitHub-hosted preflight duration. The current
+      30-minute timeout is a provisional safety bound. Before publication,
+      replace it with the measured complete duration plus the agreed operating
+      margin in CI, release, and rehearsal together.
+- [ ] Do not create, move, or delete a release tag until this exact-commit
+      rehearsal passes.
+
+## 5. Tag and publish
 
 - [ ] Authored release notes exist at
       `docs/engagement/v<X.Y.Z>-release-notes.md` before creating the tag.
@@ -58,7 +82,7 @@ assumed.
       succeeded (not just build).
 - [ ] Confirm the new version is live on pypi.org/project/finefettle.
 
-## 5. Post-release
+## 6. Post-release
 
 - [ ] GitHub About/description refreshed if positioning changed.
 - [ ] `docs/plan-index.md` next-actions still accurate.

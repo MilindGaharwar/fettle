@@ -929,6 +929,14 @@ for plugin mode and 108.922 ms median / 121.438 ms p95 for bridge mode. All
 400 runs reached the first check with zero deadline blocks, skipped checks, or
 measurement errors. This unloaded evidence does not verify E24 under load.
 
+A separate Q1 verification run on 2026-12-10 exposed the same broader budget
+boundary under concurrent load: four installed-hook fanout cases timed out
+while a `pysemgrep` subprocess continued beyond the dispatcher's five-second
+budget. Sequential replay passed on both archived `70c7abaf` (22.18 seconds)
+and the Q1 candidate (18.47 seconds). The dispatcher enforces deadlines between
+checks, not within a running scanner subprocess. This observation does not show
+a Q1 regression or a mitigation; TR-9 owns the timeout-aware subprocess repair.
+
 Also assigned to TR-9 is clone-mode Claude Code duplicate registration. A
 bounded Claude Code 2.1.339 observation on 2026-12-08 loaded the clone's
 `hooks/hooks.json` through `--plugin-dir` and an isolated settings file with the
