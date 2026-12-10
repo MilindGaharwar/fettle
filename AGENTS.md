@@ -2,8 +2,11 @@
 
 Read [`docs/operating-model.md`](docs/operating-model.md) first: it says what may
 be worked on, how work moves from draft to merge, and what is never done
-without the owner. The order of work is the current plan in
-[`docs/engagement/TODO.md`](docs/engagement/TODO.md).
+without the owner. What to do next, and when an item is done, is in
+[`docs/engagement/work-queue.md`](docs/engagement/work-queue.md); the plan it
+expands is in [`docs/engagement/TODO.md`](docs/engagement/TODO.md). No further
+instruction is needed to take the next item. A reviewer starts from
+[`docs/reviewer-brief.md`](docs/reviewer-brief.md).
 
 Before adding behavior, use the goal-to-mechanism table in
 [`docs/behavior-map.md`](docs/behavior-map.md) to select the owning extension

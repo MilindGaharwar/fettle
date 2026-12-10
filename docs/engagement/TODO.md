@@ -191,6 +191,9 @@ Rules that apply to every stage are in the
 [sequencing history](sequencing-history.md#sequencing-decision-2026-12-03)
 (release rules) and the [operating model](../operating-model.md).
 
+The items of stages 2 to 4, with acceptance criteria and current status, are
+in the [work queue](work-queue.md).
+
 #### Authorised now
 
 Recorded here so that authorisation does not depend on a conversation. This
@@ -207,6 +210,9 @@ list overrides a "proposed" marker on the same item elsewhere in this file.
 | Installed-command assertion (E6e) | 2026-12-08 | Build ahead |
 | Eval scenario specifications (E10) | 2026-12-03 | Documents only; no runs |
 | Friction log and distillation | 2026-12-09 | Documentation pull requests |
+| Release readiness check and release rehearsal (work queue Q1) | 2026-12-10 | Code and `release.yml` preflight only; no change to build, publish, permissions or signing |
+| Review-practice checks (E15, work queue Q4) | 2026-12-10 | Code and `ci.yml` |
+| Merge of documentation-only and tests-only pull requests by the implementing agent when no reviewer is available | 2026-12-10 | Within the limits in the reviewer brief |
 
 Not authorised, whatever their place in the table above: enforcement at R2b,
 TR-5 implementation, eval runs, graph work, enablement, guided setup,
