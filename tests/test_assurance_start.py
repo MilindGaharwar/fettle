@@ -204,7 +204,35 @@ def test_begin_refuses_session_replaced_by_symlink_during_reservation(tmp_path, 
     assert sorted(path.name for path in target.iterdir()) == ["owner-data"]
 
 
-@pytest.mark.parametrize("variable", ("FETTLE_SESSION_ID", "CLAUDE_SESSION_ID"))
+def test_begin_refuses_and_cleans_up_when_foreign_state_appears_during_reservation(
+    tmp_path, monkeypatch,
+):
+    import fettle.assurance_start as assurance_start
+
+    state = tmp_path / "state"
+    monkeypatch.setenv("FETTLE_STATE_DIR", str(state))
+    root = _init_repo(tmp_path)
+    real_open = assurance_start._open_session_directory
+
+    def contaminate_then_open(path: Path) -> int:
+        foreign = state / "hook-session" / "session-start.json"
+        foreign.parent.mkdir()
+        foreign.write_text('{"policy_digest":"sha256:different"}\n', encoding="utf-8")
+        return real_open(path)
+
+    monkeypatch.setattr(assurance_start, "_open_session_directory", contaminate_then_open)
+
+    result = assurance_start.begin_assessment(root, "release-1")
+
+    assert result["status"] == "refused"
+    assert "isolated state root" in result["message"]
+    assert not (state / "release-1").exists()
+    assert (state / "hook-session" / "session-start.json").is_file()
+
+
+@pytest.mark.parametrize(
+    "variable", ("FETTLE_SESSION_ID", "CLAUDE_SESSION_ID", "OPENCODE_SESSION_ID"),
+)
 def test_begin_refuses_governed_hook_session(tmp_path, monkeypatch, variable):
     from fettle.assurance_start import assessment_start_path, begin_assessment
 
@@ -277,6 +305,33 @@ def test_assurance_returns_unknown_when_foreign_state_appears_after_begin(
     else:
         foreign.parent.mkdir(parents=True, exist_ok=True)
         foreign.write_text(content, encoding="utf-8")
+
+    dimension = build_assurance_record(str(root))["record"]["dimensions"]["policy_integrity"]
+
+    assert dimension["status"] == "UNKNOWN"
+    assert dimension["reason"] == "assessment requires an isolated state root"
+
+
+def test_assurance_returns_unknown_when_foreign_state_appears_during_validation(
+    tmp_path, monkeypatch,
+):
+    import fettle.assurance_start as assurance_start
+
+    state = tmp_path / "state"
+    monkeypatch.setenv("FETTLE_STATE_DIR", str(state))
+    root = _init_repo(tmp_path)
+    assert assurance_start.begin_assessment(root, "release-1")["status"] == "completed"
+    _write_verify(root, monkeypatch, "release-1")
+    real_source = assurance_start._source
+
+    def contaminate_during_validation(repository: Path):
+        result = real_source(repository)
+        foreign = state / "hook-session" / "session-start.json"
+        foreign.parent.mkdir()
+        foreign.write_text('{"policy_digest":"sha256:different"}\n', encoding="utf-8")
+        return result
+
+    monkeypatch.setattr(assurance_start, "_source", contaminate_during_validation)
 
     dimension = build_assurance_record(str(root))["record"]["dimensions"]["policy_integrity"]
 
@@ -361,9 +416,13 @@ def test_assurance_rejects_policy_change_between_begin_and_verify(tmp_path, monk
     assert begin_assessment(root, "release-1")["status"] == "completed"
     changed = load_config(str(root), strict=True)
     changed["gates"]["lint"]["mode"] = "enforce"
+    capsule_state = tmp_path / "capsule-state"
+    monkeypatch.setenv("FETTLE_STATE_DIR", str(capsule_state))
+    capsule = write_capsule(changed, {"actor": "test", "workflow": "release"})
+    monkeypatch.setenv("FETTLE_STATE_DIR", str(tmp_path / "state"))
     monkeypatch.setenv(
         "FETTLE_POLICY_CAPSULE",
-        str(write_capsule(changed, {"actor": "test", "workflow": "release"})),
+        str(capsule),
     )
     _write_verify(root, monkeypatch, "release-1")
 
@@ -380,6 +439,8 @@ def test_assurance_rejects_start_from_earlier_assessment_run(tmp_path, monkeypat
     root = _init_repo(tmp_path)
     assert begin_assessment(root, "earlier-run")["status"] == "completed"
     stale = assessment_start_path("earlier-run").read_bytes()
+    assessment_start_path("earlier-run").unlink()
+    assessment_start_path("earlier-run").parent.rmdir()
     current = assessment_start_path("current-run")
     current.parent.mkdir(parents=True)
     current.write_bytes(stale)
@@ -408,6 +469,28 @@ def test_assurance_rejects_stale_same_id_evidence_without_original_run_nonce(
     assert "run identity" in dimension["reason"]
 
 
+def test_assurance_rejects_start_transplanted_to_another_state_root(tmp_path, monkeypatch):
+    from fettle.assurance_start import assessment_start_path, begin_assessment
+
+    first_state = tmp_path / "state-one"
+    monkeypatch.setenv("FETTLE_STATE_DIR", str(first_state))
+    root = _init_repo(tmp_path)
+    assert begin_assessment(root, "release-1")["status"] == "completed"
+    transplanted = assessment_start_path("release-1").read_bytes()
+    _write_verify(root, monkeypatch, "release-1")
+
+    second_state = tmp_path / "state-two"
+    monkeypatch.setenv("FETTLE_STATE_DIR", str(second_state))
+    destination = assessment_start_path("release-1")
+    destination.parent.mkdir(parents=True)
+    destination.write_bytes(transplanted)
+
+    dimension = build_assurance_record(str(root))["record"]["dimensions"]["policy_integrity"]
+
+    assert dimension["status"] == "UNKNOWN"
+    assert "state root identity" in dimension["reason"]
+
+
 def test_start_artifact_binds_commit_policy_and_non_hook_producer(tmp_path, monkeypatch):
     from fettle.assurance_start import PRODUCER_ID, assessment_start_path, begin_assessment
     from fettle.evidence import parse_artifact
@@ -430,3 +513,4 @@ def test_start_artifact_binds_commit_policy_and_non_hook_producer(tmp_path, monk
     assert artifact.policy_digest.startswith("sha256:")
     assert artifact.payload["assessment_id"] == "release-1"
     assert artifact.payload["root_identity"].startswith("sha256:")
+    assert artifact.payload["state_root_identity"].startswith("sha256:")

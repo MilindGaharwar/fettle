@@ -39,9 +39,10 @@ with explicit headroom documented in the workflow and checklist.
 
 ## States
 
-- **First-time empty:** the named assessment session contains no start record,
-  edit journal, trace, producer evidence, or other state; only then may
-  `assurance begin` create its start artifact.
+- **First-time empty:** the canonical state root contains no hook session,
+  session-start record, edit journal, trace, producer evidence, or other state;
+  only the new empty assessment directory may exist when `assurance begin`
+  reserves it and creates its start artifact.
 - **Cleared empty:** isolated state was removed; a new assessment must begin.
 - **Filtered empty:** not applicable; the command does not filter evidence.
 - **Loading brief:** each stage prints its name before execution.
@@ -109,6 +110,28 @@ trace, start record, or other retained state
 When the operator runs `fettle assurance begin`
 Then it refuses without creating, overwriting, or back-filling any file.
 
+### Scenario: assessment requires a root isolated from hook state
+
+Given the state root contains another session directory, a bare session-start
+record, or malformed hook-owned state anywhere outside the named assessment
+When the operator runs `fettle assurance begin`
+Then it refuses without changing retained bytes even when that hook start has a
+different policy digest.
+
+And when production Assurance evaluates an otherwise valid assessment in that
+root, policy integrity is `UNKNOWN` with reason `assessment requires an
+isolated state root`.
+
+### Scenario: old hook chronology cannot be hidden behind matching assessment endpoints
+
+Given hook-owned state records policy A before a non-hook assessment attempts
+to start under policy B, including a later restoration to A
+When the assessment path is used to seek policy-integrity PASS
+Then root contamination remains a non-pass even when the attempted assessment
+start and final verification would carry matching digests. A non-hook assessment
+does not claim to observe an otherwise unrecorded temporary byte change; release
+producers therefore share one frozen policy capsule for the full process.
+
 ### Scenario: second begin cannot replace the first start
 
 Given `fettle assurance begin` already created a start artifact
@@ -156,9 +179,34 @@ Then it checks out and verifies that commit, runs preflight, build,
 installed-wheel checks, and host evidence, and exposes no publication permission
 or publication step.
 
-And a parsed workflow test proves it has no `id-token: write`, package/release
-write permission, PyPI environment, publish action, tag write, or release-creation
-step.
+And a parsed workflow test proves it has only `contents: read` and `actions:
+read`, no `id-token: write`, package/release write permission, PyPI environment,
+publish action, tag write, or release-creation step. `actions: read` is used only
+to confirm exact-commit CI for a commit contained in current `main`.
+
+### Scenario: incident-exact release conditions are shared
+
+Given a commit whose changelog top heading is a released version
+When CI, release preflight, or rehearsal checks commit readiness
+Then one shared check requires authored notes for that version, equal versions
+in `pyproject.toml`, `fettle/__init__.py`, and `CITATION.cff`, and a changelog top
+heading for that version with a release date.
+
+And commit `888af8a0a85d12875506be0a7fd6aab395da4108` fails because its authored
+notes are absent, while `4ee6a798ca4b70b1817c1e2db9564ce524da8338`
+passes.
+
+And a changelog whose top heading is `Unreleased` passes this release-only
+check trivially in ordinary CI.
+
+### Scenario: rehearsal runs every non-publication preflight gate
+
+Given the release preflight includes commit conditions, the critical type
+ratchet, production Assurance, and exact-commit CI status
+When rehearsal targets a commit on `main`
+Then it runs those same gates in the same fail-fast order, while omitting only
+tag-context validation and publication-only attestation, publish, public-canary,
+and GitHub-release steps.
 
 ### Scenario: release and rehearsal keep checklist parity
 

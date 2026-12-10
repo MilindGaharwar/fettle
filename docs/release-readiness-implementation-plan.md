@@ -44,9 +44,12 @@ Use two owning seams:
    by a canonical `EvidenceArtifact`. It binds repository root identity, working
    source snapshot, exact revision, effective policy digest, assessment identity,
    producer identity, and occurrence time. Persistence is atomic and first-write;
-   conflicting overwrite fails. Before writing, it requires the named session
-   directory to be absent or truly empty: any start record, edit journal, trace,
-   producer artifact, or other entry makes begin refuse without changing bytes.
+   conflicting overwrite fails. Before writing, it requires the canonical state
+   root to contain nothing except the newly reserved empty assessment directory:
+   any sibling session, root-level start record, edit journal, trace, producer
+   artifact, malformed entry, or other state makes begin refuse without changing
+   bytes. Assurance independently rechecks root-wide isolation before accepting
+   the assessment producer, so state added later yields UNKNOWN rather than PASS.
    It refuses when invoked inside a governed hook session. Its producer identity
    is distinct from the dispatcher producer. Assurance accepts either valid
    dispatcher start evidence or valid non-hook assessment-start evidence with
@@ -57,7 +60,16 @@ Use two owning seams:
 2. **Unified repository preflight script:** one checked-in script creates isolated
    state, resolves strict policy once, writes a full-policy capsule, exports it
    unchanged, begins the assessment, and runs verify, security, ledger anchor,
-   and production Assurance. CI, release, and rehearsal invoke this script.
+   and production Assurance. A shared commit-condition stage checks release notes,
+   version agreement, and the dated changelog heading. CI, release, and rehearsal
+   invoke the same stages; CI treats an `Unreleased` top heading as not applicable.
+
+3. **Rehearsal parity:** move the critical type ratchet and exact-commit CI wait
+   behind shared scripts. Rehearsal runs both; the CI wait applies when the named
+   immutable commit is contained in current `main`. Tag-to-version validation remains release
+   only because rehearsal has no tag context. Attestation, publishing, public
+   canary, and GitHub release creation remain absent because they require publish
+   authority or published artifacts.
 
 The script does not judge remote exact-commit CI itself. That provider-dependent
 gate remains a distinct workflow step, while its shell implementation should be
@@ -118,7 +130,9 @@ Add executable tests for the scenarios in the UX contract before implementation.
 Preserve the `888af8a` failure as a regression fixture or bounded reproduction.
 Include explicit failures for non-empty session state, reverse start/verify
 ordering, policy change, second begin, stale earlier-run state, governed-hook
-invocation, and rehearsal publication authority.
+invocation, root-wide hook contamination under a different policy, malformed and
+bare root state, restored endpoint digests, incident commits `888af8a`/`4ee6a79`,
+and rehearsal publication authority and parity.
 
 Exit: tests fail for the intended missing producer/sequence behavior, not setup.
 
@@ -135,6 +149,14 @@ accepted producer in the Assurance dimension.
 Exit: only a valid pre-producer assessment start can satisfy policy integrity.
 The valid start precedes canonical verification evidence under the same policy.
 
+Root isolation is checked both before first write and at Assurance consumption.
+Environment variables are only an early diagnostic: OpenCode sets
+`OPENCODE_SESSION_ID` in its agent shell in the current harness; Claude Code
+supplies session identity in hook payloads and is not assumed to export
+`CLAUDE_SESSION_ID` to arbitrary child shells; `FETTLE_SESSION_ID` is Fettle-owned,
+not a universal host guarantee. Product isolation therefore comes from retained
+root state, not environment-variable presence.
+
 ### WP3 — Unified preflight
 
 Implement one script with isolated state and one frozen policy capsule. Run in
@@ -144,16 +166,26 @@ production Assurance. Emit stage timing and stop on first failure.
 Exit: fresh local execution has no `wrong_policy` or missing-start result; any
 producer failure exits nonzero.
 
+Add one shared commit-condition command before Assurance. It exits successfully
+without release assertions when the changelog top heading is `Unreleased` and
+otherwise enforces authored notes, three-way version equality, and a dated top
+heading. Replay it against exact archived incident commits.
+
 ### WP4 — Workflow integration
 
 Make CI and release call the unified script. Add a manually dispatched rehearsal
 that verifies an immutable requested SHA, runs preflight, build, installed-wheel
-checks, and host evidence, and has no publish permissions or steps. Avoid copied
+checks, and host evidence, and has only `contents: read` plus `actions: read` for
+the exact-main CI lookup, with no publish permissions or steps. Avoid copied
 inline commit-judgeable gates.
 
 Exit: parsed workflow and execution tests prove dependency ordering, exact SHA,
 shared scripts, and absence of publication authority, including OIDC, package,
 release, environment, action, tag, and release-creation paths.
+
+Release preflight, rehearsal, and CI also share the critical type ratchet. A
+shared exact-commit CI check runs in release and when rehearsal targets current
+`main`; it is not recursively invoked by CI itself.
 
 ### WP5 — Runner measurement and timeout
 
@@ -189,6 +221,14 @@ occurred.
     with one policy digest and assessment identity.
 13. Reverse order, policy drift, second begin, and stale earlier-run state are
     retained regression non-passes.
+14. Any state outside the selected assessment directory makes begin refuse and
+    assessment policy integrity UNKNOWN, independent of environment variables or
+    the conflicting state's policy digest.
+15. The same commit-condition check fails on `888af8a`, passes on `4ee6a79`, and
+    is the only owner of commit-judgeable release assertions used by all paths.
+16. Rehearsal runs every release preflight gate that does not require tag context
+    or publication authority, including the type ratchet and applicable exact-SHA
+    CI check.
 
 ## Phase Gate Status
 

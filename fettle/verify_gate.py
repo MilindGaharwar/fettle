@@ -499,12 +499,16 @@ def _write_stamp(cwd: str, stamp: dict, config: dict) -> None:
         _write_bytes_atomic(Path(cwd) / EVIDENCE_RELPATH, artifact.to_bytes())
         stamp["canonical_evidence"] = _artifact_reference(artifact)
         stamp["canonical_observation_id"] = artifact.observation_id
-    except (OSError, TypeError, ValueError):
+    except (OSError, TypeError, ValueError) as exc:
         stamp.pop("canonical_evidence", None)
         stamp.pop("canonical_observation_id", None)
         stamp["ok"] = False
         stamp["canonical_evidence_error"] = "unavailable"
-        detail = "canonical evidence could not be persisted"
+        detail = (
+            str(exc)
+            if isinstance(exc, ValueError) and "FETTLE_ASSESSMENT_NONCE" in str(exc)
+            else "canonical evidence could not be persisted"
+        )
         stamp["error"] = "\n".join(filter(None, (str(stamp.get("error") or ""), detail)))
     path = Path(cwd) / STAMP_RELPATH
     try:

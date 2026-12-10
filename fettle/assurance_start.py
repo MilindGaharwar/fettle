@@ -51,8 +51,45 @@ def assessment_start_path(assessment_id: str) -> Path:
     return state_root() / _safe_assessment_id(assessment_id) / EVIDENCE_FILENAME
 
 
+def assessment_root_is_isolated(
+    assessment_id: str, *, before_begin: bool = False, begin_in_progress: bool = False,
+) -> bool:
+    """Return whether the canonical state root belongs only to this assessment."""
+    assessment_id = _safe_assessment_id(assessment_id)
+    root = state_root()
+    if root.is_symlink():
+        return False
+    try:
+        entries = list(root.iterdir())
+    except FileNotFoundError:
+        return before_begin
+    except OSError:
+        return False
+    if before_begin:
+        return not entries or (len(entries) == 1 and entries[0].name == assessment_id)
+    if len(entries) != 1 or entries[0].name != assessment_id:
+        return False
+    session = entries[0]
+    if session.is_symlink() or not session.is_dir():
+        return False
+    try:
+        expected = {EVIDENCE_FILENAME}
+        if begin_in_progress:
+            expected.add(".assurance-begin.lock")
+        return {entry.name for entry in session.iterdir()} == expected
+    except OSError:
+        return False
+
+
 def _root_identity(root: Path) -> str:
     return "sha256:" + hashlib.sha256(str(root.resolve()).encode("utf-8")).hexdigest()
+
+
+def _state_root_identity() -> str:
+    root = state_root().resolve(strict=True)
+    stat = root.stat()
+    material = f"{root}\0{stat.st_dev}\0{stat.st_ino}".encode()
+    return "sha256:" + hashlib.sha256(material).hexdigest()
 
 
 def _assessment_nonce_digest() -> str:
@@ -159,12 +196,13 @@ def _artifact(root: Path, assessment_id: str) -> EvidenceArtifact:
             "assessment_nonce_digest": _assessment_nonce_digest(),
             "assessment_started_at": observed_at.isoformat().replace("+00:00", "Z"),
             "root_identity": _root_identity(root),
+            "state_root_identity": _state_root_identity(),
         },
     )
 
 
 def begin_assessment(root: Path, assessment_id: str) -> dict[str, str]:
-    """Create one start artifact only for a truly empty non-hook session."""
+    """Create one start artifact only in a truly isolated non-hook state root."""
     root = root.resolve()
     if not isinstance(assessment_id, str):
         return {"status": "refused", "message": "--session is required for assurance begin"}
@@ -177,8 +215,14 @@ def begin_assessment(root: Path, assessment_id: str) -> dict[str, str]:
             "status": "refused",
             "message": "assurance begin cannot run inside a governed hook session",
         }
+    if not assessment_root_is_isolated(assessment_id, before_begin=True):
+        return {
+            "status": "refused",
+            "message": "assurance begin requires an isolated state root",
+        }
     session = state_root() / assessment_id
     session_descriptor: int | None = None
+    session_created = False
     lock_created = False
     try:
         if session.is_symlink():
@@ -186,7 +230,11 @@ def begin_assessment(root: Path, assessment_id: str) -> dict[str, str]:
                 "status": "refused",
                 "message": "assessment session must not be a symbolic link",
             }
-        session.mkdir(mode=0o700, parents=True, exist_ok=True)
+        try:
+            session.mkdir(mode=0o700, parents=True, exist_ok=False)
+            session_created = True
+        except FileExistsError:
+            pass
         session_descriptor = _open_session_directory(session)
         if os.listdir(session_descriptor):
             os.close(session_descriptor)
@@ -221,6 +269,13 @@ def begin_assessment(root: Path, assessment_id: str) -> dict[str, str]:
         artifact = _artifact(root, assessment_id)
         destination = session / EVIDENCE_FILENAME
         _write_first_artifact(session_descriptor, artifact)
+        if not assessment_root_is_isolated(assessment_id, begin_in_progress=True):
+            with contextlib.suppress(OSError):
+                os.unlink(EVIDENCE_FILENAME, dir_fd=session_descriptor)
+            return {
+                "status": "refused",
+                "message": "assurance begin requires an isolated state root",
+            }
         return {
             "status": "completed",
             "assessment_id": assessment_id,
@@ -236,12 +291,24 @@ def begin_assessment(root: Path, assessment_id: str) -> dict[str, str]:
                 with contextlib.suppress(OSError):
                     os.unlink(".assurance-begin.lock", dir_fd=session_descriptor)
             os.close(session_descriptor)
+            if session_created:
+                with contextlib.suppress(OSError):
+                    session.rmdir()
 
 
 def validate_assessment_start(
     root: Path, assessment_id: str, policy_digest: str,
 ) -> tuple[Validity, EvidenceArtifact | None, str]:
     """Validate one exact assessment start against current source and policy."""
+    try:
+        if not assessment_root_is_isolated(assessment_id):
+            return (
+                Validity.UNAVAILABLE,
+                None,
+                "assessment requires an isolated state root",
+            )
+    except ValueError as exc:
+        return Validity.MALFORMED, None, str(exc)
     try:
         path = assessment_start_path(assessment_id)
     except ValueError as exc:
@@ -252,6 +319,8 @@ def validate_assessment_start(
         return Validity.MISSING, None, "assessment start evidence is missing"
     except OSError:
         return Validity.UNAVAILABLE, None, "assessment start evidence is unavailable"
+    if not assessment_root_is_isolated(assessment_id):
+        return Validity.UNAVAILABLE, None, "assessment requires an isolated state root"
     source, problem = _source(root)
     if problem:
         return Validity.UNAVAILABLE, None, problem
@@ -290,4 +359,12 @@ def validate_assessment_start(
         return Validity.WRONG_SCOPE, None, "assessment start has wrong run identity"
     if artifact.payload.get("root_identity") != _root_identity(root):
         return Validity.WRONG_SOURCE, None, "assessment start has wrong repository identity"
+    try:
+        state_identity = _state_root_identity()
+    except OSError:
+        return Validity.UNAVAILABLE, None, "assessment state root identity is unavailable"
+    if artifact.payload.get("state_root_identity") != state_identity:
+        return Validity.WRONG_SOURCE, None, "assessment start has wrong state root identity"
+    if not assessment_root_is_isolated(assessment_id):
+        return Validity.UNAVAILABLE, None, "assessment requires an isolated state root"
     return Validity.VALID, artifact, ""

@@ -7,7 +7,7 @@ import subprocess
 
 ROOT = Path(__file__).parent.parent
 SCRIPT = ROOT / "scripts" / "release_preflight.sh"
-CONDITIONS = "python -m fettle.release_conditions --root ."
+CONDITIONS = 'python -m fettle.release_conditions "${RELEASE_CONDITION_ARGS[@]}"'
 
 
 def test_preflight_keeps_one_policy_context_for_all_producers():
@@ -17,7 +17,7 @@ def test_preflight_keeps_one_policy_context_for_all_producers():
     assert "write_capsule(policy" in script
     assert 'export FETTLE_POLICY_CAPSULE' in script
     assert "env -u FETTLE_POLICY_CAPSULE" not in script
-    assert script.index("FETTLE_POLICY_CAPSULE=$(python") < script.index(
+    assert script.index("FETTLE_POLICY_CAPSULE=$(FETTLE_STATE_DIR=") < script.index(
         'fettle assurance begin --session "$ASSESSMENT_ID"'
     )
     assert script.index("assurance begin") < script.index("fettle verify --full")
@@ -50,7 +50,9 @@ def test_preflight_requires_fresh_explicit_state_and_assessment_identity():
     assert "unset OPENCODE_SESSION_ID" not in script
 
 
-def _run_preflight(tmp_path: Path, *, failing_stage: str = "") -> tuple[subprocess.CompletedProcess[str], list[str]]:
+def _run_preflight(
+    tmp_path: Path, *, failing_stage: str = "", release_version: str = "",
+) -> tuple[subprocess.CompletedProcess[str], list[str]]:
     commands = tmp_path / "bin"
     commands.mkdir()
     log = tmp_path / "calls.log"
@@ -58,6 +60,8 @@ def _run_preflight(tmp_path: Path, *, failing_stage: str = "") -> tuple[subproce
     python.write_text(
         "#!/usr/bin/env bash\n"
         "if [[ \"$*\" == *secrets.token_hex* ]]; then printf '%064d\\n' 0; "
+        "elif [[ \"$*\" == *fettle.release_conditions* || \"$*\" == *fettle.quality_ratchet* ]]; "
+        "then printf '%s\\n' \"$*\" >> \"$CALLS_LOG\"; "
         "else printf '/tmp/policy-capsule.json\\n'; fi\n",
         encoding="utf-8",
     )
@@ -73,7 +77,10 @@ def _run_preflight(tmp_path: Path, *, failing_stage: str = "") -> tuple[subproce
     env = {
         "PATH": f"{commands}:{os.environ['PATH']}",
         "FETTLE_STATE_DIR": str(tmp_path / "state"),
+        "CALLS_LOG": str(log),
     }
+    if release_version:
+        env["RELEASE_VERSION"] = release_version
     result = subprocess.run(
         ["bash", str(SCRIPT), "release-test"],
         cwd=ROOT,
@@ -91,6 +98,8 @@ def test_preflight_executes_all_stages_in_order(tmp_path):
 
     assert result.returncode == 0, result.stderr
     assert calls == [
+        "-m fettle.release_conditions --root .",
+        "-m fettle.quality_ratchet types --policy .github/quality-ratchet.json",
         "assurance begin --session release-test --root . --json",
         "verify --full",
         "ledger anchor",
@@ -98,13 +107,22 @@ def test_preflight_executes_all_stages_in_order(tmp_path):
     ]
 
 
+def test_preflight_forwards_tag_release_version_to_shared_condition_check(tmp_path):
+    result, calls = _run_preflight(tmp_path, release_version="1.15.0")
+
+    assert result.returncode == 0, result.stderr
+    assert calls[0] == "-m fettle.release_conditions --root . --expected-version 1.15.0"
+
+
 def test_preflight_stops_after_failure_and_closes_visible_stage(tmp_path):
     result, calls = _run_preflight(tmp_path, failing_stage="verify --full")
 
     assert result.returncode == 17
     assert calls == [
+        "-m fettle.release_conditions --root .",
+        "-m fettle.quality_ratchet types --policy .github/quality-ratchet.json",
         "assurance begin --session release-test --root . --json",
         "verify --full",
     ]
     assert "Verify full behavior failed" in result.stderr
-    assert result.stdout.count("::endgroup::") == 2
+    assert result.stdout.count("::endgroup::") == 4

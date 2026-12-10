@@ -17,11 +17,14 @@ if [[ -e "$FETTLE_STATE_DIR" ]] && [[ -n "$(find "$FETTLE_STATE_DIR" -mindepth 1
 fi
 mkdir -p "$FETTLE_STATE_DIR"
 
+CAPSULE_STATE_ROOT=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/fettle-release-capsule.XXXXXX")
+trap 'rm -rf "$CAPSULE_STATE_ROOT"' EXIT
+
 export FETTLE_ASSESSMENT_ID="$ASSESSMENT_ID"
 export FETTLE_ASSESSMENT_NONCE
 FETTLE_ASSESSMENT_NONCE=$(python -c 'import secrets; print(secrets.token_hex(32))')
 export FETTLE_POLICY_CAPSULE
-FETTLE_POLICY_CAPSULE=$(python - <<'PY'
+FETTLE_POLICY_CAPSULE=$(FETTLE_STATE_DIR="$CAPSULE_STATE_ROOT" python - <<'PY'
 from fettle.config import load_config
 from fettle.policy_capsule import write_capsule
 
@@ -49,6 +52,14 @@ run_stage() {
   return "$status"
 }
 
+RELEASE_CONDITION_ARGS=(--root .)
+if [[ -n "${RELEASE_VERSION:-}" ]]; then
+  RELEASE_CONDITION_ARGS+=(--expected-version "$RELEASE_VERSION")
+fi
+run_stage "Check commit release conditions" \
+  python -m fettle.release_conditions "${RELEASE_CONDITION_ARGS[@]}"
+run_stage "Check critical type ratchet" \
+  python -m fettle.quality_ratchet types --policy .github/quality-ratchet.json
 run_stage "Begin Assurance assessment" \
   fettle assurance begin --session "$ASSESSMENT_ID" --root . --json
 run_stage "Verify full behavior" fettle verify --full

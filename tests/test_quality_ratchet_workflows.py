@@ -22,10 +22,20 @@ def _release_candidate_script() -> str:
     return (ROOT / "scripts" / "release_candidate.sh").read_text(encoding="utf-8")
 
 
+def _release_preflight_script() -> str:
+    return (ROOT / "scripts" / "release_preflight.sh").read_text(encoding="utf-8")
+
+
 def test_ci_and_release_use_the_same_quality_ratchet_policy_and_verifier():
     ci_workflow = _workflow("ci.yml")
     ci = _scripts(ci_workflow)
-    release = _scripts(_workflow("release.yml")) + "\n" + _release_candidate_script()
+    release = (
+        _scripts(_workflow("release.yml"))
+        + "\n"
+        + _release_candidate_script()
+        + "\n"
+        + _release_preflight_script()
+    )
     command = "python -m fettle.quality_ratchet"
     policy = ".github/quality-ratchet.json"
 

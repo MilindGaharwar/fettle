@@ -37,55 +37,25 @@ jobs:
             exit 1
           fi
 
-      - name: Verify authored release notes
-        run: test -f "docs/engagement/${GITHUB_REF_NAME}-release-notes.md"
-
-      - name: Typecheck hardened trust boundaries
-        run: |
-          python -m pip install --quiet mypy==2.3.0
-          python -m fettle.quality_ratchet types --policy .github/quality-ratchet.json
-
       - name: Verify production Assurance policy
         # Provisional safety bound. Q1 finalizes this from the complete
         # GitHub-hosted rehearsal measurement before release authorization.
         timeout-minutes: 30
         env:
           FETTLE_STATE_DIR: ${{ runner.temp }}/fettle-release-assessment
+          RELEASE_VERSION: ${{ github.ref_name }}
         run: |
-          python -m pip install --quiet pytest==9.1.1 ruff==0.15.20 semgrep==1.168.0 pyyaml==6.0.3
+          python -m pip install --quiet mypy==2.3.0 pytest==9.1.1 ruff==0.15.20 semgrep==1.168.0 pyyaml==6.0.3
           python -m pip install --quiet -e .
-          bash scripts/release_preflight.sh "release-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          RELEASE_VERSION="${RELEASE_VERSION#v}" \
+            bash scripts/release_preflight.sh "release-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 
       - name: Verify exact commit CI succeeded
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TARGET_SHA=$(git rev-parse "${GITHUB_REF_NAME}^{}")
-          for attempt in $(seq 1 80); do
-            RUN=$(gh api -X GET \
-              "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=$TARGET_SHA&event=push&per_page=10" \
-              --jq '.workflow_runs[0] // empty')
-            if [ -z "$RUN" ]; then
-              echo "Waiting for CI run for $TARGET_SHA ($attempt/80)"
-              sleep 15
-              continue
-            fi
-            STATUS=$(jq -r '.status' <<<"$RUN")
-            CONCLUSION=$(jq -r '.conclusion // ""' <<<"$RUN")
-            URL=$(jq -r '.html_url' <<<"$RUN")
-            if [ "$STATUS" = "completed" ]; then
-              if [ "$CONCLUSION" = "success" ]; then
-                echo "Exact commit CI succeeded: $URL"
-                exit 0
-              fi
-              echo "::error::Exact commit CI concluded $CONCLUSION: $URL"
-              exit 1
-            fi
-            echo "Waiting for CI run $URL ($STATUS, $attempt/80)"
-            sleep 15
-          done
-          echo "::error::Timed out waiting for CI success for $TARGET_SHA"
-          exit 1
+          bash scripts/require_exact_ci.sh "$TARGET_SHA" --require-main
 
   build:
     needs: preflight
@@ -269,9 +239,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           NOTES="docs/engagement/${GITHUB_REF_NAME}-release-notes.md"
-          if [ ! -f "$NOTES" ]; then
-            echo "::error::Missing authored release notes: $NOTES"
-            exit 1
-          fi
           gh release create "$GITHUB_REF_NAME" dist/* sbom/* \
             --verify-tag --notes-file "$NOTES"

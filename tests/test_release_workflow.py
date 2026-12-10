@@ -78,8 +78,9 @@ def test_release_preflight_blocks_build_and_publish():
 
     assert "preflight:" in workflow
     assert "Verify exact commit CI succeeded" in workflow
-    assert "head_sha=$TARGET_SHA" in workflow
-    assert "conclusion" in workflow
+    assert 'scripts/require_exact_ci.sh "$TARGET_SHA"' in workflow
+    assert "head_sha=$TARGET_SHA" in EXACT_CI_SCRIPT.read_text(encoding="utf-8")
+    assert "CONCLUSION" in EXACT_CI_SCRIPT.read_text(encoding="utf-8")
     assert "build:\n    needs: preflight" in workflow
     assert "host-evidence:\n    needs: build" in workflow
     assert "publish:\n    needs: host-evidence" in workflow
@@ -109,7 +110,7 @@ def test_commit_judgeable_release_conditions_exist_only_in_shared_preflight():
     ci = CI_WORKFLOW.read_text(encoding="utf-8")
     rehearsal = REHEARSAL_WORKFLOW.read_text(encoding="utf-8")
     preflight = PREFLIGHT_SCRIPT.read_text(encoding="utf-8")
-    shared_check = "python -m fettle.release_conditions --root ."
+    shared_check = 'python -m fettle.release_conditions "${RELEASE_CONDITION_ARGS[@]}"'
 
     assert preflight.count(shared_check) == 1
     assert "scripts/release_preflight.sh" in release
@@ -117,12 +118,28 @@ def test_commit_judgeable_release_conditions_exist_only_in_shared_preflight():
     assert "scripts/release_preflight.sh" in rehearsal
     for forbidden in (
         "Verify authored release notes",
-        "docs/engagement/${GITHUB_REF_NAME}-release-notes.md",
+        'test -f "docs/engagement/${GITHUB_REF_NAME}-release-notes.md"',
+        "Missing authored release notes",
         "CITATION.cff",
         "CHANGELOG.md",
         "fettle/__init__.py",
     ):
         assert forbidden not in release
+
+    workflow = yaml.safe_load(release)
+    run_steps = {
+        step["name"]: step["run"]
+        for step in workflow["jobs"]["preflight"]["steps"]
+        if "run" in step
+    }
+    assert set(run_steps) == {
+        "Verify tag matches package version",
+        "Verify production Assurance policy",
+        "Verify exact commit CI succeeded",
+    }
+    assert "scripts/release_preflight.sh" in run_steps["Verify production Assurance policy"]
+    assert "scripts/require_exact_ci.sh" in run_steps["Verify exact commit CI succeeded"]
+    assert "GITHUB_REF_NAME" in run_steps["Verify tag matches package version"]
 
 
 def test_release_checklist_names_every_shared_commit_condition():
@@ -130,7 +147,8 @@ def test_release_checklist_names_every_shared_commit_condition():
 
     assert "shared commit-condition check" in checklist
     assert "authored release notes" in checklist
-    assert "`pyproject.toml`, `fettle/__init__.py`, and `CITATION.cff`" in checklist
+    assert "versions agree across `pyproject.toml`, `fettle/__init__.py`, and" in checklist
+    assert "`CITATION.cff`" in checklist
     assert "dated matching top `CHANGELOG.md` heading" in checklist
 
 
@@ -139,9 +157,103 @@ def test_release_and_main_rehearsal_share_exact_commit_ci_check():
     rehearsal = REHEARSAL_WORKFLOW.read_text(encoding="utf-8")
 
     assert EXACT_CI_SCRIPT.exists()
-    assert 'scripts/require_exact_ci.sh "$TARGET_SHA"' in release
-    assert 'scripts/require_exact_ci.sh "$EXPECTED_SHA" --if-current-main' in rehearsal
+    assert 'scripts/require_exact_ci.sh "$TARGET_SHA" --require-main' in release
+    assert 'scripts/require_exact_ci.sh "$EXPECTED_SHA" --if-main' in rehearsal
     assert "head_sha=$TARGET_SHA" in EXACT_CI_SCRIPT.read_text(encoding="utf-8")
+    assert "branch=main" in EXACT_CI_SCRIPT.read_text(encoding="utf-8")
+    assert '.head_branch == "main"' in EXACT_CI_SCRIPT.read_text(encoding="utf-8")
+    assert 'merge-base --is-ancestor "$TARGET_SHA" refs/remotes/origin/main' in (
+        EXACT_CI_SCRIPT.read_text(encoding="utf-8")
+    )
+
+
+def _exact_ci_repository(tmp_path: Path) -> tuple[Path, str, str]:
+    repository = tmp_path / "repo"
+    repository.mkdir()
+    subprocess.run(["git", "init", "-q", str(repository)], check=True)
+    subprocess.run(
+        ["git", "-C", str(repository), "config", "user.email", "test@fettle.invalid"],
+        check=True,
+    )
+    subprocess.run(
+        ["git", "-C", str(repository), "config", "user.name", "Fettle Test"],
+        check=True,
+    )
+    (repository / "candidate").write_text("first\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repository), "add", "candidate"], check=True)
+    subprocess.run(["git", "-C", str(repository), "commit", "-qm", "first"], check=True)
+    first = subprocess.check_output(
+        ["git", "-C", str(repository), "rev-parse", "HEAD"], text=True,
+    ).strip()
+    (repository / "candidate").write_text("second\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repository), "commit", "-qam", "second"], check=True)
+    second = subprocess.check_output(
+        ["git", "-C", str(repository), "rev-parse", "HEAD"], text=True,
+    ).strip()
+    return repository, first, second
+
+
+def test_exact_ci_rejects_commit_not_contained_in_main(tmp_path):
+    repository, main_commit, audit_only_commit = _exact_ci_repository(tmp_path)
+    subprocess.run(
+        ["git", "-C", str(repository), "update-ref", "refs/remotes/origin/main", main_commit],
+        check=True,
+    )
+
+    result = subprocess.run(
+        ["bash", str(EXACT_CI_SCRIPT), audit_only_commit, "--require-main"],
+        cwd=repository,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 2
+    assert "is not contained in current main" in result.stderr
+
+
+def test_exact_ci_checks_older_commit_still_contained_in_advanced_main(tmp_path):
+    repository, candidate_commit, advanced_main = _exact_ci_repository(tmp_path)
+    subprocess.run(
+        ["git", "-C", str(repository), "update-ref", "refs/remotes/origin/main", advanced_main],
+        check=True,
+    )
+    commands = tmp_path / "bin"
+    commands.mkdir()
+    gh = commands / "gh"
+    gh.write_text(
+        "#!/usr/bin/env bash\n"
+        "cat <<'JSON'\n"
+        '{"id":1,"status":"completed","conclusion":"success",'
+        '"html_url":"https://example.invalid/run/1","head_branch":"main"}\n'
+        "JSON\n",
+        encoding="utf-8",
+    )
+    gh.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{commands}:{os.environ['PATH']}",
+        "GH_TOKEN": "test-token",
+        "GITHUB_REPOSITORY": "owner/repository",
+    }
+
+    result = subprocess.run(
+        ["bash", str(EXACT_CI_SCRIPT), candidate_commit, "--if-main"],
+        cwd=repository,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "Exact commit CI succeeded" in result.stdout
+
+
+def test_rehearsal_passes_candidate_version_to_shared_release_conditions():
+    rehearsal = REHEARSAL_WORKFLOW.read_text(encoding="utf-8")
+
+    assert "RELEASE_VERSION=$(python -c" in rehearsal
+    assert "export RELEASE_VERSION" in rehearsal
+    assert 'bash scripts/release_preflight.sh "rehearsal-' in rehearsal
 
 
 def test_release_and_rehearsal_share_type_ratchet_through_preflight():
@@ -158,7 +270,7 @@ def test_release_rehearsal_has_no_publish_authority_or_mechanism():
     workflow = yaml.load(workflow_text, Loader=yaml.BaseLoader)
 
     assert workflow["on"]["workflow_dispatch"]
-    assert workflow.get("permissions") == {"contents": "read"}
+    assert workflow.get("permissions") == {"actions": "read", "contents": "read"}
     allowed_actions = {
         f"actions/checkout@{NODE24_ACTIONS['actions/checkout']}",
         f"actions/setup-python@{NODE24_ACTIONS['actions/setup-python']}",
@@ -166,15 +278,17 @@ def test_release_rehearsal_has_no_publish_authority_or_mechanism():
         f"actions/download-artifact@{NODE24_ACTIONS['actions/download-artifact']}",
     }
     for job in workflow["jobs"].values():
-        assert job.get("permissions", {"contents": "read"}) == {"contents": "read"}
+        assert job.get("permissions", workflow["permissions"]) == workflow["permissions"]
         assert "environment" not in job
         for step in job["steps"]:
             if "uses" in step:
                 assert step["uses"] in allowed_actions
-            assert not any(
-                key.upper().endswith(("TOKEN", "PASSWORD", "SECRET", "API_KEY"))
-                for key in step.get("env", {})
-            )
+            sensitive = {
+                key: value
+                for key, value in step.get("env", {}).items()
+                if key.upper().endswith(("TOKEN", "PASSWORD", "SECRET", "API_KEY"))
+            }
+            assert sensitive in ({}, {"GH_TOKEN": "${{ github.token }}"})
     assert "environment" not in workflow_text
     assert "id-token: write" not in workflow_text
     assert "packages: write" not in workflow_text

@@ -27,10 +27,17 @@ assumed.
 - [ ] `uv run ruff check fettle tests` clean.
 - [ ] `uv run fettle check --changed` clean.
 - [ ] Completion evidence valid (`uv run fettle completion validate`).
+- [ ] The shared commit-condition check passes: authored release notes exist;
+      versions agree across `pyproject.toml`, `fettle/__init__.py`, and
+      `CITATION.cff`; and the dated matching top `CHANGELOG.md` heading names
+      that version. A top `Unreleased` heading makes these release-only
+      conditions not applicable in ordinary CI. A tag-triggered release supplies
+      its expected version, so `Unreleased` can never bypass these conditions.
 - [ ] The shared production preflight passes. CI and `release.yml` both invoke
       `scripts/release_preflight.sh` with a fresh isolated `FETTLE_STATE_DIR`
       and unique assessment ID. The script resolves one strict effective
-      policy into a complete capsule before `fettle assurance begin`, then
+      policy into a complete capsule in a separate ephemeral root before
+      `fettle assurance begin`, then
       keeps that capsule unchanged through full verification, security review,
       ledger anchoring, and production Assurance. Do not unset
       `FETTLE_POLICY_CAPSULE` between those stages.
@@ -73,8 +80,8 @@ assumed.
 
 ## 5. Tag and publish
 
-- [ ] Authored release notes exist at
-      `docs/engagement/v<X.Y.Z>-release-notes.md` before creating the tag.
+- [ ] Reconfirm the shared commit-condition check passed on the exact merged
+      commit before creating the tag.
 - [ ] `git tag v<X.Y.Z> origin/main && git push origin v<X.Y.Z>` — the
       `release.yml` workflow builds the wheel, generates SLSA provenance +
       CycloneDX SBOM, and publishes via PyPI Trusted Publishing.

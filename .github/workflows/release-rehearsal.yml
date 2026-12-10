@@ -9,6 +9,7 @@ on:
         type: string
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
@@ -37,13 +38,22 @@ jobs:
 
       - name: Install pinned preflight tools
         run: |
-          python -m pip install --quiet pytest==9.1.1 ruff==0.15.20 semgrep==1.168.0 pyyaml==6.0.3
+          python -m pip install --quiet mypy==2.3.0 pytest==9.1.1 ruff==0.15.20 semgrep==1.168.0 pyyaml==6.0.3
           python -m pip install --quiet -e .
 
       - name: Run unified production preflight
         env:
           FETTLE_STATE_DIR: ${{ runner.temp }}/fettle-release-assessment
-        run: bash scripts/release_preflight.sh "rehearsal-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+        run: |
+          RELEASE_VERSION=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          export RELEASE_VERSION
+          bash scripts/release_preflight.sh "rehearsal-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+
+      - name: Verify exact commit CI succeeded when rehearsing current main
+        env:
+          EXPECTED_SHA: ${{ inputs.commit }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/require_exact_ci.sh "$EXPECTED_SHA" --if-main
 
   build:
     needs: preflight
