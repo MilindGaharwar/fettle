@@ -58,6 +58,15 @@ def test_preflight_requires_fresh_explicit_state_and_assessment_identity():
     assert "unset OPENCODE_SESSION_ID" not in script
 
 
+def test_suite_does_not_inherit_release_assessment_context():
+    assert {
+        "FETTLE_STATE_DIR",
+        "FETTLE_POLICY_CAPSULE",
+        "FETTLE_ASSESSMENT_ID",
+        "FETTLE_ASSESSMENT_NONCE",
+    }.isdisjoint(os.environ)
+
+
 def _run_preflight(
     tmp_path: Path, *, failing_stage: str = "", release_version: str = "",
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:

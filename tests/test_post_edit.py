@@ -15,7 +15,6 @@ SCRIPT = os.path.join(PLUGIN_DIR, "scripts", "post_edit.py")
 FIXTURES = os.path.join(PLUGIN_DIR, "tests", "fixtures")
 
 ENV_BASE = {
-    **os.environ,
     "PATH": os.path.expanduser("~/.local/bin") + ":" + os.environ.get("PATH", ""),
     "CLAUDE_PLUGIN_ROOT": PLUGIN_DIR,
 }
@@ -23,7 +22,7 @@ ENV_BASE = {
 
 def run_hook(stdin_data: dict, extra_env: dict | None = None, cwd: str | None = None):
     """Run post_edit.py with the given stdin JSON and return (stdout, stderr, returncode)."""
-    env = {**ENV_BASE, **(extra_env or {})}
+    env = {**os.environ, **ENV_BASE, **(extra_env or {})}
     if cwd and "FETTLE_TRACE_DIR" not in env:
         env["FETTLE_TRACE_DIR"] = os.path.join(cwd, ".fettle")
     proc = subprocess.run(
