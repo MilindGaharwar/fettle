@@ -49,6 +49,8 @@ assumed.
 
 ## 4. Tag and publish
 
+- [ ] Authored release notes exist at
+      `docs/engagement/v<X.Y.Z>-release-notes.md` before creating the tag.
 - [ ] `git tag v<X.Y.Z> origin/main && git push origin v<X.Y.Z>` — the
       `release.yml` workflow builds the wheel, generates SLSA provenance +
       CycloneDX SBOM, and publishes via PyPI Trusted Publishing.
