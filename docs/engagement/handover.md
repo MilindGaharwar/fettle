@@ -4,7 +4,7 @@ Kept current by the implementing agent in every pull request it opens. It
 tells a reviewer or a new session what waits and in what order. No private
 paths. The format is fixed by the [operating model](../operating-model.md).
 
-Last updated: 2026-12-11, after the first `v1.15.0` publication attempt.
+Last updated: 2026-12-12, after manual completion of `v1.15.0`.
 
 ## Merged recently
 
@@ -16,6 +16,15 @@ Last updated: 2026-12-11, after the first `v1.15.0` publication attempt.
   `13m05s`.
 - Annotated tag `v1.15.0` (object `45c8fc8`) points to `a93f902`. The authorised
   one-time tag move is consumed.
+- `v1.15.0` is published on
+  [PyPI](https://pypi.org/project/finefettle/1.15.0/) and as a
+  [GitHub release](https://github.com/MilindGaharwar/fettle/releases/tag/v1.15.0).
+  Workflow run `48781397733` attempt 3 published the distributions. Its public
+  canary failed because it installed the wheel with `--no-deps`; the skipped
+  public governance canary and GitHub release were completed manually after the
+  public artifacts, attestations, clean installation, both launch modes, and
+  demo passed. The retained evidence is in
+  [`docs/reviews/2026-12-12/v1.15.0-manual-completion.md`](../reviews/2026-12-12/v1.15.0-manual-completion.md).
 
 ## Waiting at pre-review
 
@@ -58,17 +67,13 @@ Last updated: 2026-12-11, after the first `v1.15.0` publication attempt.
 
 ## Blocked
 
-- Release run `48781397733` passed preflight, build, and host evidence, then its
-  publish attempts failed during an externally confirmed Sigstore Rekor outage
-  with HTTP 500. Nothing is published; PyPI has no `1.15.0`. The reviewer owns
-  every rerun. Do not rerun, move or recreate the tag, change `release.yml`, or
-  disable attestations.
 - Process defect: the checklist's provisional 30-minute preflight-timeout line
   was not closed before tagging after the `13m05s` hosted measurement. The Q1
   follow-up records this; it does not authorise a timeout change.
 
 ## Next three items
 
-Obtain exact-tree approval and merge this release-record/queue PR; then submit
-Q19 and Q20 one at a time after exact-tree pre-review. Present Q21's shadow-only
-tree for review without promoting it. Q22 remains blocked.
+Merge this release-record/queue PR after its current-tree checks pass; then
+correct Q19 and Q20 from their review returns and submit them one at a time only
+after new exact-tree pre-review passes. Keep Q21 local and unreviewed. Q22
+remains blocked.

@@ -24,11 +24,14 @@ authorised), **needs design** (waits for the reviewer's acceptance contract).
 
 ## Q1. Release readiness as a check
 
-- Status: merged at `a93f902`; the exact commit rehearsal passed. Annotated tag
-  `v1.15.0` (object `45c8fc8`) points to that commit. Release run
-  `48781397733` passed preflight, build, and host evidence, then its two publish
-  attempts failed when the external Sigstore Rekor service returned HTTP 500.
-  PyPI has no `1.15.0`; nothing is published. The reviewer owns all reruns.
+- Status: merged at `a93f902` and published as `v1.15.0`. The exact-commit
+  rehearsal passed. Annotated tag object `45c8fc8` points to that commit.
+  Workflow run `48781397733` attempt 3 published the wheel and sdist, then its
+  public canary failed because the demo installation omitted declared
+  dependencies. The skipped installed-governance canary and GitHub release were
+  completed manually after all recovery gates passed. Evidence and public URLs
+  are in
+  [`docs/reviews/2026-12-12/v1.15.0-manual-completion.md`](../reviews/2026-12-12/v1.15.0-manual-completion.md).
 - Why: release R1 failed after its tag was pushed because a required
   release-notes file was missing; no earlier check looked for it.
 - Deliver: one script holding every release condition that can be judged from
@@ -39,10 +42,11 @@ authorised), **needs design** (waits for the reviewer's acceptance contract).
   released commit; a test fails if `release.yml` gains a commit-judgeable gate
   outside the script or if the release checklist omits one of its conditions;
   a rehearsal run is green on current `main`.
-- Publication remains open. When the reviewer reports it published, verify the
-  PyPI wheel and sdist, clean `pipx` installation in an empty home in console
-  and `python -m` modes, GitHub notes and artifacts, public canary, and
-  attestations; record URLs, close Q1, and run completion validation.
+- Publication verification is complete: the PyPI wheel and sdist, clean `pipx`
+  installation in an empty home, console and `python -m` modes, both demos,
+  GitHub notes and artifacts, public governance canary, and both PyPI
+  attestations passed. Q1 closes when strict completion validation passes on the
+  merged record.
 
 ### Q1 follow-up. Close the measured preflight-timeout decision
 
