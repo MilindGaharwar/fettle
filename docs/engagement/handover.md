@@ -28,12 +28,13 @@ Last updated: 2026-12-11, after the first `v1.15.0` publication attempt.
   Engine/workflow suite: 535 passed, 3 skipped; repository suite: 5,687 passed,
   23 skipped; built-wheel and final gates pass. It awaits independent exact-tree
   pre-review.
-- Q21 fail-closed contextual-coverage shadow seams are complete locally on
-  unpushed branch `q21/line-coverage-narrowing`, commit `9d90bec`, tree
-  `b563f93`. The mutation-engine suite passed 366 tests and repository suite
-  passed 5,681 tests with 23 skipped. No active selection, workflow, dependency,
-  topology, threshold, timeout or configuration changed; the 500-mutant
-  five-file paired experiment remains required before promotion.
+- Q21 fail-closed contextual-coverage shadow seams are PRE-REVIEW READY locally
+  on unpushed branch `q21/line-coverage-narrowing`, commit `f6ab52e`, tree
+  `b1c9a7f`. The mutation-engine suite passed 371 tests and repository suite
+  passed 5,686 tests with 23 skipped; built-wheel and final gates pass. No
+  active selection, workflow, dependency, topology, threshold, timeout or
+  configuration changed. The 500-mutant five-file paired experiment remains
+  required before promotion.
 - Bounded loop-feeding test doubles — stale after `main` moved; rebase required
   before review. Branch `test/bound-loop-doubles`, commit
   `1a28c8f7782ef158203e2b61e25f1995eef2d1b4`, tree
