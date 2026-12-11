@@ -37,9 +37,19 @@ Last updated: 2026-12-12, after Q19 exact-head CI diagnosed shallow history.
   final evidence-complete exact-tree run and independent pre-review before
   another push.
 - Q20 same-pull-request passing-shard reuse remains local on branch
-  `q20/pr-shard-reuse`, commit `161429f`, tree `d63c1f3`, stacked on the last
-  reviewed Q19 commit. It must be rebased after Q19's correction, then receive
-  fresh exact-tree evidence and independent pre-review before push.
+  `q20/pr-shard-reuse`, commit `747fe60`, tree `4a45c60`, stacked on Q19's
+  additive reviewed commit `aee5294`. Its final-stacked workflow/mutation module
+  suite passed 575 tests with 3 skipped. Its first frozen final-stack run passed
+  5,727 tests with 23 skipped plus wheel and completion gates, but independent
+  review returned it because failed-run raw fallback accepted copied successful
+  `reuse_provenance`. The local correction rejects pre-chained reports from
+  failed candidates. Its first corrected frozen tree passed 576 module tests
+  with 3 skipped and 5,728 repository tests with 23 skipped plus wheel and final
+  gates, but re-review found that explicit null provenance was treated as
+  absent. The second correction rejects the field by presence and needs fresh
+  exact-tree gates and independent pre-review. Its first frozen run passed 579
+  module tests with 3 skipped and 5,731 repository tests with 23 skipped plus
+  wheel and final gates; the evidence-complete rerun remains.
 
 ## Waiting at pre-review
 

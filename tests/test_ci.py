@@ -2037,7 +2037,7 @@ def test_pr_advisory_reuse_is_digest_bound_and_advisory_only():
     aggregate = parsed["jobs"]["aggregate"]
     source = next(
         step for step in prepare["steps"]
-        if step.get("name") == "Find successful advisory sources"
+        if step.get("name") == "Find terminal same-PR advisory sources"
     )
     reuse = next(
         step for step in prepare["steps"]
@@ -2045,8 +2045,8 @@ def test_pr_advisory_reuse_is_digest_bound_and_advisory_only():
     )
 
     assert parsed["permissions"]["actions"] == "read"
-    assert "status=success" in source["run"]
-    assert "pull_requests" not in source["run"]
+    assert "status=completed" in source["run"]
+    assert "--pull-request-number" in source["run"]
     download = next(
         step for step in prepare["steps"]
         if step.get("name") == "Download retained advisory candidate"
@@ -2055,6 +2055,7 @@ def test_pr_advisory_reuse_is_digest_bound_and_advisory_only():
     assert "--pattern" not in download["run"]
     assert "--prepare-advisory-reuse" in reuse["run"]
     assert "--reuse-candidates-index" in reuse["run"]
+    assert "--reuse-pull-request-number" in reuse["run"]
     assert prepare["outputs"]["matrix"] == "${{ steps.projection.outputs.matrix }}"
     assert prepare["outputs"]["reused_shards"] == "${{ steps.reuse.outputs.reused_shards }}"
     assert "matrix != '{\"shard\":[]}'" in shard["if"]
@@ -2145,23 +2146,107 @@ def test_pr_advisory_serializes_matrices_from_real_api_responses(tmp_path):
     assert retained["active_run_ids"] == ["10"]
 
 
-def test_pr_advisory_source_discovery_ignores_empty_pull_requests(tmp_path):
+def test_pr_advisory_source_discovery_preserves_success_and_binds_failed_run(tmp_path):
     script = Path(PLUGIN_DIR) / ".github/scripts/mutation_advisory_runs.py"
     response = tmp_path / "runs.json"
-    response.write_text(json.dumps({"workflow_runs": [{
-        "id": 40436182206, "status": "completed", "conclusion": "success",
-        "run_attempt": 1, "run_started_at": "2026-10-27T02:03:19Z", "pull_requests": [],
-    }]}))
+    response.write_text(json.dumps({"workflow_runs": [
+        {
+            "id": 40436182206, "status": "completed", "conclusion": "success",
+            "run_attempt": 1, "run_started_at": "2026-10-27T02:03:19Z",
+            "pull_requests": [{"number": 42}],
+        },
+        {
+            "id": 40436182207, "status": "completed", "conclusion": "failure",
+            "run_attempt": 2, "run_started_at": "2026-10-28T02:03:19Z",
+            "pull_requests": [{"number": 42}],
+        },
+        {
+            "id": 40436182208, "status": "completed", "conclusion": "success",
+            "run_attempt": 1, "run_started_at": "2026-10-29T02:03:19Z",
+            "pull_requests": [],
+        },
+        {
+            "id": 40436182209, "status": "completed", "conclusion": "success",
+            "run_attempt": 1, "run_started_at": "2026-10-30T02:03:19Z",
+            "pull_requests": [{"number": 41}],
+        },
+    ]}))
     result = subprocess.run([
         sys.executable, str(script), "candidates", "--runs", str(response),
-        "--current-run-id", "999", "--output", str(tmp_path / "candidates.json"),
+        "--current-run-id", "999", "--pull-request-number", "42",
+        "--output", str(tmp_path / "candidates.json"),
     ], capture_output=True, text=True)
 
     assert result.returncode == 0, result.stderr
-    assert json.loads((tmp_path / "candidates.json").read_text())["candidates"] == [{
-        "run_id": "40436182206", "run_attempt": "1",
-        "run_started_at": "2026-10-27T02:03:19Z",
-    }]
+    assert json.loads((tmp_path / "candidates.json").read_text())["candidates"] == [
+        {
+            "run_id": "40436182209", "run_attempt": "1",
+            "run_started_at": "2026-10-30T02:03:19Z",
+            "pull_request_number": None, "run_conclusion": "success",
+        },
+        {
+            "run_id": "40436182208", "run_attempt": "1",
+            "run_started_at": "2026-10-29T02:03:19Z",
+            "pull_request_number": None, "run_conclusion": "success",
+        },
+        {
+            "run_id": "40436182207", "run_attempt": "2",
+            "run_started_at": "2026-10-28T02:03:19Z",
+            "pull_request_number": 42, "run_conclusion": "failure",
+        },
+        {
+            "run_id": "40436182206", "run_attempt": "1",
+            "run_started_at": "2026-10-27T02:03:19Z",
+            "pull_request_number": None, "run_conclusion": "success",
+        },
+    ]
+
+
+def test_pr_advisory_source_discovery_rejects_malformed_failed_pull_request(tmp_path):
+    script = Path(PLUGIN_DIR) / ".github/scripts/mutation_advisory_runs.py"
+    response = tmp_path / "runs.json"
+    response.write_text(json.dumps({"workflow_runs": [{
+        "id": 40436182206, "status": "completed", "conclusion": "failure",
+        "run_attempt": 1, "run_started_at": "2026-10-27T02:03:19Z",
+        "pull_requests": [{"number": 42}, "malformed"],
+    }]}))
+    output = tmp_path / "candidates.json"
+
+    missing = subprocess.run([
+        sys.executable, str(script), "candidates", "--runs", str(response),
+        "--current-run-id", "999", "--output", str(output),
+    ], capture_output=True, text=True)
+    assert missing.returncode == 2
+    assert json.loads(output.read_text())["passed"] is False
+
+    malformed = subprocess.run([
+        sys.executable, str(script), "candidates", "--runs", str(response),
+        "--current-run-id", "999", "--pull-request-number", "42",
+        "--output", str(output),
+    ], capture_output=True, text=True)
+    assert malformed.returncode == 0
+    assert json.loads(output.read_text())["candidates"] == []
+
+
+@pytest.mark.parametrize("number", [True, "42", 42.0, 0, -1])
+def test_pr_advisory_source_discovery_rejects_non_integer_failed_pr(number, tmp_path):
+    script = Path(PLUGIN_DIR) / ".github/scripts/mutation_advisory_runs.py"
+    response = tmp_path / "runs.json"
+    response.write_text(json.dumps({"workflow_runs": [{
+        "id": 40436182206, "status": "completed", "conclusion": "failure",
+        "run_attempt": 1, "run_started_at": "2026-10-27T02:03:19Z",
+        "pull_requests": [{"number": number}],
+    }]}))
+    output = tmp_path / "candidates.json"
+
+    result = subprocess.run([
+        sys.executable, str(script), "candidates", "--runs", str(response),
+        "--current-run-id", "999", "--pull-request-number", "42",
+        "--output", str(output),
+    ], capture_output=True, text=True)
+
+    assert result.returncode == 0
+    assert json.loads(output.read_text())["candidates"] == []
 
 
 def test_pr_advisory_essential_artifacts_outlive_maximum_lifecycle():

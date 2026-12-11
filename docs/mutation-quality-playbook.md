@@ -98,6 +98,12 @@ polyglot adapters do not imply polyglot mutation support.
   terminal outcomes. Run authoritative calibrations sequentially.
 - Advisory pull-request aggregates are always qualification-ineligible, even
   when all changed-scope shards pass.
+- A terminal failed pull-request workflow may supply an independently validated
+  completed passing shard from an earlier run of the same pull request. The
+  overall failure remains history. Failed, incomplete, timed-out, missing-pass,
+  duplicated, conflicting, cross-pull-request, or identity-incompatible shards
+  execute fresh. Reuse identity binds Python, mutmut, pytest, and test-runner
+  versions, and aggregation retains original source-run provenance.
 - `.github/mutation-observed-ledger.json` remains keyed by the earlier shard
   contents. Its projections are a known limitation after PR-only exclusions and
   remain owned by finding M7 in TR-8; do not rebuild or reinterpret the ledger.

@@ -39,27 +39,41 @@ def guard(paths: list[Path], current_run_id: str) -> dict:
     }
 
 
-def candidates(paths: list[Path], current_run_id: str) -> dict:
+def candidates(paths: list[Path], current_run_id: str, pull_request_number: int) -> dict:
+    if pull_request_number < 1:
+        raise ValueError("pull request number is malformed")
     selected = []
     for run in _runs(paths):
         run_id = str(run.get("id", ""))
         attempt = run.get("run_attempt")
         started = run.get("run_started_at")
+        pull_requests = run.get("pull_requests")
+        conclusion = run.get("conclusion")
+        failed_pr = (
+            isinstance(pull_requests, list)
+            and len(pull_requests) == 1
+            and isinstance(pull_requests[0], dict)
+            and type(pull_requests[0].get("number")) is int
+            and pull_requests[0].get("number") == pull_request_number
+        )
         if (
             run_id == current_run_id
             or run.get("status") != "completed"
-            or run.get("conclusion") != "success"
+            or conclusion not in {"success", "failure"}
             or not re.fullmatch(r"[1-9][0-9]*", run_id)
             or not isinstance(attempt, int)
             or isinstance(attempt, bool)
             or attempt < 1
             or not isinstance(started, str)
+            or (conclusion == "failure" and not failed_pr)
         ):
             continue
         selected.append({
             "run_id": run_id,
             "run_attempt": str(attempt),
             "run_started_at": started,
+            "pull_request_number": pull_request_number if conclusion == "failure" else None,
+            "run_conclusion": conclusion,
         })
     selected.sort(key=lambda item: item["run_started_at"], reverse=True)
     return {"schema_version": "1", "candidates": selected}
@@ -70,13 +84,14 @@ def main() -> int:
     parser.add_argument("mode", choices=("guard", "candidates"))
     parser.add_argument("--runs", type=Path, action="append", required=True)
     parser.add_argument("--current-run-id", required=True)
+    parser.add_argument("--pull-request-number", type=int)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     try:
         result = (
             guard(args.runs, args.current_run_id)
             if args.mode == "guard"
-            else candidates(args.runs, args.current_run_id)
+            else candidates(args.runs, args.current_run_id, args.pull_request_number or 0)
         )
     except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
         result = {"status": "unknown", "passed": False, "reason": str(exc)}
