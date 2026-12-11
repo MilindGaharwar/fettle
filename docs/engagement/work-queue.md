@@ -24,8 +24,11 @@ authorised), **needs design** (waits for the reviewer's acceptance contract).
 
 ## Q1. Release readiness as a check
 
-- Status: ready after release R1. Authorised 2026-12-10. First code item after
-  release R1.
+- Status: at pre-review 2026-12-10 after repair. Core assessment order, replay
+  protection, duplicate-begin refusal, nonce binding, root-wide isolation,
+  incident-exact commit conditions, and rehearsal parity are implemented in the
+  local candidate. No push is permitted before an independent pass of its exact
+  tree.
 - Why: release R1 failed after its tag was pushed because a required
   release-notes file was missing; no earlier check looked for it.
 - Deliver: one script holding every release condition that can be judged from

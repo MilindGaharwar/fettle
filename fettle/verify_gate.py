@@ -499,12 +499,16 @@ def _write_stamp(cwd: str, stamp: dict, config: dict) -> None:
         _write_bytes_atomic(Path(cwd) / EVIDENCE_RELPATH, artifact.to_bytes())
         stamp["canonical_evidence"] = _artifact_reference(artifact)
         stamp["canonical_observation_id"] = artifact.observation_id
-    except (OSError, TypeError, ValueError):
+    except (OSError, TypeError, ValueError) as exc:
         stamp.pop("canonical_evidence", None)
         stamp.pop("canonical_observation_id", None)
         stamp["ok"] = False
         stamp["canonical_evidence_error"] = "unavailable"
-        detail = "canonical evidence could not be persisted"
+        detail = (
+            str(exc)
+            if isinstance(exc, ValueError) and "FETTLE_ASSESSMENT_NONCE" in str(exc)
+            else "canonical evidence could not be persisted"
+        )
         stamp["error"] = "\n".join(filter(None, (str(stamp.get("error") or ""), detail)))
     path = Path(cwd) / STAMP_RELPATH
     try:
@@ -665,6 +669,34 @@ def _verification_artifact(cwd: str, stamp: dict, config: dict) -> EvidenceArtif
         result_state = str(stamp["result_state"])
     else:
         result_state = "tool_error"
+    payload = {
+        "exit_code": exit_code if isinstance(exit_code, int) else -1,
+        "scope": str(stamp.get("scope") or ""),
+        "tests": stamp.get("tests"),
+        "argv": (
+            [
+                portable_argv(list(record.get("argv") or []), cwd=cwd)
+                for record in stamp.get("workspaces", []) if isinstance(record, dict)
+            ]
+            if stamp.get("workspaces") else portable_argv(
+                list(stamp.get("argv") or []), cwd=cwd,
+            )
+        ),
+    }
+    assessment_id = os.environ.get("FETTLE_ASSESSMENT_ID", "").strip()
+    if assessment_id:
+        nonce = os.environ.get("FETTLE_ASSESSMENT_NONCE", "")
+        if len(nonce) != 64 or any(character not in "0123456789abcdef" for character in nonce):
+            raise ValueError(
+                "FETTLE_ASSESSMENT_NONCE must be a fresh 64-character lowercase hex value"
+            )
+        payload["assessment_id"] = assessment_id
+        payload["assessment_nonce_digest"] = "sha256:" + hashlib.sha256(
+            nonce.encode()
+        ).hexdigest()
+    observed_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+    if assessment_id:
+        payload["verification_observed_at"] = observed_at
     return EvidenceArtifact.create(
         kind="fettle.verify",
         producer={
@@ -683,21 +715,8 @@ def _verification_artifact(cwd: str, stamp: dict, config: dict) -> EvidenceArtif
         policy_digest=_policy_digest(config),
         scope_digest=_json_digest(_scope_projection(stamp)),
         observation_id="verify-" + uuid.uuid4().hex,
-        observed_at=datetime.now(UTC).isoformat().replace("+00:00", "Z"),
-        payload={
-            "exit_code": exit_code if isinstance(exit_code, int) else -1,
-            "scope": str(stamp.get("scope") or ""),
-            "tests": stamp.get("tests"),
-            "argv": (
-                [
-                    portable_argv(list(record.get("argv") or []), cwd=cwd)
-                    for record in stamp.get("workspaces", []) if isinstance(record, dict)
-                ]
-                if stamp.get("workspaces") else portable_argv(
-                    list(stamp.get("argv") or []), cwd=cwd,
-                )
-            ),
-        },
+        observed_at=observed_at,
+        payload=payload,
     )
 
 

@@ -11,7 +11,11 @@ import yaml
 
 WORKFLOW = Path(__file__).parent.parent / ".github" / "workflows" / "release.yml"
 CI_WORKFLOW = Path(__file__).parent.parent / ".github" / "workflows" / "ci.yml"
+REHEARSAL_WORKFLOW = Path(__file__).parent.parent / ".github" / "workflows" / "release-rehearsal.yml"
 ROOT = Path(__file__).parent.parent
+CANDIDATE_SCRIPT = ROOT / "scripts" / "release_candidate.sh"
+PREFLIGHT_SCRIPT = ROOT / "scripts" / "release_preflight.sh"
+EXACT_CI_SCRIPT = ROOT / "scripts" / "require_exact_ci.sh"
 
 NODE24_ACTIONS = {
     "actions/checkout": "3d3c42e5aac5ba805825da76410c181273ba90b1",
@@ -35,8 +39,7 @@ def test_candidate_host_evidence_gate_precedes_publish():
         step.get("run", "") for step in jobs["host-evidence"]["steps"]
         if isinstance(step, dict)
     )
-    assert "validate_candidate_evidence" in script
-    assert "python -S -" in script
+    assert "bash scripts/validate_candidate_host_evidence.sh" in script
 
 
 def test_candidate_host_evidence_validator_imports_without_site_packages():
@@ -75,8 +78,9 @@ def test_release_preflight_blocks_build_and_publish():
 
     assert "preflight:" in workflow
     assert "Verify exact commit CI succeeded" in workflow
-    assert "head_sha=$TARGET_SHA" in workflow
-    assert "conclusion" in workflow
+    assert 'scripts/require_exact_ci.sh "$TARGET_SHA"' in workflow
+    assert "head_sha=$TARGET_SHA" in EXACT_CI_SCRIPT.read_text(encoding="utf-8")
+    assert "CONCLUSION" in EXACT_CI_SCRIPT.read_text(encoding="utf-8")
     assert "build:\n    needs: preflight" in workflow
     assert "host-evidence:\n    needs: build" in workflow
     assert "publish:\n    needs: host-evidence" in workflow
@@ -86,19 +90,215 @@ def test_release_preflight_blocks_build_and_publish():
 
 def test_release_prerequisites_are_checked_before_publication():
     workflow = _workflow()
+    preflight = PREFLIGHT_SCRIPT.read_text(encoding="utf-8")
 
-    notes_check = workflow.index("Verify authored release notes")
     assurance_check = workflow.index("Verify production Assurance policy")
     publish = workflow.index("pypa/gh-action-pypi-publish")
-    assert notes_check < publish
     assert assurance_check < workflow.index("  build:") < publish
     assert workflow.index("pytest==9.1.1", assurance_check) < workflow.index(
-        "fettle verify --full", assurance_check,
+        "scripts/release_preflight.sh", assurance_check,
     )
-    assert "fettle verify --full" in workflow
-    assert "python -m fettle.security_review --path . --json" in workflow
-    assert "fettle ledger anchor" in workflow
-    assert "fettle assurance --policy production --json" in workflow
+    assert "fettle assurance begin" in preflight
+    assert "fettle verify --full" in preflight
+    assert "python -m fettle.security_review --path . --json" in preflight
+    assert "fettle ledger anchor" in preflight
+    assert "fettle assurance --policy production --json" in preflight
+
+
+def test_commit_judgeable_release_conditions_exist_only_in_shared_preflight():
+    release = _workflow()
+    ci = CI_WORKFLOW.read_text(encoding="utf-8")
+    rehearsal = REHEARSAL_WORKFLOW.read_text(encoding="utf-8")
+    preflight = PREFLIGHT_SCRIPT.read_text(encoding="utf-8")
+    shared_check = 'python -m fettle.release_conditions "${RELEASE_CONDITION_ARGS[@]}"'
+
+    assert preflight.count(shared_check) == 1
+    assert "scripts/release_preflight.sh" in release
+    assert "scripts/release_preflight.sh" in ci
+    assert "scripts/release_preflight.sh" in rehearsal
+    for forbidden in (
+        "Verify authored release notes",
+        'test -f "docs/engagement/${GITHUB_REF_NAME}-release-notes.md"',
+        "Missing authored release notes",
+        "CITATION.cff",
+        "CHANGELOG.md",
+        "fettle/__init__.py",
+    ):
+        assert forbidden not in release
+
+    workflow = yaml.safe_load(release)
+    run_steps = {
+        step["name"]: step["run"]
+        for step in workflow["jobs"]["preflight"]["steps"]
+        if "run" in step
+    }
+    assert set(run_steps) == {
+        "Verify tag matches package version",
+        "Verify production Assurance policy",
+        "Verify exact commit CI succeeded",
+    }
+    assert "scripts/release_preflight.sh" in run_steps["Verify production Assurance policy"]
+    assert "scripts/require_exact_ci.sh" in run_steps["Verify exact commit CI succeeded"]
+    assert "GITHUB_REF_NAME" in run_steps["Verify tag matches package version"]
+
+
+def test_release_checklist_names_every_shared_commit_condition():
+    checklist = (ROOT / "docs" / "RELEASE_CHECKLIST.md").read_text(encoding="utf-8")
+
+    assert "shared commit-condition check" in checklist
+    assert "authored release notes" in checklist
+    assert "versions agree across `pyproject.toml`, `fettle/__init__.py`, and" in checklist
+    assert "`CITATION.cff`" in checklist
+    assert "dated matching top `CHANGELOG.md` heading" in checklist
+
+
+def test_release_and_main_rehearsal_share_exact_commit_ci_check():
+    release = _workflow()
+    rehearsal = REHEARSAL_WORKFLOW.read_text(encoding="utf-8")
+
+    assert EXACT_CI_SCRIPT.exists()
+    assert 'scripts/require_exact_ci.sh "$TARGET_SHA" --require-main' in release
+    assert 'scripts/require_exact_ci.sh "$EXPECTED_SHA" --if-main' in rehearsal
+    assert "head_sha=$TARGET_SHA" in EXACT_CI_SCRIPT.read_text(encoding="utf-8")
+    assert "branch=main" in EXACT_CI_SCRIPT.read_text(encoding="utf-8")
+    assert '.head_branch == "main"' in EXACT_CI_SCRIPT.read_text(encoding="utf-8")
+    assert 'merge-base --is-ancestor "$TARGET_SHA" refs/remotes/origin/main' in (
+        EXACT_CI_SCRIPT.read_text(encoding="utf-8")
+    )
+
+
+def _exact_ci_repository(tmp_path: Path) -> tuple[Path, str, str]:
+    repository = tmp_path / "repo"
+    repository.mkdir()
+    subprocess.run(["git", "init", "-q", str(repository)], check=True)
+    subprocess.run(
+        ["git", "-C", str(repository), "config", "user.email", "test@fettle.invalid"],
+        check=True,
+    )
+    subprocess.run(
+        ["git", "-C", str(repository), "config", "user.name", "Fettle Test"],
+        check=True,
+    )
+    (repository / "candidate").write_text("first\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repository), "add", "candidate"], check=True)
+    subprocess.run(["git", "-C", str(repository), "commit", "-qm", "first"], check=True)
+    first = subprocess.check_output(
+        ["git", "-C", str(repository), "rev-parse", "HEAD"], text=True,
+    ).strip()
+    (repository / "candidate").write_text("second\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repository), "commit", "-qam", "second"], check=True)
+    second = subprocess.check_output(
+        ["git", "-C", str(repository), "rev-parse", "HEAD"], text=True,
+    ).strip()
+    return repository, first, second
+
+
+def test_exact_ci_rejects_commit_not_contained_in_main(tmp_path):
+    repository, main_commit, audit_only_commit = _exact_ci_repository(tmp_path)
+    subprocess.run(
+        ["git", "-C", str(repository), "update-ref", "refs/remotes/origin/main", main_commit],
+        check=True,
+    )
+
+    result = subprocess.run(
+        ["bash", str(EXACT_CI_SCRIPT), audit_only_commit, "--require-main"],
+        cwd=repository,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 2
+    assert "is not contained in current main" in result.stderr
+
+
+def test_exact_ci_checks_older_commit_still_contained_in_advanced_main(tmp_path):
+    repository, candidate_commit, advanced_main = _exact_ci_repository(tmp_path)
+    subprocess.run(
+        ["git", "-C", str(repository), "update-ref", "refs/remotes/origin/main", advanced_main],
+        check=True,
+    )
+    commands = tmp_path / "bin"
+    commands.mkdir()
+    gh = commands / "gh"
+    gh.write_text(
+        "#!/usr/bin/env bash\n"
+        "cat <<'JSON'\n"
+        '{"id":1,"status":"completed","conclusion":"success",'
+        '"html_url":"https://example.invalid/run/1","head_branch":"main"}\n'
+        "JSON\n",
+        encoding="utf-8",
+    )
+    gh.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{commands}:{os.environ['PATH']}",
+        "GH_TOKEN": "test-token",
+        "GITHUB_REPOSITORY": "owner/repository",
+    }
+
+    result = subprocess.run(
+        ["bash", str(EXACT_CI_SCRIPT), candidate_commit, "--if-main"],
+        cwd=repository,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "Exact commit CI succeeded" in result.stdout
+
+
+def test_rehearsal_passes_candidate_version_to_shared_release_conditions():
+    rehearsal = REHEARSAL_WORKFLOW.read_text(encoding="utf-8")
+
+    assert "RELEASE_VERSION=$(python -c" in rehearsal
+    assert "export RELEASE_VERSION" in rehearsal
+    assert 'bash scripts/release_preflight.sh "rehearsal-' in rehearsal
+
+
+def test_release_and_rehearsal_share_type_ratchet_through_preflight():
+    ratchet = "python -m fettle.quality_ratchet types --policy .github/quality-ratchet.json"
+    preflight = PREFLIGHT_SCRIPT.read_text(encoding="utf-8")
+
+    assert ratchet in preflight
+    assert ratchet not in _workflow()
+    assert ratchet not in REHEARSAL_WORKFLOW.read_text(encoding="utf-8")
+
+
+def test_release_rehearsal_has_no_publish_authority_or_mechanism():
+    workflow_text = REHEARSAL_WORKFLOW.read_text(encoding="utf-8")
+    workflow = yaml.load(workflow_text, Loader=yaml.BaseLoader)
+
+    assert workflow["on"]["workflow_dispatch"]
+    assert workflow.get("permissions") == {"actions": "read", "contents": "read"}
+    allowed_actions = {
+        f"actions/checkout@{NODE24_ACTIONS['actions/checkout']}",
+        f"actions/setup-python@{NODE24_ACTIONS['actions/setup-python']}",
+        f"actions/upload-artifact@{NODE24_ACTIONS['actions/upload-artifact']}",
+        f"actions/download-artifact@{NODE24_ACTIONS['actions/download-artifact']}",
+    }
+    for job in workflow["jobs"].values():
+        assert job.get("permissions", workflow["permissions"]) == workflow["permissions"]
+        assert "environment" not in job
+        for step in job["steps"]:
+            if "uses" in step:
+                assert step["uses"] in allowed_actions
+            sensitive = {
+                key: value
+                for key, value in step.get("env", {}).items()
+                if key.upper().endswith(("TOKEN", "PASSWORD", "SECRET", "API_KEY"))
+            }
+            assert sensitive in ({}, {"GH_TOKEN": "${{ github.token }}"})
+    assert "environment" not in workflow_text
+    assert "id-token: write" not in workflow_text
+    assert "packages: write" not in workflow_text
+    assert "contents: write" not in workflow_text
+    assert "pypa/gh-action-pypi-publish" not in workflow_text
+    assert "gh release" not in workflow_text
+    assert "git push" not in workflow_text
+    assert "publish" not in {name.lower() for name in workflow["jobs"]}
+    assert "RELEASE_VERSION: 1.15.0" not in workflow_text
+    assert "tomllib.load(open('pyproject.toml','rb'))['project']['version']" in workflow_text
 
 
 def test_release_candidate_runs_on_minimum_supported_python():
@@ -111,16 +311,18 @@ def test_release_candidate_runs_on_minimum_supported_python():
 def test_release_tests_exact_wheel_through_pipx_and_retains_digest():
     workflow = _workflow()
     build = workflow[workflow.index("  build:"):workflow.index("  publish:")]
+    candidate = CANDIDATE_SCRIPT.read_text(encoding="utf-8")
 
     assert "pipx==1.7.1" in build
-    assert "pipx install \"$WHEEL\"" in build
-    assert "/tmp/candidate-bin/fettle demo" in build
-    assert "sha256sum \"$WHEEL\"" in build
+    assert "scripts/release_candidate.sh" in build
+    assert 'pipx install "$WHEEL"' in candidate
+    assert '"$RUN_ROOT/bin/fettle" demo' in candidate
+    assert 'sha256sum "$WHEEL"' in candidate
     assert "name: artifact-contract" in build
-    assert "fettle.installed_artifact_canary" in build
-    assert "cd /tmp" in build
-    assert '--output "$GITHUB_WORKSPACE/artifact-contract/candidate.json"' in build
-    assert "relative_to(Path('/tmp/candidate-pipx/venvs/finefettle').resolve())" in build
+    assert "fettle.installed_artifact_canary" in candidate
+    assert "cd /tmp" in candidate
+    assert '--output "$GITHUB_WORKSPACE/artifact-contract/candidate.json"' in candidate
+    assert "relative_to(Path('$RUN_ROOT/pipx/venvs/finefettle').resolve())" in candidate
 
 
 def test_built_wheel_contains_installed_hook_and_demo_assets(tmp_path):
@@ -137,23 +339,25 @@ def test_built_wheel_contains_installed_hook_and_demo_assets(tmp_path):
 
 
 def test_sdist_smoke_runs_demo():
-    build = _workflow()[_workflow().index("  build:"):_workflow().index("  publish:")]
-    assert "/tmp/sdist-smoke/bin/fettle demo" in build
+    candidate = CANDIDATE_SCRIPT.read_text(encoding="utf-8")
+    assert '"$RUN_ROOT/sdist-smoke/bin/fettle" demo' in candidate
 
 
 def test_release_smokes_complete_default_install_and_all_compatibility_extra():
     workflow = _workflow()
     build = workflow[workflow.index("  build:"):workflow.index("  publish:")]
+    candidate = CANDIDATE_SCRIPT.read_text(encoding="utf-8")
 
-    assert "/tmp/smoke/bin/pip install --quiet dist/*.whl" in build
-    assert "/tmp/smoke/bin/fettle demo" in build
-    assert "import playwright, pytest, yaml" in build
-    assert "bindir = Path('/tmp/smoke/bin')" in build
-    assert "('fettle', 'mutmut', 'ruff', 'semgrep')" in build
-    assert '"${WHEEL}[all]"' in build
-    assert "import fettle.evals_runner, playwright, pytest, yaml" in build
-    assert "bindir = Path('/tmp/all-smoke/bin')" in build
-    assert "('deptry', 'mutmut', 'pre-commit', 'pyright', 'ruff', 'semgrep')" in build
+    assert "scripts/release_candidate.sh" in build
+    assert '"$RUN_ROOT/smoke/bin/pip" install --quiet "$WHEEL"' in candidate
+    assert '"$RUN_ROOT/smoke/bin/fettle" demo' in candidate
+    assert "import playwright, pytest, yaml" in candidate
+    assert "bindir = Path('$RUN_ROOT/smoke/bin')" in candidate
+    assert "('fettle', 'mutmut', 'ruff', 'semgrep')" in candidate
+    assert '"${WHEEL}[all]"' in candidate
+    assert "import fettle.evals_runner, playwright, pytest, yaml" in candidate
+    assert "bindir = Path('$RUN_ROOT/all-smoke/bin')" in candidate
+    assert "('deptry', 'mutmut', 'pre-commit', 'pyright', 'ruff', 'semgrep')" in candidate
 
 
 def test_public_canary_verifies_digest_and_installed_behavior():
@@ -190,7 +394,7 @@ def test_ci_exposes_one_stable_required_check():
 
     assert "  required:\n" in workflow
     assert "name: CI required" in workflow
-    assert "needs: [lint, test, coverage, windows-bridge, linux-wheel, completion-strict]" in workflow
+    assert "needs: [lint, test, coverage, windows-bridge, linux-wheel, completion-strict, release-preflight]" in workflow
     assert "if: always()" in workflow
     assert "LINT_RESULT: ${{ needs.lint.result }}" in workflow
     assert "TEST_RESULT: ${{ needs.test.result }}" in workflow
@@ -198,7 +402,8 @@ def test_ci_exposes_one_stable_required_check():
     assert "WINDOWS_BRIDGE_RESULT: ${{ needs.windows-bridge.result }}" in workflow
     assert "LINUX_WHEEL_RESULT: ${{ needs.linux-wheel.result }}" in workflow
     assert "COMPLETION_RESULT: ${{ needs.completion-strict.result }}" in workflow
-    assert workflow.count('!= "success"') == 6
+    assert "RELEASE_PREFLIGHT_RESULT: ${{ needs.release-preflight.result }}" in workflow
+    assert workflow.count('!= "success"') == 7
 
 
 def test_ci_pushes_delivery_branch_and_verifies_every_checkout_identity():
@@ -223,7 +428,7 @@ fi
 """
     checkout_jobs = {
         "lint", "typecheck", "test", "coverage", "windows-bridge", "linux-wheel",
-        "completion-strict",
+        "completion-strict", "release-preflight",
     }
 
     assert parsed["on"]["push"]["branches"] == [
@@ -345,10 +550,13 @@ def test_ci_runs_acceptance_jobs_before_strict_completion_can_pass():
 def test_precommit_uses_checkpoint_but_release_remains_strict():
     precommit = (ROOT / ".pre-commit-config.yaml").read_text()
     release = WORKFLOW.read_text()
+    candidate = CANDIDATE_SCRIPT.read_text(encoding="utf-8")
 
     assert "completion validate --checkpoint" in precommit
-    assert "fettle completion validate\n" in release
+    assert "scripts/release_candidate.sh" in release
+    assert "fettle completion validate\n" in candidate
     assert "completion validate --checkpoint" not in release
+    assert "completion validate --checkpoint" not in candidate
 
 
 def test_ci_runs_blocking_windows_bridge_publication_uat():

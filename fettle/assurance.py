@@ -493,6 +493,11 @@ def _policy_integrity_dimension(root: Path, config: dict, policy_digest: str) ->
     from fettle.config import state_root
 
     evidence = [{"path": "effective-policy", "digest": policy_digest}]
+    assessment_id = os.environ.get("FETTLE_ASSESSMENT_ID", "").strip()
+    if assessment_id:
+        return _assessment_policy_integrity_dimension(
+            root, config, assessment_id, policy_digest, evidence,
+        )
     sessions_root = state_root()
     records = sorted(
         sessions_root.glob("*/session-start.json"), key=lambda item: item.stat().st_mtime,
@@ -516,7 +521,116 @@ def _policy_integrity_dimension(root: Path, config: dict, policy_digest: str) ->
         start_digest = "sha256:" + start_digest
     if start_digest != policy_digest:
         return _dimension("FAIL", evidence, reason="effective policy changed during the session")
-    return _dimension("PASS", evidence)
+    result = _dimension("PASS", evidence)
+    result["producer"] = "fettle.dispatcher.session-start"
+    return result
+
+
+def _assessment_policy_integrity_dimension(
+    root: Path, config: dict, assessment_id: str, policy_digest: str,
+    evidence: list[dict],
+) -> dict:
+    from fettle.assurance_start import (
+        PRODUCER_ID,
+        assessment_start_path,
+        validate_assessment_start,
+    )
+    from fettle.evidence import Validity, parse_artifact
+    from fettle.verify_gate import validate_canonical_evidence
+
+    validity, start, problem = validate_assessment_start(root, assessment_id, policy_digest)
+    try:
+        start_path = assessment_start_path(assessment_id)
+    except ValueError:
+        start_path = None
+    if start_path is not None and start_path.is_file():
+        evidence.append({
+            "path": f"state:{assessment_id}/assessment-start.evidence.json",
+            "digest": _digest_of(start_path),
+        })
+    if validity != Validity.VALID or start is None:
+        status = "FAIL" if validity == Validity.WRONG_POLICY else "UNKNOWN"
+        reason = "effective policy changed between assessment start and verification" if (
+            validity == Validity.WRONG_POLICY
+        ) else problem
+        result = _dimension(status, evidence, reason=reason)
+        result["producer"] = PRODUCER_ID
+        return result
+
+    verify_path = root / ".fettle" / "verify-evidence.json"
+    verify_stamp = _read_json(root / ".fettle" / "verify.json")
+    if not isinstance(verify_stamp, dict):
+        result = _dimension(
+            "UNKNOWN", evidence,
+            reason="canonical verification evidence is unavailable for assessment ordering",
+        )
+        result["producer"] = PRODUCER_ID
+        return result
+    verified = validate_canonical_evidence(str(root), config, verify_stamp)
+    if verified.validity != Validity.VALID:
+        result = _dimension(
+            "UNKNOWN", evidence,
+            reason=f"canonical verification evidence is {verified.validity.value}",
+        )
+        result["producer"] = PRODUCER_ID
+        return result
+    try:
+        verify = parse_artifact(verify_path.read_bytes())
+    except (OSError, TypeError, ValueError):
+        result = _dimension(
+            "UNKNOWN", evidence,
+            reason="canonical verification evidence is unavailable for assessment ordering",
+        )
+        result["producer"] = PRODUCER_ID
+        return result
+    if verify.kind != "fettle.verify":
+        result = _dimension(
+            "UNKNOWN", evidence, reason="canonical verification evidence has wrong producer kind",
+        )
+        result["producer"] = PRODUCER_ID
+        return result
+    if verify.payload.get("assessment_id") != assessment_id:
+        result = _dimension(
+            "UNKNOWN", evidence,
+            reason="verification evidence has wrong assessment identity",
+        )
+        result["producer"] = PRODUCER_ID
+        return result
+    if verify.payload.get("assessment_nonce_digest") != start.payload.get(
+        "assessment_nonce_digest"
+    ):
+        result = _dimension(
+            "UNKNOWN", evidence, reason="verification evidence has wrong run identity",
+        )
+        result["producer"] = PRODUCER_ID
+        return result
+    if verify.policy_digest != start.policy_digest:
+        result = _dimension(
+            "FAIL", evidence,
+            reason="effective policy changed between assessment start and verification",
+        )
+        result["producer"] = PRODUCER_ID
+        return result
+    try:
+        start_time = datetime.fromisoformat(
+            str(start.payload["assessment_started_at"]).replace("Z", "+00:00")
+        )
+        verify_time = datetime.fromisoformat(
+            str(verify.payload["verification_observed_at"]).replace("Z", "+00:00")
+        )
+    except (KeyError, ValueError):
+        result = _dimension("UNKNOWN", evidence, reason="assessment ordering time is malformed")
+        result["producer"] = PRODUCER_ID
+        return result
+    if start_time >= verify_time:
+        result = _dimension(
+            "UNKNOWN", evidence, reason="assessment start must precede verification evidence",
+        )
+        result["producer"] = PRODUCER_ID
+        return result
+    result = _dimension("PASS", evidence)
+    result["producer"] = PRODUCER_ID
+    return result
 
 
 def _scope_dimension(scope_digest: str) -> dict:

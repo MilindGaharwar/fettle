@@ -4,7 +4,7 @@ Kept current by the implementing agent in every pull request it opens. It
 tells a reviewer or a new session what waits and in what order. No private
 paths. The format is fixed by the [operating model](../operating-model.md).
 
-Last updated: 2026-12-10, by the implementing agent for DOC-6.
+Last updated: 2026-12-10, by the implementing agent for Q1.
 
 ## Merged recently
 
@@ -13,6 +13,16 @@ Last updated: 2026-12-10, by the implementing agent for DOC-6.
   progress.
 
 ## Waiting at pre-review
+
+- Release-readiness preflight and no-publish rehearsal (Q1) was returned again
+  after local commit `ca24e42`; no push occurred. The B-1 repair makes ordinary
+  release-condition tests independent of repository history and reserves exact
+  incident replay for full-history release preflight, where missing objects are
+  a failure rather than a skip. The complete depth-1 suite passed 5,655 tests
+  with 44 skipped on immutable implementation commit `775619c`; the final
+  evidence-only commit still needs the same exact-tree rerun and independent
+  pre-review. It must not be pushed until that exact tree receives
+  `PRE-REVIEW PASSED`.
 
 - Bounded loop-feeding test doubles — stale after `main` moved; rebase required
   before review. Branch `test/bound-loop-doubles`, commit
@@ -37,8 +47,11 @@ Last updated: 2026-12-10, by the implementing agent for DOC-6.
 
 ## Blocked
 
-- Release readiness as a check waits for successful publication of R1.
+- Q1 hosted timing, exact-merged-`main` rehearsal, and release publication wait
+  for Q1 pre-review, push, and merge. The authorized one-time `v1.15.0` tag
+  move must not occur before those gates pass.
 
 ## Next three items
 
-Release recovery; Q1 after publication; Q2 rebase after Q1.
+Finish Q1 pre-review and merge; rehearse exact merged `main` and publish R1;
+then resume Q18 mutation-timing evidence in the authorized queue order.

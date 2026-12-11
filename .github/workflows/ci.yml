@@ -386,10 +386,42 @@ jobs:
       - name: Require complete milestone evidence
         run: fettle completion validate
 
+  release-preflight:
+    name: Release preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Verify exact event commit
+        shell: bash
+        run: |
+          actual_head="$(git rev-parse HEAD)"
+          if [ "$actual_head" != "$GITHUB_SHA" ]; then
+            echo "::error::Checked out $actual_head instead of immutable event SHA $GITHUB_SHA"
+            exit 1
+          fi
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.11"
+
+      - name: Install pinned preflight tools
+        run: |
+          python -m pip install --quiet mypy==2.3.0 pytest==9.1.1 ruff==0.15.20 semgrep==1.168.0 pyyaml==6.0.3
+          python -m pip install --quiet -e .
+
+      - name: Run unified production preflight
+        env:
+          FETTLE_STATE_DIR: ${{ runner.temp }}/fettle-release-assessment
+        run: bash scripts/release_preflight.sh "ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+
   required:
     name: CI required
     if: always()
-    needs: [lint, test, coverage, windows-bridge, linux-wheel, completion-strict]
+    needs: [lint, test, coverage, windows-bridge, linux-wheel, completion-strict, release-preflight]
     runs-on: ubuntu-latest
     steps:
       - name: Require every blocking CI job
@@ -400,13 +432,15 @@ jobs:
           WINDOWS_BRIDGE_RESULT: ${{ needs.windows-bridge.result }}
           LINUX_WHEEL_RESULT: ${{ needs.linux-wheel.result }}
           COMPLETION_RESULT: ${{ needs.completion-strict.result }}
+          RELEASE_PREFLIGHT_RESULT: ${{ needs.release-preflight.result }}
         run: |
           if [ "$LINT_RESULT" != "success" ] || \
              [ "$TEST_RESULT" != "success" ] || \
              [ "$COVERAGE_RESULT" != "success" ] || \
              [ "$WINDOWS_BRIDGE_RESULT" != "success" ] || \
              [ "$LINUX_WHEEL_RESULT" != "success" ] || \
-             [ "$COMPLETION_RESULT" != "success" ]; then
-            echo "::error::Required CI failed: lint=$LINT_RESULT test=$TEST_RESULT coverage=$COVERAGE_RESULT windows-bridge=$WINDOWS_BRIDGE_RESULT linux-wheel=$LINUX_WHEEL_RESULT completion=$COMPLETION_RESULT"
+             [ "$COMPLETION_RESULT" != "success" ] || \
+             [ "$RELEASE_PREFLIGHT_RESULT" != "success" ]; then
+            echo "::error::Required CI failed: lint=$LINT_RESULT test=$TEST_RESULT coverage=$COVERAGE_RESULT windows-bridge=$WINDOWS_BRIDGE_RESULT linux-wheel=$LINUX_WHEEL_RESULT completion=$COMPLETION_RESULT release-preflight=$RELEASE_PREFLIGHT_RESULT"
             exit 1
           fi

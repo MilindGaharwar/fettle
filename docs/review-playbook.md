@@ -11,6 +11,16 @@ mutation run had been spent, and each could have been found by its author.
 
 ## 1. Differential check
 
+Before relying on a new test, run it in a shallow clone the way CI checks out
+the repository. A test that needs merge-base history must declare that boundary
+and run in a job whose checkout supplies it; ordinary test jobs must not depend
+on commit objects outside `HEAD`.
+
+For release and workflow changes, list every job that reaches the changed test
+or script and the checkout depth/ref each job receives. Run new tests with an
+empty `HOME`, an isolated state directory, and no network assumption where the
+job has none.
+
 **Do:** build a corpus of inputs for the behaviour you changed: commands,
 configuration files, hook payloads. Use at least 30, including every case in
 the task. Run the corpus against a `git archive` of the merge base and
@@ -97,6 +107,58 @@ find the fault finds more.
 
 **Why:** a stated gap can be covered by the reviewer. A hidden one is found
 by a user.
+
+## 8. Acceptance lines
+
+**Do:** quote every `Accept when` line from the owning work-queue item word
+for word in the ready report. Put the evidence or `not met` beside each line.
+A plan or a reviewer's condition list never replaces the queue acceptance
+contract.
+
+**Why:** implementation plans can narrow around the chosen mechanism and make
+the original outcome disappear. The queue records why the item exists.
+
+## 9. Incident replay
+
+**Do:** when a change responds to a failure, add a test that recreates the
+failure as it happened: the exact commit, missing file, retained state, or
+other decisive condition. Show that the new check catches it. Ask the adviser:
+"here is the incident; would this change have stopped it, exactly as it
+occurred?"
+
+**Why:** a nearby synthetic failure can prove the implementation while missing
+the incident that justified it.
+
+## 10. Bypass question
+
+**Do:** for every new path to a pass, approval, or allowed action, list all
+existing checks that guard the same outcome and prove each still decides when
+the new path is used. Add combinations of old-path state and new-path state to
+the differential corpus. Ask the adviser: "which existing protection can be
+avoided by using this new path instead?"
+
+**Why:** a correct new path can still become an escape hatch from older,
+stronger chronology or policy checks.
+
+## 11. Blind attack cases
+
+**Do:** before showing implementation, give the adviser only the goal, the
+incident, and the acceptance lines. Have it write attack cases. Run those
+cases against the completed code. Then give it the implementation and ask for
+a second attack round.
+
+**Why:** seeing the mechanism first anchors the attack to what the author chose
+to build instead of what an adversary would try.
+
+## 12. Surrounding paths
+
+**Do:** give the adviser the callers of every changed seam and every other path
+to the same decision, not only the diff.
+
+**Why:** bypasses usually cross a boundary outside the edited function.
+
+Sections 8–12 were added by owner decision on 2026-12-10 and apply to all
+subsequent ready reports, including returned Q1 work.
 
 ## What this does not replace
 
