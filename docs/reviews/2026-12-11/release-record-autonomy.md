@@ -14,10 +14,15 @@ and records the operating rules supplied on 2026-12-11.
   for `13m05s`.
 - Release run `48781397733`, attempts 1 and 2: preflight, build, and host
   evidence passed; publication failed during the external Sigstore Rekor HTTP
-  500 outage. PyPI has no `1.15.0` and no GitHub release was created.
-- The reviewer owns any further rerun. The tag, release workflow, attestations,
-  thresholds, timeouts, mutation configuration, and `.fettle.toml` are
-  unchanged.
+  500 outage. Attempt 3 later published the wheel and sdist before its public
+  canary failed because the demo installation omitted declared dependencies.
+- On 2026-12-12, the skipped public governance canary passed against the public
+  wheel in `python:3.11-slim`; clean installation, both launch modes, both demos,
+  artifact identity, and attestations also passed. The GitHub release was then
+  completed manually without rerunning the workflow or moving the tag. See the
+  [manual-completion evidence](../2026-12-12/v1.15.0-manual-completion.md).
+- The tag, release workflow, attestations, thresholds, timeouts, mutation
+  configuration, and `.fettle.toml` were unchanged by the recovery.
 
 ## Process defect
 
@@ -52,7 +57,7 @@ tag, PyPI endpoint, supplied patch digest, and queue text.
 
 ## Not yet verified
 
-- Publication remains blocked on the reviewer-owned recovery path.
+- Publication is complete; release/rehearsal parity repair remains open.
 - Q18 figures are not accepted yet. Historical evidence records 299.1
   engine-hours and 55,040 mutants before the advisory-scope exclusion, and
   89.6 engine-hours/5h23 elapsed after it, but it does not cover the last five
