@@ -22,6 +22,12 @@ Last updated: 2026-12-11, after the first `v1.15.0` publication attempt.
   exclusion and 89.6 engine-hours/5h23 elapsed after it, but does not cover the
   new contract's last five code pull requests and lacks retained post-change
   mutant counts/revision binding. These are context, not accepted Q18 figures.
+- Q19 version-only mutation scope is starting from `a93f902` on unpushed branch
+  `q19/version-only-scope`; no item commit or tree exists yet.
+- Q20 pull-request shard reuse is starting from `a93f902` on unpushed branch
+  `q20/pr-shard-reuse`; no item commit or tree exists yet.
+- Q21 per-mutant covering-test selection is starting from `a93f902` on unpushed
+  branch `q21/line-coverage-narrowing`; no item commit or tree exists yet.
 - Bounded loop-feeding test doubles — stale after `main` moved; rebase required
   before review. Branch `test/bound-loop-doubles`, commit
   `1a28c8f7782ef158203e2b61e25f1995eef2d1b4`, tree
