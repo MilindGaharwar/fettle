@@ -16,16 +16,17 @@ Last updated: 2026-12-11, after the first `v1.15.0` publication attempt.
 
 ## Waiting at pre-review
 
-- Q18 measurement is in progress on branch `hl30/q18-mutation-timing` at
-  `4ee6a79`; it has no Q18-specific commit yet. Inherited historical evidence
-  records 299.1 engine-hours/55,040 mutants before the 2026-11 advisory-scope
-  exclusion and 89.6 engine-hours/5h23 elapsed after it, but does not cover the
-  new contract's last five code pull requests and lacks retained post-change
-  mutant counts/revision binding. These are context, not accepted Q18 figures.
-- Q19 version-only mutation scope is starting from `a93f902` on unpushed branch
-  `q19/version-only-scope`; no item commit or tree exists yet.
-- Q20 pull-request shard reuse is starting from `a93f902` on unpushed branch
-  `q20/pr-shard-reuse`; no item commit or tree exists yet.
+- Q18 five-pull-request measurement is in documentation PR #97, branch
+  `q18/five-pr-mutation-cost`, commit `594291c`, tree `71ac56c`. It preserves
+  changed-function counts and phase timing as non-pass because retained
+  artifacts do not contain them. Q22 remains blocked.
+- Q19 version-only mutation scope is complete locally on unpushed branch
+  `q19/version-only-scope`, commit `f55ed8e`, tree `4b42767`. Full suite:
+  5,688 passed, 23 skipped. It awaits independent exact-tree pre-review.
+- Q20 same-pull-request passing-shard reuse is complete locally on unpushed
+  branch `q20/pr-shard-reuse`, commit `dcf9999`, tree `2ad9f3e`. Focused engine
+  and workflow suite: 534 passed, 3 skipped. Broader gates and independent
+  exact-tree pre-review remain.
 - Q21 per-mutant covering-test selection is starting from `a93f902` on unpushed
   branch `q21/line-coverage-narrowing`; no item commit or tree exists yet.
 - Bounded loop-feeding test doubles — stale after `main` moved; rebase required
@@ -62,6 +63,7 @@ Last updated: 2026-12-11, after the first `v1.15.0` publication attempt.
 
 ## Next three items
 
-Close this release-record and queue-pipeline pull request; print Q18's frozen
-mutation figures for acceptance; then build Q19 to Q21. Q22 waits for
-acceptance of Q18's figures.
+Obtain exact-tree approval and merge this release-record/queue PR; land Q18 PR
+#97 on green; then submit Q19 and Q20 one at a time after exact-tree pre-review.
+Build Q21's fail-closed shadow path while those reviews wait. Q22 remains
+blocked.
