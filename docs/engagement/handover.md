@@ -8,6 +8,9 @@ Last updated: 2026-12-11, after the first `v1.15.0` publication attempt.
 
 ## Merged recently
 
+- Q18 five-pull-request mutation evidence merged through PR #97 at `d8402d4`;
+  main tree `71ac56c` exactly matches its reviewed documentation tree. Missing
+  changed-function counts and phase timing remain non-pass, so Q22 is blocked.
 - Q1 release-readiness and dated release content are merged on `main` at
   `a93f902`. Exact-commit CI and rehearsal passed; rehearsal preflight measured
   `13m05s`.
@@ -16,23 +19,21 @@ Last updated: 2026-12-11, after the first `v1.15.0` publication attempt.
 
 ## Waiting at pre-review
 
-- Q18 five-pull-request measurement is in documentation PR #97, branch
-  `q18/five-pr-mutation-cost`, commit `594291c`, tree `71ac56c`. It preserves
-  changed-function counts and phase timing as non-pass because retained
-  artifacts do not contain them. Q22 remains blocked.
 - Q19 version-only mutation scope is PRE-REVIEW READY locally on unpushed
-  branch `q19/version-only-scope`, commit `7e8076a`, tree `95cbfbf`. Full suite:
-  5,688 passed, 23 skipped; built-wheel empty-home checks and final gates pass.
+  branch `q19/version-only-scope`, commit `5e9dfbf`, tree `1e2c10f`. Full suite:
+  5,691 passed, 23 skipped; built-wheel empty-home checks and final gates pass.
   It awaits `PRE-REVIEW PASSED` for that exact tree.
-- Q20 same-pull-request passing-shard reuse is complete locally on unpushed
-  branch `q20/pr-shard-reuse`, commit `639b3af`, tree `8a35a6a`. Engine/workflow
-  suite: 535 passed, 3 skipped; built-wheel and local gates pass. A final full
-  suite is running before exact-tree pre-review.
+- Q20 same-pull-request passing-shard reuse is PRE-REVIEW READY locally on
+  unpushed branch `q20/pr-shard-reuse`, commit `1b089d4`, tree `2c84c37`.
+  Engine/workflow suite: 535 passed, 3 skipped; repository suite: 5,687 passed,
+  23 skipped; built-wheel and final gates pass. It awaits independent exact-tree
+  pre-review.
 - Q21 fail-closed contextual-coverage shadow seams are complete locally on
-  unpushed branch `q21/line-coverage-narrowing`, commit `eeff56e`, tree
-  `f5b3423`. The mutation-engine suite passed 366 tests. No active selection,
-  workflow, dependency, topology, threshold, timeout or configuration changed;
-  the 500-mutant five-file paired experiment remains required before promotion.
+  unpushed branch `q21/line-coverage-narrowing`, commit `9d90bec`, tree
+  `b563f93`. The mutation-engine suite passed 366 tests and repository suite
+  passed 5,681 tests with 23 skipped. No active selection, workflow, dependency,
+  topology, threshold, timeout or configuration changed; the 500-mutant
+  five-file paired experiment remains required before promotion.
 - Bounded loop-feeding test doubles — stale after `main` moved; rebase required
   before review. Branch `test/bound-loop-doubles`, commit
   `1a28c8f7782ef158203e2b61e25f1995eef2d1b4`, tree
@@ -67,7 +68,6 @@ Last updated: 2026-12-11, after the first `v1.15.0` publication attempt.
 
 ## Next three items
 
-Obtain exact-tree approval and merge this release-record/queue PR; land Q18 PR
-#97 on green; then submit Q19 and Q20 one at a time after exact-tree pre-review.
-Build Q21's fail-closed shadow path while those reviews wait. Q22 remains
-blocked.
+Obtain exact-tree approval and merge this release-record/queue PR; then submit
+Q19 and Q20 one at a time after exact-tree pre-review. Present Q21's shadow-only
+tree for review without promoting it. Q22 remains blocked.
