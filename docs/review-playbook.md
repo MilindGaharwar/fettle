@@ -21,6 +21,9 @@ or script and the checkout depth/ref each job receives. Run new tests with an
 empty `HOME`, an isolated state directory, and no network assumption where the
 job has none.
 
+> a test suite launched by a gate must be run locally under that gate's exact
+> environment before READY
+
 **Do:** build a corpus of inputs for the behaviour you changed: commands,
 configuration files, hook payloads. Use at least 30, including every case in
 the task. Run the corpus against a `git archive` of the merge base and
