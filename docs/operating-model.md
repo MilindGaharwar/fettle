@@ -29,9 +29,14 @@ to take the next item. A prompt may add an authorisation or a priority; it
 does not replace these documents.
 
 The implementing agent keeps a handover note, `docs/engagement/handover.md`,
-updated in every pull request it opens: what is merged, what waits at
-pre-review with commit and tree, what is blocked and why, and the next three
-items. It contains no private paths.
+updated at every state change: what is merged, what waits and on whom, every
+unpushed branch with commit and tree, reversible decisions and their reasons,
+what is blocked and why, and the next three items. It contains no private
+paths.
+
+Do not idle or end a work period while authorised, unblocked work remains.
+Waiting for review or CI means taking the next independent item. Stop only
+under [Stop and report](#stop-and-report).
 
 ## What may be worked on
 
@@ -66,8 +71,9 @@ accepted as the price of not waiting.
 
 - Code is pushed only after the reviewer passes the exact tree. Anything
   changed afterwards needs a new pre-review.
-- Only one pull request that triggers advisory mutation shards is open at a
-  time.
+- Push code pull requests one at a time, most urgent first. Before pushing,
+  predict and report the advisory mutation shard count. Only one pull request
+  that triggers the advisory mutation matrix is open at a time.
 - After a push, the author stays with the pull request until its checks are
   terminal.
 - The reviewer merges, by squash, with the head pinned, and confirms that the
@@ -88,9 +94,9 @@ every item touches (the changelog, the to-do list, the work queue, the
 behaviour map, the plan index, the check registry); the lead adds those lines
 when assembling.
 
-Up to three small independent items of the same stage may share one pull
-request: one commit each, with its own scenarios and its own section in the
-description.
+Run independent authorised items in parallel in separate worktrees. Up to
+three small related items of the same stage may share one pull request: one
+commit each, with its own scenarios and its own section in the description.
 
 ## Decide and record
 
@@ -100,15 +106,26 @@ the order of items. Record the decision and its reason where the reviewer will
 see it. The reviewer may overturn it. Stop only for the list below, or after
 three diagnosed attempts at one obstacle.
 
-## Pre-mortem
+## Adviser checkpoints
 
-Before starting an item, and before any step that is hard to undo (a tag, a
-release, a workflow change, a change that rewrites files on a user's
-machine), ask the adviser: "assume this failed, or was rejected in review;
-why?" Give it the files the automation will read, not only the diff: for a
-release, the release workflow in full. Check each answer against the
-repository or by running it. Do not proceed while any answer stands
-unverified as "will fail".
+The adviser has no tools. Give it the actual sanitised files, acceptance lines,
+diff, and surrounding callers or workflow, never only a summary. Consult it:
+
+1. before starting, with a pre-mortem: "How will this fail? What will the
+   reviewer return?";
+2. before writing tests, with the goal, incident, and acceptance lines but not
+   the planned tests, so its attack cases are blind;
+3. at every design change and after two unsuccessful attempts at one obstacle;
+4. before `PRE-REVIEW READY`, with the final diff and evidence; and
+5. before every irreversible or outward-facing step.
+
+At final review ask it to quote each acceptance line and identify which is not
+proved; how a check could pass without the property; which jobs run it, in
+what checkout and environment, and how those differ from local; and what
+existing behaviour on `main` changes or disappears. Reproduce every finding
+with a command or test before accepting or dismissing it. Record each finding
+and outcome under `docs/reviews/<date>/`. Adviser approval is never independent
+review, owner authority, or `PRE-REVIEW PASSED`.
 
 ## When no reviewer is available
 
@@ -121,11 +138,16 @@ owner.
 
 ## Never without the owner
 
-- Tag, release or publish.
+- Tag, release, publish, or rerun a release workflow.
 - Delete data that cannot be restored.
 - Weaken or bypass a check, hook, test or threshold; add a skip, an expected
   failure, an exclusion or a mutation pragma to obtain a pass.
-- Change mutation tooling, the release workflow or a default mode.
+- Change a threshold, timeout, mutation configuration, `.fettle.toml`, the
+  release workflow, or a default mode. A queue item may authorise mutation
+  tooling only to its stated extent.
+- Use `--no-verify`, force-push, rewrite `main`, or change branch protection.
+- Change the owner's checkout or its uncommitted files.
+- Add a paid service, self-hosted runner, or external service.
 - Start an item that is not authorised.
 - Send secrets or raw host output anywhere.
 
@@ -139,6 +161,17 @@ report: what blocks, what was tried, what is recommended.
 
 New behaviour that would block ships reporting only for one release: it
 records and shows what it would have blocked.
+
+## Stop and report
+
+Ask the owner only when an owner-only action is needed, an item has been
+returned three times, `main` or a published artifact may be compromised, or
+every remaining authorised item is blocked. Otherwise diagnose, record, and
+continue with the next item.
+
+Owner reports are under 20 lines, put results first, and are sent only for
+`PRE-REVIEW READY`, an owner-only decision, requested measurement figures, or
+a release-state change. Combine several ready items in one report.
 
 ## Evidence
 

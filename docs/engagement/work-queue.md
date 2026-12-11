@@ -24,11 +24,11 @@ authorised), **needs design** (waits for the reviewer's acceptance contract).
 
 ## Q1. Release readiness as a check
 
-- Status: at pre-review 2026-12-10 after repair. Core assessment order, replay
-  protection, duplicate-begin refusal, nonce binding, root-wide isolation,
-  incident-exact commit conditions, and rehearsal parity are implemented in the
-  local candidate. No push is permitted before an independent pass of its exact
-  tree.
+- Status: merged at `a93f902`; the exact commit rehearsal passed. Annotated tag
+  `v1.15.0` (object `45c8fc8`) points to that commit. Release run
+  `48781397733` passed preflight, build, and host evidence, then its two publish
+  attempts failed when the external Sigstore Rekor service returned HTTP 500.
+  PyPI has no `1.15.0`; nothing is published. The reviewer owns all reruns.
 - Why: release R1 failed after its tag was pushed because a required
   release-notes file was missing; no earlier check looked for it.
 - Deliver: one script holding every release condition that can be judged from
@@ -39,6 +39,22 @@ authorised), **needs design** (waits for the reviewer's acceptance contract).
   released commit; a test fails if `release.yml` gains a commit-judgeable gate
   outside the script or if the release checklist omits one of its conditions;
   a rehearsal run is green on current `main`.
+- Publication remains open. When the reviewer reports it published, verify the
+  PyPI wheel and sdist, clean `pipx` installation in an empty home in console
+  and `python -m` modes, GitHub notes and artifacts, public canary, and
+  attestations; record URLs, close Q1, and run completion validation.
+
+### Q1 follow-up. Close the measured preflight-timeout decision
+
+- Status: recorded process defect; follow-up, not authority to change a
+  timeout.
+- Why: the release checklist required replacing the provisional 30-minute
+  preflight timeout with the hosted measurement plus an agreed margin before
+  publication. The rehearsal measured `13m05s`, but that checklist line was
+  not closed before tagging.
+- Accept when: the owner and reviewer agree the margin and the resulting
+  timeout is changed consistently in CI, release, and rehearsal through its
+  separately authorised exact-tree review path.
 
 ## Q2. Bounded loop-feeding test doubles
 
@@ -58,6 +74,109 @@ authorised), **needs design** (waits for the reviewer's acceptance contract).
 - The implementing agent may prepare, as documents only: the trigger change
   it would make, and how each existing test of the admission gate is
   affected.
+
+## Faster mutation runs (Q18 to Q22)
+
+Owner decision 2026-12-10: urgent, second only to release R1, and ahead of
+every other item in this file. Measured that week: advisory runs on code pull
+requests took 5.7 to 8.4 hours; at most 20 jobs run at once and that will not
+change. Each item is its own pull request with pre-review. Each changes
+mutation tooling, which the owner has authorised for these items only.
+
+Rules for all five: no threshold, score target, exclusion or timeout is
+changed; a result is reused or a test skipped only when its identity proves
+the outcome could not differ; when that proof is missing the run falls back
+to today's behaviour; every reuse and every narrowing is recorded in the
+report.
+
+### Q18. Measurement (documents only; start at once, in parallel with the release)
+
+- For the last five code pull requests: shards and mutants dispatched;
+  mutants that lay inside functions the pull request changed; survivors and
+  the tests each ran; time per shard split into baseline, killed mutants and
+  surviving mutants.
+- Deliver `docs/reviews/<date>/mutation-run-cost.md` with the expected saving
+  of Q19 to Q22, each as a range with its assumption.
+
+### Q19. A version-only edit does not trigger full scope
+
+- Why: release R1's version bump changed one line of `pyproject.toml` and
+  dispatched all 256 shards, 8.4 hours.
+- Deliver: `pyproject.toml` stays a full-scope trigger unless the parsed file
+  differs from the merge base only in `project.version`.
+- Accept when: tests show full scope for a dependency, tool or test-setting
+  change and for an unparseable file, and no full scope for a version-only
+  edit.
+
+### Q20. Reuse passing shard results within a pull request
+
+- Why: when one shard fails or a pull request is pushed again, shards whose
+  inputs are byte-identical are run again.
+- Deliver: a completed, passing shard report from an earlier run of the same
+  pull request is reused when its source scope, line ranges, mapped tests,
+  policy and tool versions have the same digests, whether or not that earlier
+  run as a whole succeeded.
+- Accept when: a failed, incomplete or timed-out shard is never reused; any
+  digest difference forces a fresh run; the aggregate records the source run
+  of each reused shard; the existing reuse tests still pass.
+
+### Q21. Run only the tests that execute the mutated line
+
+- Why: a surviving mutant runs every test mapped to its file to the end, and
+  about 45% of mutants survive.
+- Deliver: per-test line coverage recorded on the unmutated baseline inside
+  the shard; each mutant runs the mapped tests whose coverage includes its
+  line.
+- Fallback to all mapped tests when coverage is missing or partial, and for
+  any mutant in code executed at import (module level, decorators, default
+  arguments, class bodies).
+- Accept when: on at least 500 mutants across at least five files, every
+  outcome (killed, survived, timeout) is identical to the full mapped run,
+  with no exception; the cost of recording coverage and the time ratio are
+  reported.
+
+### Q22. Mutate only the functions a pull request changed
+
+- Deliver: a pull-request run generates mutants only in functions and classes
+  whose source differs from the merge base, and in changed module-level
+  lines. A change to a test file keeps today's scope for the files it is
+  mapped to. A scheduled run on `main` covers, whole-file, every file changed
+  since its last run, and reports survivors as debt without gating.
+- Accept when: replaying the five pull requests of Q18 gives the mutant counts
+  predicted there; a changed function is never left out (a test edits each
+  kind of definition, including nested and decorated ones, and renames); the
+  scheduled run exists and has run once.
+- Needs the reviewer's approval of the Q18 figures before building.
+
+Order: Q18 now; Q19 and Q20 next; then Q21; then Q22. The files these items
+change are outside pull-request mutation scope, so their own runs are short.
+
+## Q15. Smarter ordinary CI
+
+- Status: ready after Q1. Authorised 2026-12-10. Placed here, ahead of Q4,
+  because it shortens every later pull request.
+- Why: ordinary CI takes 16 to 22 minutes and runs in full on every push,
+  including documentation-only changes and pushes that a later push
+  supersedes.
+- Deliver, in `ci.yml` only:
+  1. A superseded run on the same pull request is cancelled when a new push
+     arrives. Runs on `main` are never cancelled.
+  2. A light path for a pull request that changes documentation only: lint,
+     the document and work-item tests, and strict completion validation. The
+     required check `CI required` still reports, and reports success only
+     when every job that ran succeeded.
+- Constraints: the name and meaning of the required checks do not change; a
+  change that touches anything outside documentation takes the full path; the
+  classification is made from the diff against the merge base and fails to
+  the full path when it cannot be determined; nothing in the mutation
+  workflows changes.
+- Accept when: tests show the full path for a code change, a mixed change and
+  an undeterminable diff, and the light path for a documentation-only change;
+  a documentation-only pull request is shown finishing on the light path; and
+  a pull request that fails a document test still fails `CI required`.
+- Not in this item, recorded as proposed: one Python version on pull requests
+  with the full matrix on `main`; skipping the post-merge run when the merged
+  tree was already tested.
 
 ## Q4. Review-practice checks (E15)
 

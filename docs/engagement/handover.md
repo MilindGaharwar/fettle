@@ -4,26 +4,24 @@ Kept current by the implementing agent in every pull request it opens. It
 tells a reviewer or a new session what waits and in what order. No private
 paths. The format is fixed by the [operating model](../operating-model.md).
 
-Last updated: 2026-12-10, by the implementing agent for Q1.
+Last updated: 2026-12-11, after the first `v1.15.0` publication attempt.
 
 ## Merged recently
 
-- Release R1 content (version 1.15.0) on `main` at `888af8a`. Not yet
-  published: the release workflow needs a release-notes file; recovery is in
-  progress.
+- Q1 release-readiness and dated release content are merged on `main` at
+  `a93f902`. Exact-commit CI and rehearsal passed; rehearsal preflight measured
+  `13m05s`.
+- Annotated tag `v1.15.0` (object `45c8fc8`) points to `a93f902`. The authorised
+  one-time tag move is consumed.
 
 ## Waiting at pre-review
 
-- Release-readiness preflight and no-publish rehearsal (Q1) was returned again
-  after local commit `ca24e42`; no push occurred. The B-1 repair makes ordinary
-  release-condition tests independent of repository history and reserves exact
-  incident replay for full-history release preflight, where missing objects are
-  a failure rather than a skip. The complete depth-1 suite passed 5,655 tests
-  with 44 skipped on immutable implementation commit `775619c`; the final
-  evidence-only commit still needs the same exact-tree rerun and independent
-  pre-review. It must not be pushed until that exact tree receives
-  `PRE-REVIEW PASSED`.
-
+- Q18 measurement is in progress on branch `hl30/q18-mutation-timing` at
+  `4ee6a79`; it has no Q18-specific commit yet. Inherited historical evidence
+  records 299.1 engine-hours/55,040 mutants before the 2026-11 advisory-scope
+  exclusion and 89.6 engine-hours/5h23 elapsed after it, but does not cover the
+  new contract's last five code pull requests and lacks retained post-change
+  mutant counts/revision binding. These are context, not accepted Q18 figures.
 - Bounded loop-feeding test doubles — stale after `main` moved; rebase required
   before review. Branch `test/bound-loop-doubles`, commit
   `1a28c8f7782ef158203e2b61e25f1995eef2d1b4`, tree
@@ -47,11 +45,17 @@ Last updated: 2026-12-10, by the implementing agent for Q1.
 
 ## Blocked
 
-- Q1 hosted timing, exact-merged-`main` rehearsal, and release publication wait
-  for Q1 pre-review, push, and merge. The authorized one-time `v1.15.0` tag
-  move must not occur before those gates pass.
+- Release run `48781397733` passed preflight, build, and host evidence, then its
+  publish attempts failed during an externally confirmed Sigstore Rekor outage
+  with HTTP 500. Nothing is published; PyPI has no `1.15.0`. The reviewer owns
+  every rerun. Do not rerun, move or recreate the tag, change `release.yml`, or
+  disable attestations.
+- Process defect: the checklist's provisional 30-minute preflight-timeout line
+  was not closed before tagging after the `13m05s` hosted measurement. The Q1
+  follow-up records this; it does not authorise a timeout change.
 
 ## Next three items
 
-Finish Q1 pre-review and merge; rehearse exact merged `main` and publish R1;
-then resume Q18 mutation-timing evidence in the authorized queue order.
+Close this release-record and queue-pipeline pull request; print Q18's frozen
+mutation figures for acceptance; then build Q19 to Q21. Q22 waits for
+acceptance of Q18's figures.
