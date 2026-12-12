@@ -24,9 +24,18 @@ change uses the existing full configured scope.
   even if configuration excludes the package module. Every false, indeterminate,
   renamed, copied, extra, or deleted result takes the stable configured
   full-scope path.
-- The hosted repository-suite and coverage checkouts now fetch full history so
-  the real-commit replays are available. No shard topology, exclusion,
-  threshold, timeout, reuse, aggregate, D4, or configuration behavior changes.
+- Default classifier tests construct their own temporary Git repositories and
+  require no checkout-external objects. All real commit IDs live in one
+  designated replay module. Ordinary suites skip that module when objects are
+  absent; exactly one named required CI job fetches full history and sets the
+  environment that converts missing objects to failure.
+- A second required job clones the immutable event commit through `file://` at
+  depth one, asserts that the clone is shallow and at the exact SHA, and runs the
+  full suite with empty HOME, isolated cache, and isolated Fettle state.
+- A literal `pyproject.toml`-only project-version edit is also zero scope. The
+  paired exception remains strict: if `fettle/__init__.py` changes too, both
+  literal versions must agree and exact UTF-8 bytes outside both tokens must
+  match. Module-only and mixed changes remain full scope.
 
 ## Blind attacks and expected decisions
 
@@ -168,16 +177,40 @@ change uses the existing full configured scope.
     `fetch-depth: 0`; lint, packaging, release, mutation, thresholds, and
     timeouts are unchanged. The two tests were reproduced failing in a local
     depth-one clone before this correction.
+12. **Owner return:** ordinary full-suite callers still depended on historical
+    objects, including shallow release and rehearsal build jobs. **Accepted and
+    replaced.** Synthetic repositories now prove ordinary classifier behavior;
+    real incidents moved to one optional-by-default module, required by exactly
+    one named full-history CI job. The `test`, `coverage`, and `release-preflight`
+    jobs no longer fetch full history. A new required job independently runs the
+    full suite from a genuine depth-one exact-SHA clone with empty HOME and
+    isolated state/cache.
+13. **Owner return:** pyproject-only literal version edits still selected all
+    configured shards. **Accepted and repaired.** Selection records ordinary
+    modification of root `pyproject.toml`; only an exact literal project-version
+    change with no Python change can now take zero scope. Rename/copy/add/delete,
+    formatting, comments, dependencies, malformed TOML, module-only edits, and
+    all mixed edits remain full scope.
+14. **Blind pre-mortem:** local clones may ignore `--depth`, a replay job may
+    silently skip, and `__init__.py`-only could accidentally inherit the new
+    exception. **Accepted.** CI clones over `file://`, asserts Git's shallow bit
+    and exact SHA, required replay mode turns missing objects into failure, and
+    an explicit module-only test requires all configured shards.
+15. **Failed evidence commands:** the first focused run found uncommitted
+    synthetic heads, a missing mocked selection field, a second full-history
+    checkout, and an over-broad text regex. The first complete module run then
+    found undersized shard fixtures and stale topology assertions; a second run
+    found two remaining stale literals. None is counted as pass evidence. The
+    corrected affected-module run passes 610 tests with 3 skipped.
 
 ## Differential and changed-test inventory
 
-Against merged `main` at `e47a245`, the real two-file release-version decision changes from full
-configured scope to zero scope. A root `pyproject.toml` change with no included
-Python change was zero scope on main; it now becomes full scope unless it is a
-parsed `project.version`-only change. This intentional fail-closed difference
-covers dependency, tool, build, test-setting, comment-only, malformed, missing,
-and unreadable project changes. Ordinary included-Python changes keep their
-existing applicability and configured shard count.
+Against merged `main` at `e47a245`, the real two-file release-version decision
+changes from full configured scope to zero scope. A literal project-version-only
+change remains zero scope as required. Dependency, tool, build, test-setting,
+comment-only, malformed, missing, and unreadable project changes become or stay
+full scope. Module-only and ordinary included-Python changes keep their existing
+applicability and configured shard count.
 
 No existing test was deleted. No version-only manifest test existed on parent
 `e47a245`; the earlier record incorrectly described one as renamed. The new
@@ -188,8 +221,18 @@ and exact-source fail-closed cases, excluded/deleted-Python boundaries, and
 unchanged real-code shard count. The semantic-difference matrix originally
 allowed key reordering; its expected decision is now full scope to enforce the
 exact-source contract, with new version-plus-comment and spacing regressions.
-The new CI workflow test adds one assertion for each repository-suite checkout:
-both `test` and `coverage` must use `fetch-depth: 0`.
+The earlier CI assertion requiring full history in ordinary `test` and `coverage`
+jobs is reversed: both must use default shallow checkout. New assertions require
+one and only one named full-history replay job, bind it into `CI required`, bind
+the isolated depth-one full suite into `CI required`, and inspect executable
+Python AST so literal Git history revisions outside the designated replay module
+fail without confusing opaque SHA-valued evidence fixtures with dependencies.
+The release-preflight stage-order assertions remove the historical replay stage
+and decrement its expected call/group counts. The stable-required-check test
+adds both new required jobs and changes the exact failing-result count from 7 to
+9. The owner-mapping assertion adds the new replay module because it imports the
+mutation seam. No existing test was deleted; the real-history tests moved from
+two ordinary modules into the designated module.
 
 ## Remaining gate
 

@@ -394,16 +394,21 @@ def test_ci_exposes_one_stable_required_check():
 
     assert "  required:\n" in workflow
     assert "name: CI required" in workflow
-    assert "needs: [lint, test, coverage, windows-bridge, linux-wheel, completion-strict, release-preflight]" in workflow
+    assert (
+        "needs: [lint, test, coverage, shallow-full-suite, real-history-replay, "
+        "windows-bridge, linux-wheel, completion-strict, release-preflight]"
+    ) in workflow
     assert "if: always()" in workflow
     assert "LINT_RESULT: ${{ needs.lint.result }}" in workflow
     assert "TEST_RESULT: ${{ needs.test.result }}" in workflow
     assert "COVERAGE_RESULT: ${{ needs.coverage.result }}" in workflow
+    assert "SHALLOW_FULL_SUITE_RESULT: ${{ needs.shallow-full-suite.result }}" in workflow
+    assert "REAL_HISTORY_REPLAY_RESULT: ${{ needs.real-history-replay.result }}" in workflow
     assert "WINDOWS_BRIDGE_RESULT: ${{ needs.windows-bridge.result }}" in workflow
     assert "LINUX_WHEEL_RESULT: ${{ needs.linux-wheel.result }}" in workflow
     assert "COMPLETION_RESULT: ${{ needs.completion-strict.result }}" in workflow
     assert "RELEASE_PREFLIGHT_RESULT: ${{ needs.release-preflight.result }}" in workflow
-    assert workflow.count('!= "success"') == 7
+    assert workflow.count('!= "success"') == 9
 
 
 def test_ci_pushes_delivery_branch_and_verifies_every_checkout_identity():

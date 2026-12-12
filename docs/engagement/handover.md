@@ -4,7 +4,7 @@ Kept current by the implementing agent in every pull request it opens. It
 tells a reviewer or a new session what waits and in what order. No private
 paths. The format is fixed by the [operating model](../operating-model.md).
 
-Last updated: 2026-12-12, after Q19 exact-head CI diagnosed shallow history.
+Last updated: 2026-12-12, during Q19 shallow-history and process-check repair.
 
 ## Merged recently
 
@@ -29,17 +29,24 @@ Last updated: 2026-12-12, after Q19 exact-head CI diagnosed shallow history.
 ## Active
 
 - Q19 version-only mutation scope is open as PR #98. Independent review passed
-  commit `d46a219`, tree `782dcf8`, but exact-head CI run `48928236508` exposed
+  its earlier tree, but exact-head CI run `48928236508` exposed
   that the real `888af8a` and `ea9cac7` replay tests cannot run from the default
-  shallow checkout. A local correction gives only the `test` and `coverage`
-  jobs full history and adds a workflow contract. Its first frozen tree passed
-  5,708 tests with 23 skipped plus wheel and completion gates; it must pass the
-  final evidence-complete exact-tree run and independent pre-review before
-  another push.
+  shallow checkout. The owner returned that correction: default tests must use
+  synthetic repositories, and exactly one named required CI job must own real
+  history. The local replacement removes full-history fetches from ordinary
+  test, coverage, and release-preflight jobs; adds a required isolated depth-one
+  full-suite job; and gives one named required job the real replays. It also
+  makes a literal `pyproject.toml`-only version edit zero scope while preserving
+  full scope for module-only or mixed edits. Affected modules pass 610 tests
+  with 3 skipped. Exact-tree shallow/full/wheel evidence and external pre-review
+  remain pending; no further push is permitted before the owner relays an exact
+  external pass.
 - Q20 same-pull-request passing-shard reuse remains local on branch
-  `q20/pr-shard-reuse`, commit `161429f`, tree `d63c1f3`, stacked on the last
-  reviewed Q19 commit. It must be rebased after Q19's correction, then receive
-  fresh exact-tree evidence and independent pre-review before push.
+  `q20/pr-shard-reuse`, commit `43a90f278e41354e49a03d7a6c74ec3aca292dae`,
+  tree `28aeedaeee0a680cfde68bc3c87275cbd444513a`, stacked on the
+  earlier Q19 head. An internal sub-agent review passed that exact tree; this is
+  not the owner's required external pass. Q20 must be restacked after Q19,
+  receive fresh exact-tree evidence, and wait for an external pass before push.
 
 ## Waiting at pre-review
 
@@ -81,7 +88,7 @@ Last updated: 2026-12-12, after Q19 exact-head CI diagnosed shallow history.
 
 ## Next three items
 
-Finish Q19's shallow-history correction and obtain a new exact-tree pre-review;
-update PR #98 only after it passes. Then restack and verify Q20, keeping it local
-until its own exact-tree pre-review passes. Keep Q21 local and unreviewed; keep
-Q22 blocked.
+Finish Q19's shallow-history/process-check correction and announce it as
+PRE-REVIEW READY; update PR #98 only after the owner relays an external exact-tree
+pass. Build the authorised release/rehearsal parity repair while Q19 waits. Then
+restack Q20 and Q21 in order; keep Q22 blocked pending accepted Q18 figures.

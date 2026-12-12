@@ -101,8 +101,6 @@ jobs:
     name: test (${{ matrix.os }}, py${{ matrix.python }}, semgrep ${{ matrix.semgrep }}${{ matrix.canary && ', canary' || '' }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
 
       - name: Verify exact event commit
         shell: bash
@@ -174,8 +172,6 @@ jobs:
       PYTHONPATH: ${{ github.workspace }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
 
       - name: Verify exact event commit
         shell: bash
@@ -216,6 +212,59 @@ jobs:
         with:
           name: coverage-xml
           path: coverage.xml
+
+  shallow-full-suite:
+    name: Full suite from isolated depth-1 clone
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Install system test tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends shellcheck cargo
+
+      - name: Clone exact commit at depth one and run full suite
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          root="$(mktemp -d "$RUNNER_TEMP/fettle-shallow-suite.XXXXXX")"
+          home="$root/home"
+          clone="$root/repository"
+          state="$root/state"
+          cache="$root/cache"
+          mkdir -p "$home" "$state" "$cache"
+          git clone --quiet --depth 1 "file://$GITHUB_WORKSPACE" "$clone"
+          test "$(git -C "$clone" rev-parse --is-shallow-repository)" = true
+          test "$(git -C "$clone" rev-parse HEAD)" = "$EXPECTED_SHA"
+          cd "$clone"
+          python -m pip install --quiet --require-hashes -r requirements-mutation.txt
+          HOME="$home" XDG_CACHE_HOME="$cache" FETTLE_STATE_DIR="$state" \
+            time python -m pytest tests/ -q
+
+  real-history-replay:
+    name: Required real-history replay
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Install test tools
+        run: python -m pip install --quiet pytest==9.1.1 pyyaml==6.0.3
+
+      - name: Require historical incident replays
+        env:
+          FETTLE_REQUIRE_REAL_HISTORY: "1"
+        run: python -m pytest tests/test_real_history_replay.py -q
 
   windows-bridge:
     name: Windows installed bridge
@@ -396,8 +445,6 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
 
       - name: Verify exact event commit
         shell: bash
@@ -425,7 +472,7 @@ jobs:
   required:
     name: CI required
     if: always()
-    needs: [lint, test, coverage, windows-bridge, linux-wheel, completion-strict, release-preflight]
+    needs: [lint, test, coverage, shallow-full-suite, real-history-replay, windows-bridge, linux-wheel, completion-strict, release-preflight]
     runs-on: ubuntu-latest
     steps:
       - name: Require every blocking CI job
@@ -433,6 +480,8 @@ jobs:
           LINT_RESULT: ${{ needs.lint.result }}
           TEST_RESULT: ${{ needs.test.result }}
           COVERAGE_RESULT: ${{ needs.coverage.result }}
+          SHALLOW_FULL_SUITE_RESULT: ${{ needs.shallow-full-suite.result }}
+          REAL_HISTORY_REPLAY_RESULT: ${{ needs.real-history-replay.result }}
           WINDOWS_BRIDGE_RESULT: ${{ needs.windows-bridge.result }}
           LINUX_WHEEL_RESULT: ${{ needs.linux-wheel.result }}
           COMPLETION_RESULT: ${{ needs.completion-strict.result }}
@@ -441,10 +490,12 @@ jobs:
           if [ "$LINT_RESULT" != "success" ] || \
              [ "$TEST_RESULT" != "success" ] || \
              [ "$COVERAGE_RESULT" != "success" ] || \
+             [ "$SHALLOW_FULL_SUITE_RESULT" != "success" ] || \
+             [ "$REAL_HISTORY_REPLAY_RESULT" != "success" ] || \
              [ "$WINDOWS_BRIDGE_RESULT" != "success" ] || \
              [ "$LINUX_WHEEL_RESULT" != "success" ] || \
              [ "$COMPLETION_RESULT" != "success" ] || \
              [ "$RELEASE_PREFLIGHT_RESULT" != "success" ]; then
-            echo "::error::Required CI failed: lint=$LINT_RESULT test=$TEST_RESULT coverage=$COVERAGE_RESULT windows-bridge=$WINDOWS_BRIDGE_RESULT linux-wheel=$LINUX_WHEEL_RESULT completion=$COMPLETION_RESULT release-preflight=$RELEASE_PREFLIGHT_RESULT"
+            echo "::error::Required CI failed: lint=$LINT_RESULT test=$TEST_RESULT coverage=$COVERAGE_RESULT shallow-full-suite=$SHALLOW_FULL_SUITE_RESULT real-history-replay=$REAL_HISTORY_REPLAY_RESULT windows-bridge=$WINDOWS_BRIDGE_RESULT linux-wheel=$LINUX_WHEEL_RESULT completion=$COMPLETION_RESULT release-preflight=$RELEASE_PREFLIGHT_RESULT"
             exit 1
           fi

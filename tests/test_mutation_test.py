@@ -2088,6 +2088,7 @@ def test_changed_selection_uses_merge_base_and_handles_renames_and_deletes(tmp_p
         result = _get_changed_py_files(str(tmp_path), ["src/"], "origin/main")
     assert result["files"] == ["src/new.py"]
     assert result["deleted"] == ["src/gone.py"]
+    assert result["pyproject_modified"] is False
     assert result["version_pair_modified"] is False
     assert run.call_args_list[0].args[0] == ["git", "merge-base", "origin/main", "HEAD"]
 
@@ -2105,6 +2106,7 @@ def test_changed_selection_records_root_pyproject_rename(tmp_path):
         result = _get_changed_py_files(str(tmp_path), ["src/"], "origin/main")
 
     assert result["pyproject_changed"] is True
+    assert result["pyproject_modified"] is False
     assert result["version_pair_modified"] is False
 
 
@@ -2128,6 +2130,17 @@ def test_changed_selection_requires_ordinary_modification_of_both_version_files(
         result = _get_changed_py_files(str(tmp_path), ["fettle/"], "origin/main")
 
     assert result["version_pair_modified"] is expected
+
+
+def test_changed_selection_records_ordinary_pyproject_modification(tmp_path):
+    with patch(
+        "fettle.mutation_test.subprocess.run",
+        side_effect=[_proc(out="abc\n"), _proc(out="M\tpyproject.toml\n")],
+    ):
+        result = _get_changed_py_files(str(tmp_path), ["fettle/"], "origin/main")
+
+    assert result["pyproject_changed"] is True
+    assert result["pyproject_modified"] is True
 
 
 @pytest.mark.parametrize(
@@ -2274,53 +2287,104 @@ def test_version_pair_rejects_any_non_literal_source_change(tmp_path, head_init)
     assert result is False
 
 
-def test_real_release_commit_version_pair_is_the_only_python_zero_scope(tmp_path):
-    source = Path(__file__).resolve().parents[1]
-    clone = tmp_path / "release-replay"
-    subprocess.run(
-        ["git", "clone", "-q", "--no-hardlinks", str(source), str(clone)], check=True,
-    )
-    subprocess.run(["git", "checkout", "-q", "888af8a"], cwd=clone, check=True)
+def _version_scope_repository(tmp_path):
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "config", "user.email", "test@example.invalid"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=tmp_path, check=True)
+    (tmp_path / "fettle").mkdir()
+    (tmp_path / "pyproject.toml").write_text('[project]\nversion = "1.0"\n')
+    (tmp_path / "fettle/__init__.py").write_text('__version__ = "1.0"\n')
+    (tmp_path / "fettle/product.py").write_text("\n".join(["VALUE = 1"] * 255) + "\n")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "base"], cwd=tmp_path, check=True)
+    return subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=tmp_path, check=True,
+        capture_output=True, text=True,
+    ).stdout.strip()
+
+
+def _commit_fixture_head(root: Path, message: str) -> None:
+    subprocess.run(["git", "add", "."], cwd=root, check=True)
+    subprocess.run(["git", "commit", "-qm", message], cwd=root, check=True)
+
+
+def test_synthetic_version_pair_is_the_only_python_zero_scope(tmp_path):
+    base = _version_scope_repository(tmp_path)
+    (tmp_path / "pyproject.toml").write_text('[project]\nversion = "1.1"\n')
+    (tmp_path / "fettle/__init__.py").write_text('__version__ = "1.1"\n')
+    _commit_fixture_head(tmp_path, "version pair")
     config = {
         "paths": ["fettle/"], "exclude": [], "advisory_exclude": [],
         "default_chunk_lines": 60, "full_shards": 1,
     }
 
     paths, changed = write_changed_partition_manifests(
-        str(clone), config, tmp_path / "release-manifests", "888af8a^",
+        str(tmp_path), config, tmp_path / "release-manifests", base,
     )
 
     assert paths == []
     assert changed == []
 
-    with (clone / "fettle/__init__.py").open("a") as stream:
+    with (tmp_path / "fettle/__init__.py").open("a") as stream:
         stream.write("\nREVIEW_RETURN_REGRESSION = True\n")
+    _commit_fixture_head(tmp_path, "extra source")
     paths, changed = write_changed_partition_manifests(
-        str(clone), config, tmp_path / "extra-line-manifests", "888af8a^",
+        str(tmp_path), config, tmp_path / "extra-line-manifests", base,
     )
 
     assert len(paths) == 1
     assert changed == ["fettle/__init__.py"]
 
 
-def test_real_code_change_shard_count_is_unchanged_by_version_classifier(tmp_path):
-    source = Path(__file__).resolve().parents[1]
-    clone = tmp_path / "code-replay"
-    subprocess.run(
-        ["git", "clone", "-q", "--no-hardlinks", str(source), str(clone)], check=True,
-    )
-    subprocess.run(["git", "checkout", "-q", "ea9cac7"], cwd=clone, check=True)
+def test_synthetic_code_change_shard_count_is_unchanged_by_version_classifier(tmp_path):
+    base = _version_scope_repository(tmp_path)
+    (tmp_path / "fettle/product.py").write_text("\n".join(["VALUE = 2"] * 255) + "\n")
+    _commit_fixture_head(tmp_path, "code change")
     config = {
         "paths": ["fettle/"], "exclude": [], "advisory_exclude": [],
-        "default_chunk_lines": 60, "full_shards": 3,
+        "default_chunk_lines": 1, "full_shards": 3,
     }
 
     paths, changed = write_changed_partition_manifests(
-        str(clone), config, tmp_path / "code-manifests", "ea9cac7^",
+        str(tmp_path), config, tmp_path / "code-manifests", base,
     )
 
     assert len(paths) == 3
-    assert changed == ["fettle/mutation_test.py"]
+    assert changed == ["fettle/product.py"]
+
+
+def test_synthetic_pyproject_only_literal_version_change_uses_zero_scope(tmp_path):
+    base = _version_scope_repository(tmp_path)
+    (tmp_path / "pyproject.toml").write_text('[project]\nversion = "1.1"\n')
+    _commit_fixture_head(tmp_path, "project version")
+    config = {
+        "paths": ["fettle/"], "exclude": [], "advisory_exclude": [],
+        "default_chunk_lines": 1, "full_shards": 256,
+    }
+
+    paths, changed = write_changed_partition_manifests(
+        str(tmp_path), config, tmp_path / "pyproject-only-manifests", base,
+    )
+
+    assert paths == []
+    assert changed == []
+
+
+def test_synthetic_module_only_literal_version_change_keeps_full_scope(tmp_path):
+    base = _version_scope_repository(tmp_path)
+    (tmp_path / "fettle/__init__.py").write_text('__version__ = "1.1"\n')
+    _commit_fixture_head(tmp_path, "module version")
+    config = {
+        "paths": ["fettle/"], "exclude": [], "advisory_exclude": [],
+        "default_chunk_lines": 1, "full_shards": 256,
+    }
+
+    paths, changed = write_changed_partition_manifests(
+        str(tmp_path), config, tmp_path / "module-only-manifests", base,
+    )
+
+    assert len(paths) == 256
+    assert changed == ["fettle/__init__.py"]
 
 
 def test_full_selection_finds_python_only(tmp_path):
@@ -2502,7 +2566,7 @@ def test_changed_manifests_version_only_release_metadata_uses_zero_scope(
     monkeypatch.setattr("fettle.mutation_test._get_changed_py_files", lambda *args: {
         "status": "completed", "merge_base": "b" * 40,
         "files": ["fettle/__init__.py"], "deleted": [], "pyproject_changed": True,
-        "version_pair_modified": True,
+        "pyproject_modified": True, "version_pair_modified": True,
     })
     monkeypatch.setattr(
         "fettle.mutation_test._is_version_only_pyproject_change",
@@ -2942,9 +3006,10 @@ def test_repository_owner_mappings_reject_cross_module_import_regressions():
         "fettle/mutation_test.py": [
             "tests/test_mutation_test.py",
             "tests/test_mutation_capacity.py",
-            "tests/test_mutation_corpus.py",
-            "tests/test_mutation_manifests.py",
-        ],
+                "tests/test_mutation_corpus.py",
+                "tests/test_mutation_manifests.py",
+                "tests/test_real_history_replay.py",
+            ],
     }
     assert _mapped_tests(str(root), ["fettle/staged_preflight.py"], mappings) == {
         "fettle/staged_preflight.py": [

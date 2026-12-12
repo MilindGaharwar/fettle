@@ -528,6 +528,7 @@ def _get_changed_py_files(root: str, paths: list[str], base: str) -> dict:
     selected: set[str] = set()
     deleted: set[str] = set()
     pyproject_changed = False
+    pyproject_modified = False
     version_file_statuses: dict[str, str] = {}
     for line in diff.stdout.splitlines():
         parts = line.split("\t")
@@ -536,6 +537,7 @@ def _get_changed_py_files(root: str, paths: list[str], base: str) -> dict:
         status, changed_paths = parts[0][:1], parts[1:]
         if "pyproject.toml" in changed_paths:
             pyproject_changed = True
+            pyproject_modified = status == "M"
         for version_file in ("pyproject.toml", "fettle/__init__.py"):
             if version_file in changed_paths:
                 version_file_statuses[version_file] = status
@@ -552,6 +554,7 @@ def _get_changed_py_files(root: str, paths: list[str], base: str) -> dict:
         "files": sorted(selected),
         "deleted": sorted(deleted),
         "pyproject_changed": pyproject_changed,
+        "pyproject_modified": pyproject_modified,
         "version_pair_modified": version_file_statuses == {
             "pyproject.toml": "M",
             "fettle/__init__.py": "M",
@@ -3632,12 +3635,18 @@ def write_changed_partition_manifests(
         if not any(path.startswith(item) for item in excluded)
     ]
     raw_files = selection["files"]
-    if (
-        selection.get("pyproject_changed")
-        and selection.get("version_pair_modified", False)
-        and raw_files == ["fettle/__init__.py"]
+    version_only_candidate = (
+        selection.get("pyproject_modified", False)
         and not selection["deleted"]
-    ):
+        and (
+            not raw_files
+            or (
+                selection.get("version_pair_modified", False)
+                and raw_files == ["fettle/__init__.py"]
+            )
+        )
+    )
+    if version_only_candidate:
         if _is_version_only_pyproject_change(root, selection["merge_base"], raw_files):
             return [], []
         return write_partition_manifests(root, {**cfg, "exclude": excluded}, output_dir), files

@@ -56,10 +56,6 @@ RELEASE_CONDITION_ARGS=(--root .)
 if [[ -n "${RELEASE_VERSION:-}" ]]; then
   RELEASE_CONDITION_ARGS+=(--expected-version "$RELEASE_VERSION")
 fi
-run_stage "Replay release incident history" \
-  env FETTLE_REQUIRE_RELEASE_HISTORY=1 python -m pytest \
-    tests/test_release_conditions.py -q \
-    -k test_real_release_history_replays_incident_and_repair
 run_stage "Check commit release conditions" \
   python -m fettle.release_conditions "${RELEASE_CONDITION_ARGS[@]}"
 run_stage "Check critical type ratchet" \

@@ -8,7 +8,6 @@ import subprocess
 ROOT = Path(__file__).parent.parent
 SCRIPT = ROOT / "scripts" / "release_preflight.sh"
 CONDITIONS = 'python -m fettle.release_conditions "${RELEASE_CONDITION_ARGS[@]}"'
-HISTORY_REPLAY = "FETTLE_REQUIRE_RELEASE_HISTORY=1 python -m pytest"
 
 
 def test_preflight_keeps_one_policy_context_for_all_producers():
@@ -34,12 +33,9 @@ def test_preflight_owns_commit_conditions_and_type_ratchet_before_assurance():
     type_ratchet = "python -m fettle.quality_ratchet types --policy .github/quality-ratchet.json"
 
     assert script.count(CONDITIONS) == 1
-    assert script.count(HISTORY_REPLAY) == 1
-    assert "test_real_release_history_replays_incident_and_repair" in script
     assert script.count(type_ratchet) == 1
     assert (
-        script.index(HISTORY_REPLAY)
-        < script.index(CONDITIONS)
+        script.index(CONDITIONS)
         < script.index(type_ratchet)
         < script.index("assurance begin")
     )
@@ -115,7 +111,6 @@ def test_preflight_executes_all_stages_in_order(tmp_path):
 
     assert result.returncode == 0, result.stderr
     assert calls == [
-        "-m pytest tests/test_release_conditions.py -q -k test_real_release_history_replays_incident_and_repair",
         "-m fettle.release_conditions --root .",
         "-m fettle.quality_ratchet types --policy .github/quality-ratchet.json",
         "assurance begin --session release-test --root . --json",
@@ -129,7 +124,7 @@ def test_preflight_forwards_tag_release_version_to_shared_condition_check(tmp_pa
     result, calls = _run_preflight(tmp_path, release_version="1.15.0")
 
     assert result.returncode == 0, result.stderr
-    assert calls[1] == "-m fettle.release_conditions --root . --expected-version 1.15.0"
+    assert calls[0] == "-m fettle.release_conditions --root . --expected-version 1.15.0"
 
 
 def test_preflight_stops_after_failure_and_closes_visible_stage(tmp_path):
@@ -137,11 +132,10 @@ def test_preflight_stops_after_failure_and_closes_visible_stage(tmp_path):
 
     assert result.returncode == 17
     assert calls == [
-        "-m pytest tests/test_release_conditions.py -q -k test_real_release_history_replays_incident_and_repair",
         "-m fettle.release_conditions --root .",
         "-m fettle.quality_ratchet types --policy .github/quality-ratchet.json",
         "assurance begin --session release-test --root . --json",
         "verify --full",
     ]
     assert "Verify full behavior failed" in result.stderr
-    assert result.stdout.count("::endgroup::") == 5
+    assert result.stdout.count("::endgroup::") == 4
