@@ -216,6 +216,15 @@ change uses the existing full configured scope.
     contract was first shown failing, then the job gained the same editable
     candidate install used by the ordinary test job. The final attempt uses a
     fresh Python 3.12 virtual environment inside the isolated root.
+18. **Depth-one attempt 3:** 5,702 passed, 34 skipped, and 1 failed in 13m51s,
+    within the 15-minute budget. The sole failure was an existing CI test that
+    extracted the coverage job by slicing text from `coverage:` through
+    `windows-bridge:`. The two new jobs now occupy that interval, so the test
+    falsely attributed the shallow job's editable install to coverage. The
+    assertion now parses YAML and serializes only `jobs.coverage`. Its focused
+    regression must pass, but no fourth held-out full run is allowed under the
+    three-attempt stop rule. Therefore an exact-tree full-suite pass remains
+    explicitly unverified and Q19 cannot be called READY on author evidence.
 
 ## Differential and changed-test inventory
 

@@ -2433,13 +2433,18 @@ def test_pr_advisory_real_prepare_distinguishes_docs_and_one_source_file(tmp_pat
 
 
 def test_linux_coverage_job_requires_real_mutation_fixture_tools():
-    workflow = (Path(PLUGIN_DIR) / ".github/workflows/ci.yml").read_text()
-    coverage_job = workflow.split("  coverage:\n", 1)[1].split("\n  windows-bridge:", 1)[0]
+    workflow = yaml.safe_load(
+        (Path(PLUGIN_DIR) / ".github/workflows/ci.yml").read_text(),
+    )
+    coverage_job = workflow["jobs"]["coverage"]
+    commands = "\n".join(
+        step["run"] for step in coverage_job["steps"] if "run" in step
+    )
 
-    assert "--require-hashes -r requirements-mutation.txt" in coverage_job
-    assert "FETTLE_REQUIRE_MUTATION_TOOLS: \"1\"" in coverage_job
-    assert "PYTHONPATH: ${{ github.workspace }}" in coverage_job
-    assert "pip install --quiet -e ." not in coverage_job
+    assert "--require-hashes -r requirements-mutation.txt" in commands
+    assert coverage_job["env"]["FETTLE_REQUIRE_MUTATION_TOOLS"] == "1"
+    assert coverage_job["env"]["PYTHONPATH"] == "${{ github.workspace }}"
+    assert "pip install --quiet -e ." not in commands
 
 
 def test_only_named_replay_job_fetches_full_history_and_is_required():
