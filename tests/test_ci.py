@@ -2493,8 +2493,17 @@ def test_required_shallow_suite_clones_exact_commit_in_isolated_environment():
     assert "rev-parse --is-shallow-repository" in run
     assert 'rev-parse HEAD)" = "$EXPECTED_SHA"' in run
     assert "python -m pip install --quiet -e ." in run
+    assert 'toolchain_cargo_home="${CARGO_HOME:-$HOME/.cargo}"' in run
+    assert 'toolchain_rustup_home="${RUSTUP_HOME:-$HOME/.rustup}"' in run
+    assert run.index('toolchain_cargo_home="${CARGO_HOME:-$HOME/.cargo}"') < run.index(
+        'HOME="$home" XDG_CACHE_HOME="$cache" FETTLE_STATE_DIR="$state"'
+    )
     assert 'HOME="$home" XDG_CACHE_HOME="$cache" FETTLE_STATE_DIR="$state"' in run
-    assert "time python -m pytest tests/ -q" in run
+    assert 'CARGO_HOME="$toolchain_cargo_home" RUSTUP_HOME="$toolchain_rustup_home"' in run
+    assert 'SECONDS=0' in run
+    assert 'python -m pytest tests/ -q' in run
+    assert 'echo "Full shallow-suite elapsed: ${SECONDS}s"' in run
+    assert "time python -m pytest" not in run
 
 
 def test_only_designated_replay_module_uses_literal_git_history_revisions():

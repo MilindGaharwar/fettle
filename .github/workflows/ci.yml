@@ -237,6 +237,8 @@ jobs:
           clone="$root/repository"
           state="$root/state"
           cache="$root/cache"
+          toolchain_cargo_home="${CARGO_HOME:-$HOME/.cargo}"
+          toolchain_rustup_home="${RUSTUP_HOME:-$HOME/.rustup}"
           mkdir -p "$home" "$state" "$cache"
           git clone --quiet --depth 1 "file://$GITHUB_WORKSPACE" "$clone"
           test "$(git -C "$clone" rev-parse --is-shallow-repository)" = true
@@ -244,8 +246,11 @@ jobs:
           cd "$clone"
           python -m pip install --quiet --require-hashes -r requirements-mutation.txt
           python -m pip install --quiet -e .
+          SECONDS=0
           HOME="$home" XDG_CACHE_HOME="$cache" FETTLE_STATE_DIR="$state" \
-            time python -m pytest tests/ -q
+            CARGO_HOME="$toolchain_cargo_home" RUSTUP_HOME="$toolchain_rustup_home" \
+            python -m pytest tests/ -q
+          echo "Full shallow-suite elapsed: ${SECONDS}s"
 
   real-history-replay:
     name: Required real-history replay

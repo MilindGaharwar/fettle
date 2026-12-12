@@ -31,7 +31,10 @@ change uses the existing full configured scope.
   environment that converts missing objects to failure.
 - A second required job clones the immutable event commit through `file://` at
   depth one, asserts that the clone is shallow and at the exact SHA, and runs the
-  full suite with empty HOME, isolated cache, and isolated Fettle state.
+  full suite with empty HOME, isolated cache, and isolated Fettle state. It
+  carries the runner's explicit Cargo and rustup homes so the preinstalled
+  toolchain remains executable without exposing user or Fettle state, and uses
+  shell-native elapsed timing.
 - A literal `pyproject.toml`-only project-version edit is also zero scope. The
   paired exception remains strict: if `fettle/__init__.py` changes too, both
   literal versions must agree and exact UTF-8 bytes outside both tokens must
@@ -225,6 +228,45 @@ change uses the existing full configured scope.
     regression must pass, but no fourth held-out full run is allowed under the
     three-attempt stop rule. Therefore an exact-tree full-suite pass remains
     explicitly unverified and Q19 cannot be called READY on author evidence.
+19. **Hosted reviewed-tree result:** external pre-review passed commit
+    `e00aefb9e72930ee82e5a4bfa5001e8cd60d270c`, tree
+    `c6ad45ee754a529cdadf3df9fd19c17e3a1e1ee7`, and that exact commit was
+    pushed to PR #98. Run `48970647625` confirmed the predicted zero-shard
+    advisory result and passed every job except the required depth-one suite.
+    That suite reached 5,687 passes and 48 skips, then failed two Rust checks:
+    empty `HOME` hid the runner's rustup-managed toolchain, so both checks
+    failed open with exit 0. `CI required` consequently failed. An exact local
+    depth-one reproduction fails those two tests with empty `HOME` and passes
+    them when only the original `CARGO_HOME` and `RUSTUP_HOME` are explicit.
+    The successor keeps HOME, cache, and Fettle state isolated while carrying
+    those toolchain roots, and replaces external `time` with shell-native
+    elapsed timing. Because this changes the reviewed tree, fresh exact-tree
+    evidence and external pre-review are required before another push.
+20. **Successor held-out attempt 1:** exact shallow commit `a5503c8`, tree
+    `acd649a`, completed 5,700 tests with 34 skips and three failures in 15m15s.
+    The two Rust tests again returned exit 0, and one eventual-observer test
+    returned `tool_error` instead of `stale`. This is a non-pass. Reproduction
+    inside that retained exact clone showed that inline fallback expansion in
+    the environment assignment selected the newly assigned empty `HOME` for
+    `CARGO_HOME` and `RUSTUP_HOME`; rustup therefore had no default toolchain.
+    Capturing both original roots into local variables before assigning the
+    isolated home made all three failed cases pass. The workflow and structural
+    contract now require that ordering. The ordinary repository suite on
+    `a5503c8` separately passed 5,714 tests with 23 skips; that does not replace
+    the failed depth-one evidence.
+21. **Corrected successor depth-one pass:** commit `a672452`, tree `f6c236c`,
+    passed 5,714 tests with 23 skips in 14m26s from an asserted shallow clone at
+    the exact commit. The two Rust checks and the eventual-observer check passed.
+    The clone retained empty HOME, cache, and Fettle state while using the
+    pre-isolation Cargo and rustup roots. This is valid repair evidence, but the
+    evidence-record edit changes the tree; final-tree full-suite gates still
+    precede readiness.
+22. **Documentation-bearing successor pass:** commit `05053cc`, tree `9586d69`,
+    passed 5,703 tests with 34 skips in 14m07s from the exact asserted shallow
+    clone, then independently passed 5,714 repository tests with 23 skips in
+    12m26s. This line is the final evidence-record change. Both authoritative
+    suites must pass once more on the resulting frozen tree; no later evidence
+    edit will be made before external pre-review.
 
 ## Differential and changed-test inventory
 

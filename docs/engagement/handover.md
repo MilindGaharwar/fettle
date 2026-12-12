@@ -29,7 +29,36 @@ Last updated: 2026-12-12, during Q19 shallow-history and process-check repair.
 ## Active
 
 - Q19 version-only mutation scope is open as PR #98. Independent review passed
-  its earlier tree, but exact-head CI run `48928236508` exposed
+  tree `c6ad45e`, which was pushed as commit `e00aefb`. Its advisory matrix
+  matched the zero-shard prediction and every hosted check except the new
+  required shallow full suite passed. Run `48970647625` reached 5,687 passes
+  and 48 skips but failed two Rust checks because the empty `HOME` hid the
+  runner's rustup-managed toolchain; `CI required` therefore failed and Q19 is
+  not mergeable. An exact local depth-one reproduction fails both checks with
+  empty `HOME` and passes both when only `CARGO_HOME` and `RUSTUP_HOME` are
+  carried into the isolated invocation. The successor workflow preserves empty
+  user home, Fettle state, and cache, carries those toolchain homes explicitly,
+  and replaces external `time` with shell-native elapsed timing. Fresh exact-
+  tree evidence and external review are required before another push. The first
+  held-out run of successor `a5503c8`, tree `acd649a`, is a non-pass: its exact
+  shallow clone completed 5,700 tests with 34 skips and three failures in
+  15m15s. Both Rust checks still returned exit 0, so carrying toolchain-home
+  variables at the outer pytest invocation did not preserve Cargo across the
+  installed-hook subprocess boundary. One unrelated eventual-observer test also
+  returned `tool_error` instead of `stale` under that run. These failures are
+  not readiness evidence. Exact-clone diagnosis showed inline environment
+  fallback expansion selecting the newly assigned empty `HOME`; capturing the
+  two original toolchain roots before the isolated invocation makes both Rust
+  checks and the observer test pass. A structural ordering contract now guards
+  that capture. Successor `a672452`, tree `f6c236c`, then passed the exact
+  depth-one suite with 5,714 tests and 23 skips in 14m26s. After that result was
+  recorded, documentation-bearing successor `05053cc`, tree `9586d69`, passed
+  its exact shallow suite with 5,703 tests and 34 skips in 14m07s and its
+  ordinary repository suite with 5,714 tests and 23 skips in 12m26s. This final
+  evidence record changes the tree once more, so both authoritative suites must
+  pass on the resulting frozen tree before readiness. No successor push is
+  permitted before those gates and external review.
+  Earlier exact-head CI run `48928236508` exposed
   that the real `888af8a` and `ea9cac7` replay tests cannot run from the default
   shallow checkout. The owner returned that correction: default tests must use
   synthetic repositories, and exactly one named required CI job must own real
@@ -42,10 +71,10 @@ Last updated: 2026-12-12, during Q19 shallow-history and process-check repair.
   new shallow job also needed the ordinary job's editable candidate install;
   its regression contract now passes. The third attempt completed in 13m51s
   with 5,702 passes, 34 skips, and one false topology-test failure; that test now
-  parses the coverage job structurally. The three-attempt limit is reached, so
-  the author will not run a fourth held-out suite. An independent exact-tree
-  shallow/full pass, wheel evidence, and external pre-review remain pending; no
-  push is permitted before the owner relays an exact external pass.
+  parses the coverage job structurally. The three-attempt limit applied to that
+  tree; the hosted failure above is evidence for a new successor tree, not a
+  rerun. No further push is permitted before fresh exact-tree evidence and an
+  external pass.
 - Q20 same-pull-request passing-shard reuse remains local on branch
   `q20/pr-shard-reuse`, commit `43a90f278e41354e49a03d7a6c74ec3aca292dae`,
   tree `28aeedaeee0a680cfde68bc3c87275cbd444513a`, stacked on the
