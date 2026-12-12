@@ -282,7 +282,8 @@ change are outside pull-request mutation scope, so their own runs are short.
 
 ## Q14. Documents
 
-- Status: ready; lane 1.
+- Status: eval scenario specifications at pre-review; lane 1. All 34 scenarios
+  are explicitly not run; stage-7 execution remains proposed.
 - Eval scenario specifications (at least 26, not run); the function-scoped
   mutation design proposal with measured shard counts; the weekly friction
   distillation; the false-block corpus for release R2a.
