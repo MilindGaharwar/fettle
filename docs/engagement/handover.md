@@ -4,7 +4,7 @@ Kept current by the implementing agent in every pull request it opens. It
 tells a reviewer or a new session what waits and in what order. No private
 paths. The format is fixed by the [operating model](../operating-model.md).
 
-Last updated: 2026-12-12, after manual completion of `v1.15.0`.
+Last updated: 2026-12-12, after drafting Q14 eval scenario specifications.
 
 ## Merged recently
 
@@ -28,6 +28,10 @@ Last updated: 2026-12-12, after manual completion of `v1.15.0`.
 
 ## Waiting at pre-review
 
+- Q14 eval scenario specifications are at pre-review on branch
+  `docs/eval-scenario-specifications`. The dated document defines 34 scenarios,
+  all explicitly NOT RUN; eval execution remains unauthorised. The exact head
+  commit and tree are carried by the documentation-only pull request.
 - Q19 version-only mutation scope is PRE-REVIEW READY locally on unpushed
   branch `q19/version-only-scope`, commit `5e9dfbf`, tree `1e2c10f`. Full suite:
   5,691 passed, 23 skipped; built-wheel empty-home checks and final gates pass.
@@ -73,7 +77,7 @@ Last updated: 2026-12-12, after manual completion of `v1.15.0`.
 
 ## Next three items
 
-Merge this release-record/queue PR after its current-tree checks pass; then
-correct Q19 and Q20 from their review returns and submit them one at a time only
-after new exact-tree pre-review passes. Keep Q21 local and unreviewed. Q22
-remains blocked.
+Open the Q14 documentation-only pull request after local gates pass and keep it
+with required checks to terminal; then correct Q19 and Q20 from their review
+returns and submit them one at a time only after new exact-tree pre-review
+passes. Keep Q21 local and unreviewed. Q22 remains blocked.
