@@ -19,11 +19,10 @@ python -m build
 mkdir -p artifact-contract
 WHEEL=$(realpath dist/*.whl)
 sha256sum "$WHEEL" | sed 's#  .*/#  #' > artifact-contract/wheel.sha256
+cp scripts/verify_release_wheel.sh artifact-contract/
 
-python -m venv "$RUN_ROOT/smoke"
-"$RUN_ROOT/smoke/bin/pip" install --quiet "$WHEEL"
-"$RUN_ROOT/smoke/bin/fettle" --version
-"$RUN_ROOT/smoke/bin/fettle" demo
+bash artifact-contract/verify_release_wheel.sh "$WHEEL" "$RUN_ROOT/smoke" \
+  artifact-contract/wheel.sha256
 "$RUN_ROOT/smoke/bin/python" -c \
   "from fettle._resources import rules_dir, commands_dir; r = rules_dir(); c = commands_dir(); assert r.is_dir() and any(r.glob('*.yml')), r; assert c.is_dir() and len(list(c.glob('*.md'))) == 17, c"
 "$RUN_ROOT/smoke/bin/python" -c "import playwright, pytest, yaml"

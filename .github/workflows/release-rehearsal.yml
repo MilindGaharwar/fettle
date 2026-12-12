@@ -101,8 +101,32 @@ jobs:
           name: rehearsal-artifact-contract-${{ inputs.commit }}
           path: artifact-contract/
 
-  host-evidence:
+  candidate-canary:
     needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.11"
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: rehearsal-dist-${{ inputs.commit }}
+          path: dist/
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: rehearsal-artifact-contract-${{ inputs.commit }}
+          path: artifact-contract/
+
+      - name: Verify transferred candidate wheel
+        run: |
+          WHEEL=$(realpath dist/*.whl)
+          bash artifact-contract/verify_release_wheel.sh "$WHEEL" \
+            "${RUNNER_TEMP}/candidate-smoke" artifact-contract/wheel.sha256
+
+  host-evidence:
+    needs: candidate-canary
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
