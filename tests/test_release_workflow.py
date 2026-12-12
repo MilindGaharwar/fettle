@@ -33,7 +33,8 @@ def test_candidate_host_evidence_gate_precedes_publish():
     workflow = yaml.safe_load(_workflow())
     jobs = workflow["jobs"]
 
-    assert jobs["host-evidence"]["needs"] == "build"
+    assert jobs["candidate-canary"]["needs"] == "build"
+    assert jobs["host-evidence"]["needs"] == "candidate-canary"
     assert jobs["publish"]["needs"] == "host-evidence"
     script = "\n".join(
         step.get("run", "") for step in jobs["host-evidence"]["steps"]
@@ -82,7 +83,8 @@ def test_release_preflight_blocks_build_and_publish():
     assert "head_sha=$TARGET_SHA" in EXACT_CI_SCRIPT.read_text(encoding="utf-8")
     assert "CONCLUSION" in EXACT_CI_SCRIPT.read_text(encoding="utf-8")
     assert "build:\n    needs: preflight" in workflow
-    assert "host-evidence:\n    needs: build" in workflow
+    assert "candidate-canary:\n    needs: build" in workflow
+    assert "host-evidence:\n    needs: candidate-canary" in workflow
     assert "publish:\n    needs: host-evidence" in workflow
     assert "public-canary:\n    needs: publish" in workflow
     assert "release:\n    needs: public-canary" in workflow
@@ -406,7 +408,7 @@ def test_publish_verifies_downloaded_wheel_before_irreversible_publication():
     }
     verify_index = next(
         index for index, step in enumerate(steps)
-        if step.get("name") == "Verify transferred candidate wheel"
+        if step.get("name") == "Verify transferred candidate wheel digest"
     )
     publish_index = next(
         index for index, step in enumerate(steps)
@@ -415,8 +417,21 @@ def test_publish_verifies_downloaded_wheel_before_irreversible_publication():
 
     assert downloads == {"dist": "dist/", "artifact-contract": "artifact-contract/"}
     assert verify_index < publish_index
-    assert "artifact-contract/verify_release_wheel.sh" in steps[verify_index]["run"]
-    assert "artifact-contract/wheel.sha256" in steps[verify_index]["run"]
+    assert "sha256sum -c -" in steps[verify_index]["run"]
+    assert "verify_release_wheel.sh" not in steps[verify_index]["run"]
+
+
+def test_publish_keeps_oidc_permission_but_never_installs_or_executes_package_code():
+    publish = yaml.safe_load(_workflow())["jobs"]["publish"]
+
+    assert publish["permissions"] == {"id-token": "write"}
+    run_scripts = "\n".join(step.get("run", "") for step in publish["steps"])
+    assert "sha256sum -c -" in run_scripts
+    for forbidden in (
+        "pip install", "pipx install", "python -m fettle", "/fettle", "fettle demo",
+        "verify_release_wheel.sh",
+    ):
+        assert forbidden not in run_scripts
 
 
 def test_rehearsal_verifies_uploaded_candidate_artifacts_after_transfer():
@@ -437,6 +452,73 @@ def test_rehearsal_verifies_uploaded_candidate_artifacts_after_transfer():
     assert "artifact-contract/verify_release_wheel.sh" in verify["run"]
     assert "artifact-contract/wheel.sha256" in verify["run"]
     assert workflow["jobs"]["host-evidence"]["needs"] == "candidate-canary"
+
+
+def test_candidate_canary_matches_release_container_script_and_step_order():
+    release = yaml.safe_load(_workflow())["jobs"]["candidate-canary"]
+    rehearsal = yaml.safe_load(REHEARSAL_WORKFLOW.read_text(encoding="utf-8"))["jobs"][
+        "candidate-canary"
+    ]
+
+    assert release["container"] == rehearsal["container"] == "python:3.11-slim"
+    assert release.get("permissions") == rehearsal.get("permissions") == {
+        "actions": "read", "contents": "read",
+    }
+    assert [step.get("name", step.get("uses")) for step in release["steps"]] == [
+        step.get("name", step.get("uses")) for step in rehearsal["steps"]
+    ]
+    release_git = next(step for step in release["steps"] if step.get("name") == "Install Git")
+    rehearsal_git = next(step for step in rehearsal["steps"] if step.get("name") == "Install Git")
+    assert release_git["run"] == rehearsal_git["run"]
+    release_verify = next(
+        step for step in release["steps"] if step.get("name") == "Verify transferred candidate wheel"
+    )
+    rehearsal_verify = next(
+        step for step in rehearsal["steps"] if step.get("name") == "Verify transferred candidate wheel"
+    )
+    assert release_verify["run"] == rehearsal_verify["run"]
+
+
+def test_every_nonpublishing_release_job_and_step_has_rehearsal_counterpart():
+    release = yaml.safe_load(_workflow())["jobs"]
+    rehearsal = yaml.safe_load(REHEARSAL_WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+    publish_only_jobs = {"publish", "public-canary", "release"}
+    publish_only_steps = {
+        ("preflight", "Verify tag matches package version"),
+        ("preflight", "Verify exact commit CI succeeded"),
+        (
+            "build",
+            "actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be",
+        ),
+    }
+
+    def signature(step):
+        if "uses" in step:
+            return ("uses", step["uses"])
+        scripts = tuple(
+            token for token in (
+                "scripts/release_preflight.sh",
+                "scripts/release_candidate.sh",
+                "scripts/validate_candidate_host_evidence.sh",
+                "artifact-contract/verify_release_wheel.sh",
+            ) if token in step.get("run", "")
+        )
+        return ("run-script", scripts) if scripts else ("run", step.get("name"))
+
+    for job_name, release_job in release.items():
+        if job_name in publish_only_jobs:
+            continue
+        assert job_name in rehearsal
+        assert release_job.get("container") == rehearsal[job_name].get("container")
+        assert release_job["runs-on"] == rehearsal[job_name]["runs-on"]
+        rehearsal_signatures = [signature(step) for step in rehearsal[job_name]["steps"]]
+        cursor = 0
+        for step in release_job["steps"]:
+            allowlist_key = step.get("uses") if "uses" in step else step.get("name")
+            if (job_name, allowlist_key) in publish_only_steps:
+                continue
+            wanted = signature(step)
+            cursor = rehearsal_signatures.index(wanted, cursor) + 1
 
 
 def test_ci_exposes_one_stable_required_check():

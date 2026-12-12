@@ -35,11 +35,13 @@ contract, which prevents the same false evidence in candidate verification.
 | `release-rehearsal.yml` build | locally built wheel | same `release_candidate.sh`, therefore the same copied verifier |
 | `release.yml` public canary | digest-matched public PyPI wheel | downloaded copied verifier |
 
-The publish job downloads both `dist` and `artifact-contract`, then runs the
-shared verifier before the publisher action. Rehearsal adds a post-upload
-candidate-canary job that downloads both rehearsal artifacts and runs the same
-verifier before host-evidence validation. A deliberately wrong digest exits 1
-before the verifier creates its environment.
+The release and rehearsal workflows each use a read-only, post-upload
+`candidate-canary` in `python:3.11-slim`. Each installs Git, downloads its wheel
+and contract, and runs the same verifier before host-evidence validation. The
+publish job downloads both artifacts but checks only SHA-256 before the
+publisher action; it never installs or executes package code while holding OIDC
+publication authority. A deliberately wrong digest exits 1 before the verifier
+creates its environment.
 
 `pip download --no-deps` remains intentional: that step retrieves only the
 wheel whose digest is checked. Dependency-free *installation* was removed.
@@ -70,8 +72,10 @@ The independent attack returned six points:
    downloads the uploaded wheel and contract in `candidate-canary` and runs the
    same verifier before host evidence.
 3. **Publish trusted transferred artifacts before digest verification:**
-   accepted. Publish now downloads the contract and verifies the wheel before
-   the irreversible publisher action.
+   accepted, then tightened after external review. Publish downloads the
+   contract and checks the wheel digest before the irreversible publisher
+   action, but all package installation and execution occurs in the preceding
+   read-only candidate canary.
 4. **PATH leakage:** accepted before the review arrived after an initial local
    replay falsely passed via globally installed Ruff. The verifier prepends its
    own environment to PATH; clean-PATH replay passes only through that path.
@@ -118,3 +122,29 @@ suite with 5,680 tests passed and 23 skipped in 12m13s. The explicit Fettle
 quality scan, strict completion validation, diff check, and clean-worktree check
 also passed. The documentation-only successor records those results; no
 implementation changed after the built-wheel or full-suite runs.
+
+## External review return
+
+Tree `17639feec216d17c0a772b503636415392ea22f4` was not passed. The returned
+findings required four changes:
+
+1. remove third-party package execution from the OIDC-enabled publish job;
+2. run candidate canaries in the same `python:3.11-slim` container with the
+   same Git prerequisite in release and rehearsal;
+3. enforce ordered counterparts for every non-publishing release job and step,
+   with an explicit allowlist for tag-only checks, provenance attestation, and
+   the three publishing jobs;
+4. pin publish permissions and forbid package installation or execution from
+   its run steps.
+
+All four contracts failed against the returned workflow pair before the repair.
+The behavior table below is the acceptance boundary for the successor tree.
+
+| Behavior | Release | Rehearsal | Authority |
+|---|---|---|---|
+| Build candidate | `build` via `scripts/release_candidate.sh` | same job and script | release may attest; rehearsal is read-only |
+| Verify transferred candidate | `candidate-canary`, `python:3.11-slim`, Git, shared verifier | same job, container, prerequisite, script, and order | read-only in both |
+| Validate host evidence | after candidate canary | after candidate canary | read-only in both |
+| Verify publish input | SHA-256 only in `publish` | candidate-canary SHA-256 plus behavior check | publish retains only `id-token: write` |
+| Install and execute wheel | candidate and public canaries | candidate canary | never in `publish` |
+| Publish / public canary / GitHub release | publish-only allowlisted jobs | absent | release workflow only |
