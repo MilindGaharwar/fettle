@@ -1,5 +1,6 @@
 """`fettle ci` — composed gate + generated workflow (CI enforcement WP-2)."""
 
+import ast
 import os
 import hashlib
 import importlib.util
@@ -2432,13 +2433,91 @@ def test_pr_advisory_real_prepare_distinguishes_docs_and_one_source_file(tmp_pat
 
 
 def test_linux_coverage_job_requires_real_mutation_fixture_tools():
-    workflow = (Path(PLUGIN_DIR) / ".github/workflows/ci.yml").read_text()
-    coverage_job = workflow.split("  coverage:\n", 1)[1].split("\n  windows-bridge:", 1)[0]
+    workflow = yaml.safe_load(
+        (Path(PLUGIN_DIR) / ".github/workflows/ci.yml").read_text(),
+    )
+    coverage_job = workflow["jobs"]["coverage"]
+    commands = "\n".join(
+        step["run"] for step in coverage_job["steps"] if "run" in step
+    )
 
-    assert "--require-hashes -r requirements-mutation.txt" in coverage_job
-    assert "FETTLE_REQUIRE_MUTATION_TOOLS: \"1\"" in coverage_job
-    assert "PYTHONPATH: ${{ github.workspace }}" in coverage_job
-    assert "pip install --quiet -e ." not in coverage_job
+    assert "--require-hashes -r requirements-mutation.txt" in commands
+    assert coverage_job["env"]["FETTLE_REQUIRE_MUTATION_TOOLS"] == "1"
+    assert coverage_job["env"]["PYTHONPATH"] == "${{ github.workspace }}"
+    assert "pip install --quiet -e ." not in commands
+
+
+def test_only_named_replay_job_fetches_full_history_and_is_required():
+    workflow = yaml.safe_load(
+        (Path(PLUGIN_DIR) / ".github/workflows/ci.yml").read_text(),
+    )
+
+    for job_name in ("test", "coverage"):
+        checkout = next(
+            step for step in workflow["jobs"][job_name]["steps"]
+            if step.get("uses", "").startswith("actions/checkout@")
+        )
+        assert checkout.get("with", {}).get("fetch-depth") != 0
+    full_history_jobs = []
+    for job_name, job in workflow["jobs"].items():
+        for step in job.get("steps", []):
+            if (
+                step.get("uses", "").startswith("actions/checkout@")
+                and step.get("with", {}).get("fetch-depth") == 0
+            ):
+                full_history_jobs.append(job_name)
+    assert full_history_jobs == ["real-history-replay"]
+    replay = workflow["jobs"]["real-history-replay"]
+    replay_step = next(
+        step for step in replay["steps"]
+        if step.get("name") == "Require historical incident replays"
+    )
+    run = replay_step["run"]
+    assert "tests/test_real_history_replay.py" in run
+    assert replay_step["env"]["FETTLE_REQUIRE_REAL_HISTORY"] == "1"
+    required = workflow["jobs"]["required"]
+    assert {"shallow-full-suite", "real-history-replay"} <= set(required["needs"])
+
+
+def test_required_shallow_suite_clones_exact_commit_in_isolated_environment():
+    workflow = yaml.safe_load(
+        (Path(PLUGIN_DIR) / ".github/workflows/ci.yml").read_text(),
+    )
+    job = workflow["jobs"]["shallow-full-suite"]
+    run = next(
+        step["run"] for step in job["steps"]
+        if step.get("name") == "Clone exact commit at depth one and run full suite"
+    )
+
+    assert 'git clone --quiet --depth 1 "file://$GITHUB_WORKSPACE" "$clone"' in run
+    assert "rev-parse --is-shallow-repository" in run
+    assert 'rev-parse HEAD)" = "$EXPECTED_SHA"' in run
+    assert "python -m pip install --quiet -e ." in run
+    assert 'HOME="$home" XDG_CACHE_HOME="$cache" FETTLE_STATE_DIR="$state"' in run
+    assert "time python -m pytest tests/ -q" in run
+
+
+def test_only_designated_replay_module_uses_literal_git_history_revisions():
+    root = Path(PLUGIN_DIR) / "tests"
+    allowed = root / "test_real_history_replay.py"
+    revision = re.compile(r"[0-9A-Fa-f]{7,40}(?:\^\{commit\}|\^)?")
+    history_commands = {"archive", "cat-file", "checkout", "merge-base", "show"}
+    offenders = []
+    for path in sorted(item for item in root.rglob("*.py") if item != allowed):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if not isinstance(node, (ast.List, ast.Tuple)):
+                continue
+            values = [
+                item.value for item in node.elts
+                if isinstance(item, ast.Constant) and isinstance(item.value, str)
+            ]
+            if "git" not in values or not history_commands.intersection(values):
+                continue
+            if any(revision.fullmatch(value) for value in values):
+                offenders.append(f"{path.relative_to(root.parent).as_posix()}:{node.lineno}")
+
+    assert offenders == []
 
 
 def test_changed_mutation_workflow_keeps_replay_behind_explicit_dispatch():
