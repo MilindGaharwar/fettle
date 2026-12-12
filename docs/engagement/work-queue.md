@@ -287,8 +287,87 @@ change are outside pull-request mutation scope, so their own runs are short.
   mutation design proposal with measured shard counts; the weekly friction
   distillation; the false-block corpus for release R2a.
 
+## Public launch (L0 to L7)
+
+Owner decision 2026-12-12: not the top priority; prepared inside the order of
+work and launched once, after release R2a. Design, evidence and reasons are
+in the [public launch plan](public-launch-plan.md). Order: L0 now; L1 with Q7
+and Q9; L2 to L5 once Q19 to Q22 are merged; L6 and L7 when the owner says go.
+
+### L0. Baseline and housekeeping
+
+- Status: ready; documents only; do now (the traffic baseline rolls off after
+  14 days).
+- Accept when: `adoption-baseline-2026-12.md` records every measure in the
+  plan with its date and source; a reply to issue #45 is drafted for the
+  owner; stale R1 statuses in the roadmap and this directory match the
+  published release.
+
+### L1. First-run path works in a new project
+
+- Status: ready to reproduce now; build with Q7 and Q9.
+- Accept when: each first-run defect in the plan is first reproduced as a
+  scripted case from a clean install with an empty home, with the result
+  recorded even when it does not reproduce; then, in a new project with one
+  module and one test and no configuration beyond what the tool tells the
+  user to add: a skipped-only suite is red; a passing test is green on the
+  first run and on a second run; a code change without a rerun shows
+  behaviour as unknown with the command to run; a missing or malformed
+  release policy prints a minimal valid example. No existing refusal is
+  weakened: a real source change during verification is still red.
+
+### L2. Reproducible demonstration
+
+- Status: ready after L1.
+- Accept when: `examples/verified-completion/` and a built-in offline demo
+  both run the three steps; a required CI job runs the example against the
+  built wheel, installed with its declared dependencies in a fresh container
+  with an empty home, and asserts the three outcomes exactly; the same script
+  runs in the release rehearsal and against the public package; the job fails
+  when any of the three outcomes changes.
+
+### L3. First screen and public discovery path
+
+- Status: ready after L2; documents, plus one test.
+- Accept when: the README first screen states the proposition, what is
+  checked, supported hosts, install and demo, and the three-step result; a
+  test fails on a relative link in the package description; the examples tell
+  one story; the plugin version is reconciled or explained; the pull request
+  carries a table mapping every first-screen sentence to the test or demo
+  step that proves it on a default install; the proposed repository
+  description is handed to the owner.
+
+### L4. Terminal recording
+
+- Status: ready after L2.
+- Accept when: a 30 to 45 second captioned recording of a real run of the L2
+  script on the published package is in the repository with the script that
+  regenerates it, and the owner has approved it.
+
+### L5. Contributor readiness
+
+- Status: ready after L3.
+- Accept when: three starter issues are open with acceptance lines;
+  `CONTRIBUTING.md` states the response expectation and how superseded work
+  is credited; no agent has taken a starter issue.
+
+### L6. Launch materials
+
+- Status: waits for the owner. Agents prepare the fact sheet, the hard
+  questions and the channel list with current rules; the owner writes and
+  posts every public text.
+
+### L7. Launch fortnight
+
+- Status: waits for the owner's go and date, after release R2a is published
+  and L1 to L5 are merged.
+- Accept when: the daily log exists for every day; each checkpoint decision
+  is recorded; the closing note states results against the targets in the
+  plan, including what did not work.
+
 ## After this queue
 
-Release R2a is cut when Q5 to Q13 are merged and the owner approves. Stage 5
+Release R2a is cut when Q5 to Q13 are merged and the owner approves. The
+public launch (L7) follows that release. Stage 5
 and later are not authorised; their acceptance contracts are written by a
 reviewer first.
