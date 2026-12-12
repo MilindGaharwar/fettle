@@ -4,26 +4,46 @@ Kept current by the implementing agent in every pull request it opens. It
 tells a reviewer or a new session what waits and in what order. No private
 paths. The format is fixed by the [operating model](../operating-model.md).
 
-Last updated: 2026-12-10, by the implementing agent for Q1.
+Last updated: 2026-12-12, after manual completion of `v1.15.0`.
 
 ## Merged recently
 
-- Release R1 content (version 1.15.0) on `main` at `888af8a`. Not yet
-  published: the release workflow needs a release-notes file; recovery is in
-  progress.
+- Q18 five-pull-request mutation evidence merged through PR #97 at `d8402d4`;
+  main tree `71ac56c` exactly matches its reviewed documentation tree. Missing
+  changed-function counts and phase timing remain non-pass, so Q22 is blocked.
+- Q1 release-readiness and dated release content are merged on `main` at
+  `a93f902`. Exact-commit CI and rehearsal passed; rehearsal preflight measured
+  `13m05s`.
+- Annotated tag `v1.15.0` (object `45c8fc8`) points to `a93f902`. The authorised
+  one-time tag move is consumed.
+- `v1.15.0` is published on
+  [PyPI](https://pypi.org/project/finefettle/1.15.0/) and as a
+  [GitHub release](https://github.com/MilindGaharwar/fettle/releases/tag/v1.15.0).
+  Workflow run `48781397733` attempt 3 published the distributions. Its public
+  canary failed because it installed the wheel with `--no-deps`; the skipped
+  public governance canary and GitHub release were completed manually after the
+  public artifacts, attestations, clean installation, both launch modes, and
+  demo passed. The retained evidence is in
+  [`docs/reviews/2026-12-12/v1.15.0-manual-completion.md`](../reviews/2026-12-12/v1.15.0-manual-completion.md).
 
 ## Waiting at pre-review
 
-- Release-readiness preflight and no-publish rehearsal (Q1) was returned again
-  after local commit `ca24e42`; no push occurred. The B-1 repair makes ordinary
-  release-condition tests independent of repository history and reserves exact
-  incident replay for full-history release preflight, where missing objects are
-  a failure rather than a skip. The complete depth-1 suite passed 5,655 tests
-  with 44 skipped on immutable implementation commit `775619c`; the final
-  evidence-only commit still needs the same exact-tree rerun and independent
-  pre-review. It must not be pushed until that exact tree receives
-  `PRE-REVIEW PASSED`.
-
+- Q19 version-only mutation scope is PRE-REVIEW READY locally on unpushed
+  branch `q19/version-only-scope`, commit `5e9dfbf`, tree `1e2c10f`. Full suite:
+  5,691 passed, 23 skipped; built-wheel empty-home checks and final gates pass.
+  It awaits `PRE-REVIEW PASSED` for that exact tree.
+- Q20 same-pull-request passing-shard reuse is PRE-REVIEW READY locally on
+  unpushed branch `q20/pr-shard-reuse`, commit `1b089d4`, tree `2c84c37`.
+  Engine/workflow suite: 535 passed, 3 skipped; repository suite: 5,687 passed,
+  23 skipped; built-wheel and final gates pass. It awaits independent exact-tree
+  pre-review.
+- Q21 fail-closed contextual-coverage shadow seams are PRE-REVIEW READY locally
+  on unpushed branch `q21/line-coverage-narrowing`, commit `f6ab52e`, tree
+  `b1c9a7f`. The mutation-engine suite passed 371 tests and repository suite
+  passed 5,686 tests with 23 skipped; built-wheel and final gates pass. No
+  active selection, workflow, dependency, topology, threshold, timeout or
+  configuration changed. The 500-mutant five-file paired experiment remains
+  required before promotion.
 - Bounded loop-feeding test doubles — stale after `main` moved; rebase required
   before review. Branch `test/bound-loop-doubles`, commit
   `1a28c8f7782ef158203e2b61e25f1995eef2d1b4`, tree
@@ -47,11 +67,13 @@ Last updated: 2026-12-10, by the implementing agent for Q1.
 
 ## Blocked
 
-- Q1 hosted timing, exact-merged-`main` rehearsal, and release publication wait
-  for Q1 pre-review, push, and merge. The authorized one-time `v1.15.0` tag
-  move must not occur before those gates pass.
+- Process defect: the checklist's provisional 30-minute preflight-timeout line
+  was not closed before tagging after the `13m05s` hosted measurement. The Q1
+  follow-up records this; it does not authorise a timeout change.
 
 ## Next three items
 
-Finish Q1 pre-review and merge; rehearse exact merged `main` and publish R1;
-then resume Q18 mutation-timing evidence in the authorized queue order.
+Merge this release-record/queue PR after its current-tree checks pass; then
+correct Q19 and Q20 from their review returns and submit them one at a time only
+after new exact-tree pre-review passes. Keep Q21 local and unreviewed. Q22
+remains blocked.

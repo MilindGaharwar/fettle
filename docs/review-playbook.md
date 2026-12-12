@@ -91,15 +91,20 @@ directory hides first-run faults.
 
 ## 6. Adversarial review
 
-**Do:** give a second reader the diff, the task and the results of steps 1
-to 5. The reader has no stake in the change. Ask three questions:
+**Do:** give the adviser the actual sanitised task files, final diff,
+acceptance lines, surrounding callers or workflow, and the results of steps 1
+to 5. The adviser has no tools and no stake in the change. Ask:
 
-1. What would an independent reviewer reject here?
-2. Which input makes this fail open, or blocks ordinary work?
-3. Which claim rests on evidence that cannot fail?
+1. Quote each acceptance line. Which is not proved by the evidence shown?
+2. How could this pass without the property being true?
+3. Which jobs run this, in what environment and checkout, and what differs
+   from local?
+4. What existing behaviour on `main` does this change or lose?
+5. What would an independent reviewer reject here?
+6. Which input makes this fail open, or blocks ordinary work?
 
-Reproduce each answer before acting on it, and record the points and their
-outcomes.
+Reproduce each answer with a command or test before accepting or dismissing
+it, and record every point and outcome under `docs/reviews/<date>/`.
 
 **Why:** asking "is this right?" invites agreement. A reader who is asked to
 find the fault finds more.
@@ -145,10 +150,10 @@ stronger chronology or policy checks.
 
 ## 11. Blind attack cases
 
-**Do:** before showing implementation, give the adviser only the goal, the
-incident, and the acceptance lines. Have it write attack cases. Run those
-cases against the completed code. Then give it the implementation and ask for
-a second attack round.
+**Do:** before writing tests or showing implementation, give the adviser only
+the goal, incident, and acceptance lines. Have it write attack cases. Compare
+them with the planned tests, run them against the completed code, then give it
+the implementation and ask for a second attack round.
 
 **Why:** seeing the mechanism first anchors the attack to what the author chose
 to build instead of what an adversary would try.
@@ -162,6 +167,27 @@ to the same decision, not only the diff.
 
 Sections 8–12 were added by owner decision on 2026-12-10 and apply to all
 subsequent ready reports, including returned Q1 work.
+
+## Before `PRE-REVIEW READY`
+
+A ready report must also show:
+
+- each acceptance line quoted verbatim, with evidence or `not met`;
+- incident replay failing on the old commit or decisive old condition and
+  passing on the candidate;
+- tests run as CI runs them: a depth-1 clone, empty `HOME`, and isolated state;
+- every gate-launched suite run locally under that gate's exact environment;
+- for workflow changes, every job that reaches the commit and its checkout;
+- no existing assertion weakened or deleted; for each changed assertion, its
+  old form, new form, and task-bound reason;
+- missing, stale, partial, or contradictory evidence retained as non-pass;
+  and
+- `fettle completion validate` passing before any completion claim.
+
+Code stays local until `PRE-REVIEW PASSED <tree>` names its exact tree. Any
+tree change invalidates that pass. Documentation-only and tests-only pull
+requests may be pushed and merged on green required checks only within the
+limits in the reviewer brief. The reviewer merges code.
 
 ## What this does not replace
 

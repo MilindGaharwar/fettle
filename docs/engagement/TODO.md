@@ -212,6 +212,8 @@ list overrides a "proposed" marker on the same item elsewhere in this file.
 | Friction log and distillation | 2026-12-09 | Documentation pull requests |
 | Release readiness check and release rehearsal (work queue Q1) | 2026-12-10 | Code and `release.yml` preflight only; no change to build, publish, permissions or signing |
 | Review-practice checks (E15, work queue Q4) | 2026-12-10 | Code and `ci.yml` |
+| Smarter ordinary CI (work queue Q15): cancel superseded runs; light path for documentation-only pull requests | 2026-12-10 | `ci.yml` and its tests only; required checks unchanged |
+| Faster mutation runs (work queue Q18 to Q22): measurement; version-only edits; shard reuse within a pull request; covering tests per mutant; function-scoped mutants with a scheduled whole-file run | 2026-12-10 | Urgent, second only to R1. Mutation tooling may be changed for these items only; no threshold, target, exclusion or timeout changes; Q22 is built only after the reviewer accepts the Q18 figures |
 | Merge of documentation-only and tests-only pull requests by the implementing agent when no reviewer is available | 2026-12-10 | Within the limits in the reviewer brief |
 
 Not authorised, whatever their place in the table above: enforcement at R2b,
