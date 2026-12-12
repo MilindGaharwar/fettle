@@ -140,6 +140,17 @@ findings required four changes:
 All four contracts failed against the returned workflow pair before the repair.
 The behavior table below is the acceptance boundary for the successor tree.
 
+Successor commit `2babdc63592e31f0688d34dc5facc677dc292002`, tree
+`8f1da68552376f69bd4f35bf0c772e7fab26d6f6`, passes:
+
+- 41 release-candidate, release-workflow, and quality-ratchet workflow tests;
+- 5,689 repository tests with 48 skipped;
+- Ruff, ShellCheck, diff checks, explicit Fettle quality scan, strict completion
+  validation, scrub audit, consistency hooks, and completion hooks.
+
+The author-side evidence does not replace independent review. Hosted artifact
+transfer and either release workflow remain unrun and unauthorised.
+
 | Behavior | Release | Rehearsal | Authority |
 |---|---|---|---|
 | Build candidate | `build` via `scripts/release_candidate.sh` | same job and script | release may attest; rehearsal is read-only |

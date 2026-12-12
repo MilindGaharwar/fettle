@@ -29,14 +29,17 @@ Last updated: 2026-12-12, during release/rehearsal wheel-parity repair.
 ## Waiting at pre-review
 
 - Release/rehearsal wheel verification was returned on tree `17639fe` and is
-  under local repair on branch `release/rehearsal-parity`. Candidate, rehearsal,
+  PRE-REVIEW READY locally on branch `release/rehearsal-parity`, commit
+  `2babdc6`, tree `8f1da68`. Candidate, rehearsal,
   and public verification now
   share the verifier copied in `artifact-contract/`. The published `1.15.0`
   wheel reproduces the old dependency-free failure and passes the shared path.
   Release and rehearsal candidate canaries use the same container, Git
   prerequisite, verifier, and step order outside the OIDC-enabled publish job;
   publish checks SHA-256 only. Replacement exact-tree gates and external
-  pre-review remain pending. No tag, publication, or workflow run is authorised.
+  pre-review remain pending. The focused pack passed 41 tests and the exact
+  committed tree passed 5,689 tests with 48 skipped plus Fettle quality and
+  completion gates. No tag, publication, or workflow run is authorised.
 - Q19 version-only mutation scope is PRE-REVIEW READY locally on unpushed
   branch `q19/version-only-scope`, commit `5e9dfbf`, tree `1e2c10f`. Full suite:
   5,691 passed, 23 skipped; built-wheel empty-home checks and final gates pass.
