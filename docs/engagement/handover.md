@@ -36,9 +36,10 @@ Last updated: 2026-12-12, during release/rehearsal wheel-parity repair.
   Rehearsal and publish now also download and verify the transferred wheel and
   contract before host evidence or publication. Exact-tree gates and external
   built-wheel checks pass with empty HOME, isolated state/cache, digest binding,
-  and both launch modes. The final repository suite, Fettle scan, and external
-  exact-tree pre-review remain pending; no tag, publication, or workflow run is
-  authorised by this repair.
+  and both launch modes. Review tree `56888b5` passes 5,680 tests with 23 skipped
+  in 12m13s, the Fettle scan, and strict completion. External exact-tree
+  pre-review remains pending; no tag, publication, or workflow run is authorised
+  by this repair.
 - Q19 version-only mutation scope is PRE-REVIEW READY locally on unpushed
   branch `q19/version-only-scope`, commit `5e9dfbf`, tree `1e2c10f`. Full suite:
   5,691 passed, 23 skipped; built-wheel empty-home checks and final gates pass.
