@@ -202,6 +202,20 @@ change uses the existing full configured scope.
     found undersized shard fixtures and stale topology assertions; a second run
     found two remaining stale literals. None is counted as pass evidence. The
     corrected affected-module run passes 610 tests with 3 skipped.
+16. **Depth-one attempt 1:** 5,707 passed, 26 skipped, and 4 failed in 12m42s.
+    Two failures came from launching pytest through an editable interpreter
+    owned by the source worktree, so checkout identity was wrong; two Rust
+    checks could not see the HOME-managed compiler after HOME isolation. This
+    is a non-pass and not evidence for the workflow.
+17. **Depth-one attempt 2:** the command changed into the clone but still
+    borrowed the source worktree's editable interpreter and supplied malformed
+    PATH/tool ownership. It produced 34 failures and is a non-pass. Diagnosis
+    exposed a workflow defect: unlike the ordinary test job, the new shallow
+    job installed dependencies but did not install Fettle, so subprocess tests
+    that change working directory could not import the candidate. A workflow
+    contract was first shown failing, then the job gained the same editable
+    candidate install used by the ordinary test job. The final attempt uses a
+    fresh Python 3.12 virtual environment inside the isolated root.
 
 ## Differential and changed-test inventory
 

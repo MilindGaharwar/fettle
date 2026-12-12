@@ -2487,6 +2487,7 @@ def test_required_shallow_suite_clones_exact_commit_in_isolated_environment():
     assert 'git clone --quiet --depth 1 "file://$GITHUB_WORKSPACE" "$clone"' in run
     assert "rev-parse --is-shallow-repository" in run
     assert 'rev-parse HEAD)" = "$EXPECTED_SHA"' in run
+    assert "python -m pip install --quiet -e ." in run
     assert 'HOME="$home" XDG_CACHE_HOME="$cache" FETTLE_STATE_DIR="$state"' in run
     assert "time python -m pytest tests/ -q" in run
 

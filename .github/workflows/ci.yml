@@ -243,6 +243,7 @@ jobs:
           test "$(git -C "$clone" rev-parse HEAD)" = "$EXPECTED_SHA"
           cd "$clone"
           python -m pip install --quiet --require-hashes -r requirements-mutation.txt
+          python -m pip install --quiet -e .
           HOME="$home" XDG_CACHE_HOME="$cache" FETTLE_STATE_DIR="$state" \
             time python -m pytest tests/ -q
 

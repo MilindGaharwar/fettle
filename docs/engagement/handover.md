@@ -38,9 +38,11 @@ Last updated: 2026-12-12, during Q19 shallow-history and process-check repair.
   full-suite job; and gives one named required job the real replays. It also
   makes a literal `pyproject.toml`-only version edit zero scope while preserving
   full scope for module-only or mixed edits. Affected modules pass 610 tests
-  with 3 skipped. Exact-tree shallow/full/wheel evidence and external pre-review
-  remain pending; no further push is permitted before the owner relays an exact
-  external pass.
+  with 3 skipped. Two clean-clone attempts were non-passes and exposed that the
+  new shallow job also needed the ordinary job's editable candidate install;
+  its regression contract now passes. A final exact-tree shallow/full run,
+  wheel evidence, and external pre-review remain pending; no further push is
+  permitted before the owner relays an exact external pass.
 - Q20 same-pull-request passing-shard reuse remains local on branch
   `q20/pr-shard-reuse`, commit `43a90f278e41354e49a03d7a6c74ec3aca292dae`,
   tree `28aeedaeee0a680cfde68bc3c87275cbd444513a`, stacked on the
