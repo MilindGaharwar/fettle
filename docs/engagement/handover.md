@@ -4,7 +4,8 @@ Kept current by the implementing agent in every pull request it opens. It
 tells a reviewer or a new session what waits and in what order. No private
 paths. The format is fixed by the [operating model](../operating-model.md).
 
-Last updated: 2026-12-12, after drafting Q14 eval scenario specifications.
+Last updated: 2026-12-12, after preparing the advisory graph assessment and
+rebasing it over the merged Q14 eval scenario specifications.
 
 ## Merged recently
 
@@ -28,6 +29,11 @@ Last updated: 2026-12-12, after drafting Q14 eval scenario specifications.
 
 ## Waiting at pre-review
 
+- Advisory graph assessment is preparation-ready on branch
+  `docs/kgraph-assessment`; it compares a frozen 20-function sample against the
+  external and native graph engines, without applying the held graph-direction
+  patch or advancing E11/E12. Pull request #101 carries the exact final head
+  and tree.
 - Q14 eval scenario specifications are at pre-review on branch
   `docs/eval-scenario-specifications`. The dated document defines 34 scenarios,
   all explicitly NOT RUN; eval execution remains unauthorised. The exact head
