@@ -90,3 +90,24 @@ The independent attack returned six points:
   Python 3.11 on Linux.
 - `kgraph impact` reported only the three supplied seams, but its index was
   stale, so that result is not relied upon.
+
+## Exact implementation-tree evidence
+
+Implementation commit `244965c93fbd1c953ebd910395ea050b637f1273`, tree
+`9c7761560743aff7f6e6cd5e0aa671a54599da75`, passed:
+
+- 38 affected release, rehearsal, and quality-ratchet workflow tests;
+- Ruff, ShellCheck, diff checks, strict completion validation, scrub audit,
+  changed-file Fettle checks, consistency hooks, and completion hooks;
+- built-wheel verification under empty HOME and isolated cache/state;
+- digest verification before environment creation;
+- `fettle --version`, `python -m fettle --version`, shared-verifier demo, and
+  module-launch demo from an unrelated empty directory.
+
+Two environment interruptions do not count as evidence: the new worktree first
+lacked its hook-required `.venv`, and the first artifact command assumed pip was
+installed in the uv-managed environment. The corrected artifact run used
+`uv build` and a fresh Python 3.12 environment. A subsequent attempt reached the
+verifier but macOS's restricted PATH omitted `/sbin/sha256sum`; exposing that
+system directory produced the passing run. Hosted Ubuntu already supplies
+`sha256sum` on its standard PATH.

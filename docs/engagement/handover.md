@@ -29,13 +29,16 @@ Last updated: 2026-12-12, during release/rehearsal wheel-parity repair.
 ## Waiting at pre-review
 
 - Release/rehearsal wheel verification is local on branch
-  `release/rehearsal-parity`. Candidate, rehearsal, and public verification now
+  `release/rehearsal-parity`, implementation commit `244965c`, tree `9c77615`.
+  Candidate, rehearsal, and public verification now
   share the verifier copied in `artifact-contract/`. The published `1.15.0`
   wheel reproduces the old dependency-free failure and passes the shared path.
   Rehearsal and publish now also download and verify the transferred wheel and
   contract before host evidence or publication. Exact-tree gates and external
-  pre-review remain pending; no tag, publication, or workflow run is authorised
-  by this repair.
+  built-wheel checks pass with empty HOME, isolated state/cache, digest binding,
+  and both launch modes. The final repository suite, Fettle scan, and external
+  exact-tree pre-review remain pending; no tag, publication, or workflow run is
+  authorised by this repair.
 - Q19 version-only mutation scope is PRE-REVIEW READY locally on unpushed
   branch `q19/version-only-scope`, commit `5e9dfbf`, tree `1e2c10f`. Full suite:
   5,691 passed, 23 skipped; built-wheel empty-home checks and final gates pass.
