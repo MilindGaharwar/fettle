@@ -2441,6 +2441,19 @@ def test_linux_coverage_job_requires_real_mutation_fixture_tools():
     assert "pip install --quiet -e ." not in coverage_job
 
 
+def test_repository_suite_jobs_retain_history_for_real_commit_replays():
+    workflow = yaml.safe_load(
+        (Path(PLUGIN_DIR) / ".github/workflows/ci.yml").read_text(),
+    )
+
+    for job_name in ("test", "coverage"):
+        checkout = next(
+            step for step in workflow["jobs"][job_name]["steps"]
+            if step.get("uses", "").startswith("actions/checkout@")
+        )
+        assert checkout.get("with", {}).get("fetch-depth") == 0
+
+
 def test_changed_mutation_workflow_keeps_replay_behind_explicit_dispatch():
     containment = (Path(PLUGIN_DIR) / ".github/workflows/mutation-pr.yml").read_text()
     workflow = (Path(PLUGIN_DIR) / ".github/workflows/mutation.yml").read_text()

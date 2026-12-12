@@ -4,7 +4,7 @@ Kept current by the implementing agent in every pull request it opens. It
 tells a reviewer or a new session what waits and in what order. No private
 paths. The format is fixed by the [operating model](../operating-model.md).
 
-Last updated: 2026-12-12, after manual completion of `v1.15.0`.
+Last updated: 2026-12-12, after Q19 exact-head CI diagnosed shallow history.
 
 ## Merged recently
 
@@ -26,17 +26,23 @@ Last updated: 2026-12-12, after manual completion of `v1.15.0`.
   demo passed. The retained evidence is in
   [`docs/reviews/2026-12-12/v1.15.0-manual-completion.md`](../reviews/2026-12-12/v1.15.0-manual-completion.md).
 
+## Active
+
+- Q19 version-only mutation scope is open as PR #98. Independent review passed
+  commit `d46a219`, tree `782dcf8`, but exact-head CI run `48928236508` exposed
+  that the real `888af8a` and `ea9cac7` replay tests cannot run from the default
+  shallow checkout. A local correction gives only the `test` and `coverage`
+  jobs full history and adds a workflow contract. Its first frozen tree passed
+  5,708 tests with 23 skipped plus wheel and completion gates; it must pass the
+  final evidence-complete exact-tree run and independent pre-review before
+  another push.
+- Q20 same-pull-request passing-shard reuse remains local on branch
+  `q20/pr-shard-reuse`, commit `161429f`, tree `d63c1f3`, stacked on the last
+  reviewed Q19 commit. It must be rebased after Q19's correction, then receive
+  fresh exact-tree evidence and independent pre-review before push.
+
 ## Waiting at pre-review
 
-- Q19 version-only mutation scope is PRE-REVIEW READY locally on unpushed
-  branch `q19/version-only-scope`, commit `5e9dfbf`, tree `1e2c10f`. Full suite:
-  5,691 passed, 23 skipped; built-wheel empty-home checks and final gates pass.
-  It awaits `PRE-REVIEW PASSED` for that exact tree.
-- Q20 same-pull-request passing-shard reuse is PRE-REVIEW READY locally on
-  unpushed branch `q20/pr-shard-reuse`, commit `1b089d4`, tree `2c84c37`.
-  Engine/workflow suite: 535 passed, 3 skipped; repository suite: 5,687 passed,
-  23 skipped; built-wheel and final gates pass. It awaits independent exact-tree
-  pre-review.
 - Q21 fail-closed contextual-coverage shadow seams are PRE-REVIEW READY locally
   on unpushed branch `q21/line-coverage-narrowing`, commit `f6ab52e`, tree
   `b1c9a7f`. The mutation-engine suite passed 371 tests and repository suite
@@ -67,13 +73,15 @@ Last updated: 2026-12-12, after manual completion of `v1.15.0`.
 
 ## Blocked
 
+- Q22 remains blocked because Q18 lacks changed-function counts and phase
+  timing accepted by a reviewer.
 - Process defect: the checklist's provisional 30-minute preflight-timeout line
   was not closed before tagging after the `13m05s` hosted measurement. The Q1
   follow-up records this; it does not authorise a timeout change.
 
 ## Next three items
 
-Merge this release-record/queue PR after its current-tree checks pass; then
-correct Q19 and Q20 from their review returns and submit them one at a time only
-after new exact-tree pre-review passes. Keep Q21 local and unreviewed. Q22
-remains blocked.
+Finish Q19's shallow-history correction and obtain a new exact-tree pre-review;
+update PR #98 only after it passes. Then restack and verify Q20, keeping it local
+until its own exact-tree pre-review passes. Keep Q21 local and unreviewed; keep
+Q22 blocked.

@@ -24,8 +24,9 @@ change uses the existing full configured scope.
   even if configuration excludes the package module. Every false, indeterminate,
   renamed, copied, extra, or deleted result takes the stable configured
   full-scope path.
-- No workflow, shard topology, exclusion, threshold, timeout, reuse, aggregate,
-  D4, or configuration behavior changes.
+- The hosted repository-suite and coverage checkouts now fetch full history so
+  the real-commit replays are available. No shard topology, exclusion,
+  threshold, timeout, reuse, aggregate, D4, or configuration behavior changes.
 
 ## Blind attacks and expected decisions
 
@@ -52,6 +53,11 @@ change uses the existing full configured scope.
   CRLF-to-LF reproductions.
 - Complete `tests/test_mutation_test.py`: 392 passed on the second post-return
   tree.
+- After the hosted-CI correction, the combined workflow and mutation modules
+  passed 556 tests with 3 skipped. The dedicated full-history contract and
+  coverage-job contract passed 2 tests; removing one `fetch-depth: 0` made the
+  new contract fail. The two real replays fail in a depth-one clone and pass
+  with full history.
 - The first complete rebased run after the evidence disclosure passed 5,704
   tests with 23 skipped in 12m31s. Because recording that result changes this
   document and therefore the tree, it is supporting evidence rather than the
@@ -94,7 +100,17 @@ change uses the existing full configured scope.
 - The first post-return tree passed 5,706 tests with 23 skipped, but independent
   re-review returned it for newline translation before byte comparison. That
   run no longer certifies the second corrected tree.
-- Repository suite: pending on the second post-return evidence-complete tree.
+- Exact-head CI run `48928236508` passed mutation admission/preparation,
+  release preflight, lint, typecheck, completion, Windows bridge, and Linux
+  wheel, but every repository-suite and coverage job failed because the two
+  real-commit replay tests could not check out historical commits from the
+  shallow clone. This terminal failure is not counted as passing evidence.
+- The first frozen hosted-CI correction tree passed 5,708 tests with 23
+  skipped, strict completion, Ruff, diff checks, and clean built-wheel checks
+  in an empty directory and home through both launch modes. Because recording
+  that result changes the tree, it is supporting rather than final exact-tree
+  evidence.
+- Repository suite: pending on the evidence-complete hosted-CI correction tree.
 - Exact commit and tree: reported by the independent pre-review record after
   this document is final; they are not self-referential fields in this commit.
 
@@ -145,6 +161,13 @@ change uses the existing full configured scope.
     bytes, and decodes both as strict UTF-8 without universal-newline
     translation. A real-Git CRLF-base/LF-head reproduction with matching version
     bumps now forces full scope.
+11. **Hosted-CI finding:** the real historical replay tests cloned the default
+    shallow checkout, where `888af8a` and `ea9cac7` were absent. **Accepted after
+    exact-head CI failed.** The repository-suite `test` and `coverage` jobs now
+    fetch full history. A workflow contract binds both checkout steps to
+    `fetch-depth: 0`; lint, packaging, release, mutation, thresholds, and
+    timeouts are unchanged. The two tests were reproduced failing in a local
+    depth-one clone before this correction.
 
 ## Differential and changed-test inventory
 
@@ -165,6 +188,8 @@ and exact-source fail-closed cases, excluded/deleted-Python boundaries, and
 unchanged real-code shard count. The semantic-difference matrix originally
 allowed key reordering; its expected decision is now full scope to enforce the
 exact-source contract, with new version-plus-comment and spacing regressions.
+The new CI workflow test adds one assertion for each repository-suite checkout:
+both `test` and `coverage` must use `fetch-depth: 0`.
 
 ## Remaining gate
 
