@@ -4,8 +4,8 @@ Kept current by the implementing agent in every pull request it opens. It
 tells a reviewer or a new session what waits and in what order. No private
 paths. The format is fixed by the [operating model](../operating-model.md).
 
-Last updated: 2026-12-12, after preparing the advisory graph assessment and
-rebasing it over the merged Q14 eval scenario specifications.
+Last updated: 2026-12-13, while opening the change-impact plan lane and starting
+G0 and G1 in parallel.
 
 ## Merged recently
 
@@ -26,22 +26,23 @@ rebasing it over the merged Q14 eval scenario specifications.
   public artifacts, attestations, clean installation, both launch modes, and
   demo passed. The retained evidence is in
   [`docs/reviews/2026-12-12/v1.15.0-manual-completion.md`](../reviews/2026-12-12/v1.15.0-manual-completion.md).
+- Q14's 34 unrun eval scenarios merged through PR #100 at `f641a9f`.
+- The advisory graph assessment merged through PR #101 at `01a955a`; the held
+  graph-direction patch is superseded and must not be applied.
 
 ## Waiting at pre-review
 
-- Advisory graph assessment is preparation-ready on branch
-  `docs/kgraph-assessment`; it compares a frozen 20-function sample against the
-  external and native graph engines, without applying the held graph-direction
-  patch or advancing E11/E12. Pull request #101 carries the exact final head
-  and tree.
-- Q14 eval scenario specifications are at pre-review on branch
-  `docs/eval-scenario-specifications`. The dated document defines 34 scenarios,
-  all explicitly NOT RUN; eval execution remains unauthorised. The exact head
-  commit and tree are carried by the documentation-only pull request.
-- Q19 version-only mutation scope is PRE-REVIEW READY locally on unpushed
-  branch `q19/version-only-scope`, commit `5e9dfbf`, tree `1e2c10f`. Full suite:
-  5,691 passed, 23 skipped; built-wheel empty-home checks and final gates pass.
-  It awaits `PRE-REVIEW PASSED` for that exact tree.
+- Q19 exact tree `78d63f9` at commit `7e48dbe` passed external pre-review and
+  is preserved outside `docs/` by merge commit `5cf5384` on PR #98. The branch
+  is current with main and hosted checks are running. The external reviewer
+  merges it after rechecking the empty non-document diff.
+- The change-impact plan patch passed its supplied SHA-256 check and applies to
+  current main. Its docs-only pull request is being prepared with the two
+  owner-directed priority reconciliations and standing operating rules.
+- G0 and G1 are building as separate documents-only lanes from current main.
+  G1 has a sealed 48-function caller sample and 30-PR corpus locally; its
+  thresholds remain proposals pending the owner, and independent adjudication
+  is in progress. G0 remains in progress.
 - Q20 same-pull-request passing-shard reuse is PRE-REVIEW READY locally on
   unpushed branch `q20/pr-shard-reuse`, commit `1b089d4`, tree `2c84c37`.
   Engine/workflow suite: 535 passed, 3 skipped; repository suite: 5,687 passed,
@@ -83,7 +84,7 @@ rebasing it over the merged Q14 eval scenario specifications.
 
 ## Next three items
 
-Open the Q14 documentation-only pull request after local gates pass and keep it
-with required checks to terminal; then correct Q19 and Q20 from their review
-returns and submit them one at a time only after new exact-tree pre-review
-passes. Keep Q21 local and unreviewed. Q22 remains blocked.
+Bring Q19 PR #98 to green and leave its merge to the external reviewer. Advance
+release/rehearsal parity, then restack Q20. In parallel, merge the docs-only
+change-impact plan on green and continue G0/G1; keep Q22 blocked until the Q18
+figures are accepted.

@@ -34,6 +34,10 @@ unpushed branch with commit and tree, reversible decisions and their reasons,
 what is blocked and why, and the next three items. It contains no private
 paths.
 
+Code pull requests do not edit the handover. After each code pull request
+merges, update the handover in a separate documentation-only pull request so
+documentation conflicts cannot change an externally reviewed code tree.
+
 Do not idle or end a work period while authorised, unblocked work remains.
 Waiting for review or CI means taking the next independent item. Stop only
 under [Stop and report](#stop-and-report).
@@ -79,9 +83,10 @@ accepted as the price of not waiting.
 - The reviewer merges, by squash, with the head pinned, and confirms that the
   new `main` tree equals the reviewed tree.
 - One exception: the implementing agent may merge a pull request that
-  changes only documentation or only tests when the reviewer has recorded
-  approval of its exact tree on the pull request and both required checks are
-  green. It never applies to code, workflows, scripts or packaging.
+  changes only documentation or only tests when the owner or reviewer has
+  authorised that lane and all required checks are green. It never applies to
+  code, workflows, scripts or packaging, and it must dispatch no mutation
+  shards.
 
 ## Parallel work
 
@@ -147,7 +152,13 @@ owner.
   tooling only to its stated extent.
 - Use `--no-verify`, force-push, rewrite `main`, or change branch protection.
 - Change the owner's checkout or its uncommitted files.
+- Write to the owner's external analysis tools; access authorised for a lane is
+  read-only unless the owner says otherwise.
 - Add a paid service, self-hosted runner, or external service.
+- Run an eval or an eval agent attempt; publish a public post or issue reply;
+  change repository settings; set a launch date; or promote a graph consumer
+  from shadow into effect.
+- Assign a version number to an unreleased milestone.
 - Start an item that is not authorised.
 - Send secrets or raw host output anywhere.
 
@@ -172,6 +183,11 @@ continue with the next item.
 Owner reports are under 20 lines, put results first, and are sent only for
 `PRE-REVIEW READY`, an owner-only decision, requested measurement figures, or
 a release-state change. Combine several ready items in one report.
+
+The author reports code as `PRE-REVIEW READY` with its commit, tree, behaviour
+table, and internal-review result. Only an external reviewer may return
+`PRE-REVIEW PASSED <tree>`. If no external response arrives, leave the code
+local, record it in the handover, and continue with the next unblocked item.
 
 ## Evidence
 

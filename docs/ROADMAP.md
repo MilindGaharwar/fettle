@@ -29,8 +29,11 @@ its trust-root package, then updates the disciplines and offers them as an
 opt-in pack. The
 [sequencing decision of 2026-12-03](engagement/TODO.md#sequencing-decision-2026-12-03)
 cuts the first release after TR-4, keeps the focus on code, and holds the first
-non-code milestone. Later release milestones (R2a to R4) are proposed
-there and not yet authorised.
+non-code milestone. Later release milestones (R2a to R4) are proposed there and
+not yet authorised. Owner decision 2026-12-13 makes
+[change impact](engagement/change-impact-plan.md) the next priority after the
+faster mutation pipeline and release R2a, ahead of the evals. The held
+graph-direction patch of 2026-12-10 is superseded.
 
 v1.15.0 is the current release containing TR-0 to TR-4, the E4a/E4b defect
 fixes, and the R1 host-evidence work.
@@ -49,9 +52,9 @@ because numbers are decided at release time.
 | In progress | Narrow formal verification (P43) | Policy Capsule and Work Item Claims are model-checked; Verify Gate, Dispatcher, and TDD Gate models plus implementation refinement evidence remain |
 | Graduated | Authorship separation (P52) | Role-based edit enforcement, TLA+ role invariants, adversarial path coverage, topology guidance, and an evidenced two-role flow are verified |
 | Proposed, priority | First-class portable evidence (P66-P71) | Consequential results bind producer, source, policy, scope, completeness, freshness, and occurrence; producers graduate independently with measured cost per verified change |
-| Next; evals proposed as Phase E item E10 | Seeded-defect controls, independent red/green evidence, expanded evals, and traceability | Evidence is reconstructed in CI, benchmark variance is measured, and PR critical path remains at or below 12 minutes. The evals gain a gates-off arm and at least 20 scenarios, and report catch-rate gain, false-block rate and time per task for each gate; no gate is enabled by default without a result |
+| Proposed after change impact; Phase E item E10 | Seeded-defect controls, independent red/green evidence, expanded evals, and traceability | Evidence is reconstructed in CI, benchmark variance is measured, and PR critical path remains at or below 12 minutes. The evals gain a gates-off arm and at least 20 scenarios, and report catch-rate gain, false-block rate and time per task for each gate; no gate is enabled by default without a result |
 | Execution kernel complete; later surfaces gated | State consistency contracts (P53-P61) | P53-P56 contract authoring, bounded execution, and evaluation are complete; web/UAT, stateful sequences, evidence binding, and graduation remain independently gated without treating tool failure or intentional snapshots as defects |
-| Advisory implementation complete; promotion blocked; repair proposed | Runtime change-integrity snapshots, ephemeral graph, impact, shadow, and contextual ranking (P45-P48) | Contextual ranking remains explicit after 78.05% held-out required recall, 7/20 eligible cases, and inconclusive paired gain; any replacement experiment needs a new hypothesis and pre-frozen corpus. The file-level graph is repaired first (default impact currently returns the same closure for every file in the main connected component); function-level evidence is then tested in shadow as the new hypothesis and promoted only if it selects fewer tests with no missed regression |
+| Next after the faster mutation pipeline and release R2a; reporting only | Runtime change-integrity snapshots, ephemeral graph, impact, shadow, and contextual ranking (P45-P48) | Follow the stage 4b change impact plan. Contextual ranking remains explicit after 78.05% held-out required recall, 7/20 eligible cases, and inconclusive paired gain. The file-level graph is repaired first (default impact currently returns the same closure for every file in the main connected component); function-level evidence is then tested in shadow and promoted only on its frozen held-out evidence. |
 | Implemented; installed verification remains local | Runtime secret boundary | Pre-tool blocking is contract-tested on all four hosts; Claude Code/Gemini output protection is supported, while Codex/OpenCode output filtering remains explicitly unsupported |
 | Evidence-gated | Graph-bound CI, strict claim footprints, and optional persistence | P33/P35/P41 prerequisites pass; exact merge-candidate evidence and claim concurrency are proven; persistence is added only after measured recomputation cost justifies it |
 | Report-only; parity evidence pending | Agentic UAT strengthening (P72-P77) | Artifact-bound scenarios, exploration, web capture, stateful restart probes, and independent judgment are implemented; the canonical ten-seed harness exists, but real human evidence and an agreed discovery threshold remain required before any enforcement or parity claim |
