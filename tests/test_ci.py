@@ -1944,6 +1944,13 @@ def test_pr_mutation_workflow_executes_one_bounded_attempt_per_full_scope_shard(
     assert "timeout-minutes: 360" in workflow
     assert "--timeout 21300" in workflow
     assert "--manifest-scope mutation-pr-source/mutation-changed-manifests" in workflow
+    assert (
+        "--scope-record mutation-pr-source/mutation-changed-manifests/"
+        "mutation-pr-scope.json"
+    ) in workflow
+    assert '"scope_digest":scope["digest"]' in workflow
+    assert 'scope["head"]==os.environ["HEAD_SHA"]' in workflow
+    assert 'scope["merge_base"]==os.environ["MERGE_BASE"]' in workflow
     assert "needs: [admission-gate, changed-prepare]" in workflow
     assert "fail-fast: false" in workflow
     assert "--resume-manifest" not in workflow
