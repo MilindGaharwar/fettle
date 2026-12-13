@@ -82,6 +82,7 @@ from fettle.mutation_test import (
     validate_capacity_recovery_results,
     validate_captured_runtime_environment,
     load_partition_manifest,
+    load_mutation_pr_scope,
     reconcile_capacity_provider_accounting,
     write_partition_manifests,
     write_changed_partition_manifests,
@@ -2798,6 +2799,67 @@ def test_q22_changed_manifests_write_digest_bound_scope_record(tmp_path):
     assert scope["digest"] == _canonical_digest({
         key: value for key, value in scope.items() if key != "digest"
     })
+
+
+def test_q22_scope_rejects_valid_manifest_from_another_scope(tmp_path):
+    base = _q22_scope_repository(
+        tmp_path,
+        "def first():\n    return 1\n\ndef second():\n    return 2\n",
+    )
+    _q22_commit_head(
+        tmp_path,
+        "def first():\n    return 3\n\ndef second():\n    return 2\n",
+    )
+    first_output = tmp_path / "first"
+    first_paths, _ = write_changed_partition_manifests(
+        str(tmp_path), {"paths": ["src/"], "exclude": [], "full_shards": 1},
+        first_output, base,
+    )
+    first_scope = first_output / "mutation-pr-scope.json"
+
+    (tmp_path / "src/app.py").write_text(
+        "def first():\n    return 1\n\ndef second():\n    return 4\n",
+    )
+    subprocess.run(["git", "commit", "-qam", "other head"], cwd=tmp_path, check=True)
+    second_output = tmp_path / "second"
+    second_paths, _ = write_changed_partition_manifests(
+        str(tmp_path), {"paths": ["src/"], "exclude": [], "full_shards": 1},
+        second_output, base,
+    )
+
+    with pytest.raises(ValueError, match="manifest digests do not match"):
+        load_mutation_pr_scope(first_scope, [load_partition_manifest(second_paths[0])])
+
+    assert load_mutation_pr_scope(
+        first_scope, [load_partition_manifest(first_paths[0])],
+    )["kind"] == "mutation_pr_scope"
+
+
+def test_q22_execution_requires_scope_for_selected_manifest(tmp_path, monkeypatch):
+    base = _q22_scope_repository(
+        tmp_path,
+        "def changed():\n    return 1\n\ndef untouched():\n    return 2\n",
+    )
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/test_app.py").write_text("import src.app\n")
+    _q22_commit_head(
+        tmp_path,
+        "def changed():\n    return 3\n\ndef untouched():\n    return 2\n",
+    )
+    output = tmp_path / "manifests"
+    paths, _ = write_changed_partition_manifests(
+        str(tmp_path), {"paths": ["src/"], "exclude": [], "full_shards": 1},
+        output, base,
+    )
+    monkeypatch.setattr("fettle.mutation_test._has_mutmut", lambda: True)
+
+    result = run_mutation_test(str(tmp_path), {
+        "paths": ["src/"], "exclude": [], "full_shards": 1,
+        "manifest": str(paths[0]),
+    })
+
+    assert result["status"] == "unknown"
+    assert result["message"] == "Q22 mutation partition manifest requires a valid scope record"
 
 
 def _advisory_scope_fixture(tmp_path):
