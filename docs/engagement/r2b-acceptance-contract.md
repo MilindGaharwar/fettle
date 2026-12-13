@@ -21,7 +21,7 @@ native-suppression detection (E6f, advisory).
 | # | Condition | Evidence required |
 |---|---|---|
 | E1 | Release R2a is published with the reporting-only mode | Release record |
-| E2 | The false-block bar and the corpus it is measured on were frozen by the owner before R2a shipped | Dated owner decision and corpus digest, both earlier than the R2a tag |
+| E2 | The false-block bar and the corpus it is measured on were frozen by the owner before R2a shipped | The bar was frozen on 2026-12-13: [R2a false-block bar and corpus](r2a-false-block-bar.md). Still required: the sealed corpus digest, earlier than the R2a tag |
 | E3 | R2a's measured result meets that bar | Counts on the frozen corpus and from the owner's own sessions, with every "would block" listed and classified as correct or false |
 | E4 | The outside-repository trial bar for R2a was met (eight of ten) | Trial rerun record |
 | E5 | The eval pilot has reported false-refusal counts for the control scenarios | Pilot record; a result is required, a particular value is not |

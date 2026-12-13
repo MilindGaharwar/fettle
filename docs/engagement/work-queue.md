@@ -431,6 +431,13 @@ and release R2a is published.
   returned or flagged open; an empty answer with unresolved sites does not
   read as "none". The development-set result is reported separately and is
   not promotion evidence.
+- Also accept when (owner decision 2026-12-13): on the sealed set of
+  synthetic unknown cases (at least twelve: non-literal `getattr`, call
+  through a parameter, registry filled at run time, string reference,
+  unknown receiver type, monkeypatched attribute), every case is flagged as
+  an unknown and its resolvable twin is resolved; a call at module level is
+  returned as a caller with identity `path:<module>`; callers in tests are
+  listed separately and are not scored against the production pass marks.
 
 ### G5. Tests for a function, measured
 
