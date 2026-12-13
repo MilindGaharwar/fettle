@@ -2332,6 +2332,7 @@ def test_pr_advisory_real_entry_points_bind_manifests_and_fail_closed(tmp_path):
             [
                 *command, "--manifest", f"manifests/partition-{index}.json",
                 "--manifest-scope", "manifests", "--shard-index", str(index),
+                "--scope-record", "manifests/mutation-pr-scope.json",
                 "--shard-count", "2", "--advisory-execution",
                 "--timeout", "120", "--json",
             ],

@@ -3725,15 +3725,17 @@ def load_mutation_pr_scope(path: Path, manifests: list[dict]) -> dict:
         raise ValueError("Q22 mutation scope manifests are incomplete or unordered")
     if value["manifest_digests"] != [item.get("digest") for item in ordered]:
         raise ValueError("Q22 mutation scope manifest digests do not match")
-    manifest_ranges = sorted(
-        (item for manifest in ordered for item in manifest["ranges"]),
-        key=lambda item: (item["file"], item["start"], item["end"]),
-    )
-    scope_ranges = sorted(
-        (item for entry in value["files"] for item in entry.get("ranges", [])),
-        key=lambda item: (item["file"], item["start"], item["end"]),
-    )
-    if manifest_ranges != scope_ranges:
+    manifest_lines = {
+        (item["file"], line)
+        for manifest in ordered for item in manifest["ranges"]
+        for line in range(item["start"], item["end"] + 1)
+    }
+    scope_lines = {
+        (item["file"], line)
+        for entry in value["files"] for item in entry.get("ranges", [])
+        for line in range(item["start"], item["end"] + 1)
+    }
+    if manifest_lines != scope_lines:
         raise ValueError("Q22 mutation scope ranges do not match manifests")
     if any(item.get("revision") != value["head"] for item in ordered):
         raise ValueError("Q22 mutation scope head does not match manifests")
@@ -3875,6 +3877,48 @@ def _write_mutation_pr_scope(
     return record
 
 
+def _whole_configured_mutation_scope(root: str, cfg: dict, excluded: list[str], reason: str) -> dict:
+    """Represent the existing configured corpus as an explicit Q22 fallback."""
+    entries = []
+    for file in _get_all_py_files(root, cfg.get("paths", ["src/"])):
+        if any(file.startswith(item) for item in excluded):
+            continue
+        try:
+            line_count = max(1, len((Path(root) / file).read_text(encoding="utf-8").splitlines()))
+        except (OSError, UnicodeError):
+            line_count = 1
+        whole = {"file": file, "start": 1, "end": line_count}
+        entries.append({
+            "file": file,
+            "mode": "whole_file_fallback",
+            "ranges": [whole],
+            "import_time_ranges": [dict(whole)],
+            "fallback_reason": reason,
+        })
+    return {"status": "completed", "files": entries, "deleted": []}
+
+
+def _write_full_mutation_pr_scope(
+    root: str,
+    cfg: dict,
+    output_dir: Path,
+    base: str,
+    merge_base: str,
+    excluded: list[str],
+    deleted: list[str],
+    reason: str,
+) -> list[Path]:
+    manifests = write_partition_manifests(root, {**cfg, "exclude": excluded}, output_dir)
+    scope = _whole_configured_mutation_scope(root, cfg, excluded, reason)
+    scope["deleted"] = deleted
+    try:
+        _write_mutation_pr_scope(root, cfg, output_dir, base, merge_base, scope, manifests)
+    except ValueError as exc:
+        if str(exc) != "Cannot retain changed mutation scope diff":
+            raise
+    return manifests
+
+
 def build_d4_corpus_identity(
     root: str,
     cfg: dict,
@@ -4001,9 +4045,16 @@ def write_changed_partition_manifests(
     if version_only_candidate:
         if _is_version_only_pyproject_change(root, selection["merge_base"], raw_files):
             return [], []
-        return write_partition_manifests(root, {**cfg, "exclude": excluded}, output_dir), files
+        return _write_full_mutation_pr_scope(
+            root, cfg, output_dir, base, selection["merge_base"], excluded,
+            selection["deleted"], "consequential_release_metadata",
+        ), files
     if selection.get("pyproject_changed") or selection["deleted"]:
-        return write_partition_manifests(root, {**cfg, "exclude": excluded}, output_dir), files
+        reason = "deleted_python" if selection["deleted"] else "consequential_configuration_change"
+        return _write_full_mutation_pr_scope(
+            root, cfg, output_dir, base, selection["merge_base"], excluded,
+            selection["deleted"], reason,
+        ), files
     if not files and not selection.get("pyproject_changed"):
         return [], []
     scope = _select_changed_mutation_scope(root, selection["merge_base"], files)
@@ -4013,7 +4064,11 @@ def write_changed_partition_manifests(
         entry["fallback_reason"] in {"missing_base_blob", "diff_unavailable", "unreadable_head"}
         for entry in scope["files"]
     ):
-        return write_partition_manifests(root, {**cfg, "exclude": excluded}, output_dir), files
+        reason = next(entry["fallback_reason"] for entry in scope["files"] if entry["fallback_reason"])
+        return _write_full_mutation_pr_scope(
+            root, cfg, output_dir, base, selection["merge_base"], excluded,
+            selection["deleted"], reason,
+        ), files
     ranges = [item for entry in scope["files"] for item in entry["ranges"]]
     manifests = _write_selected_partition_manifests(root, cfg, output_dir, ranges)
     _write_mutation_pr_scope(

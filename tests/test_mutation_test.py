@@ -2862,6 +2862,35 @@ def test_q22_execution_requires_scope_for_selected_manifest(tmp_path, monkeypatc
     assert result["message"] == "Q22 mutation partition manifest requires a valid scope record"
 
 
+def test_q22_deletion_fallback_writes_whole_scope_record(tmp_path):
+    base = _q22_scope_repository(
+        tmp_path,
+        "def changed():\n    marker = 1\n    return 1\n\ndef untouched():\n    return 2\n",
+    )
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/test_app.py").write_text("import src.app\n")
+    _q22_commit_head(
+        tmp_path,
+        "def changed():\n    return 1\n\ndef untouched():\n    return 2\n",
+    )
+    output = tmp_path / "manifests"
+
+    paths, _ = write_changed_partition_manifests(
+        str(tmp_path), {"paths": ["src/"], "exclude": [], "full_shards": 2},
+        output, base,
+    )
+
+    manifests = [load_partition_manifest(path) for path in paths]
+    scope = load_mutation_pr_scope(output / "mutation-pr-scope.json", manifests)
+    assert scope["files"] == [{
+        "file": "src/app.py",
+        "mode": "whole_file_fallback",
+        "ranges": [{"file": "src/app.py", "start": 1, "end": 5}],
+        "import_time_ranges": [{"file": "src/app.py", "start": 1, "end": 5}],
+        "fallback_reason": "deletion_only_hunk",
+    }]
+
+
 def _advisory_scope_fixture(tmp_path):
     (tmp_path / "fettle").mkdir()
     (tmp_path / "tests").mkdir()

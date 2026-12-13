@@ -103,7 +103,15 @@ jobs:
           count = prepared["shard_count"]
           if prepared.get("status") != "completed" or not isinstance(count, int) or not 0 <= count <= 256:
               raise SystemExit(2)
-          identity = {"schema_version":"1","kind":"mutation_pr_advisory_identity","head_sha":os.environ["HEAD_SHA"],"base_sha":os.environ["BASE_SHA"],"merge_base":os.environ["MERGE_BASE"],"scope":"changed","shard_count":count,"advisory_exclude":prepared["advisory_exclude"]}
+          scope = None
+          if count:
+              scope_path = Path("mutation-changed-manifests/mutation-pr-scope.json")
+              if not scope_path.is_file():
+                  raise SystemExit(2)
+              scope = json.loads(scope_path.read_text())
+              if not (scope["head"]==os.environ["HEAD_SHA"] and scope["merge_base"]==os.environ["MERGE_BASE"]):
+                  raise SystemExit(2)
+          identity = {"schema_version":"1","kind":"mutation_pr_advisory_identity","head_sha":os.environ["HEAD_SHA"],"base_sha":os.environ["BASE_SHA"],"merge_base":os.environ["MERGE_BASE"],"scope":"changed","scope_digest":scope["digest"] if scope else None,"shard_count":count,"advisory_exclude":prepared["advisory_exclude"]}
           Path("mutation-pr-identity.json").write_text(json.dumps(identity, indent=2) + "\n")
           PY
           echo "matrix=$(python -c 'import json; print(json.dumps(json.load(open("prepare-changed.json"))["matrix"],separators=(",",":")))')" >> "$GITHUB_OUTPUT"
@@ -255,6 +263,7 @@ jobs:
           uv run --no-sync python -m fettle.mutation_test --root . \
             --manifest "mutation-pr-source/mutation-changed-manifests/partition-${{ matrix.shard }}.json" \
             --manifest-scope mutation-pr-source/mutation-changed-manifests \
+            --scope-record mutation-pr-source/mutation-changed-manifests/mutation-pr-scope.json \
             --shard-index "${{ matrix.shard }}" --shard-count "$SHARD_COUNT" \
             --advisory-execution --timeout 21300 --json > mutation-report.json.tmp
           status=$?
