@@ -2841,6 +2841,46 @@ def test_q22_scope_rejects_valid_manifest_from_another_scope(tmp_path):
     )["kind"] == "mutation_pr_scope"
 
 
+@pytest.mark.parametrize(
+    ("ranges", "message"),
+    [
+        (
+            [
+                {"file": "src/app.py", "start": 1, "end": 2},
+                {"file": "src/app.py", "start": 2, "end": 2},
+            ],
+            "overlap",
+        ),
+        ([{"file": "src/app.py", "start": 0, "end": 2}], "invalid bounds"),
+        ([{"file": "src/app.py", "start": 1, "end": 99}], "outside head source"),
+    ],
+)
+def test_q22_scope_rejects_overlapping_or_out_of_bounds_ranges(tmp_path, ranges, message):
+    base = _q22_scope_repository(tmp_path, "def changed():\n    return 1\n")
+    _q22_commit_head(tmp_path, "def changed():\n    return 2\n")
+    output = tmp_path / "manifests"
+    paths, _ = write_changed_partition_manifests(
+        str(tmp_path), {"paths": ["src/"], "exclude": [], "full_shards": 1},
+        output, base,
+    )
+    manifest = load_partition_manifest(paths[0])
+    manifest.update(ranges=ranges, files=["src/app.py"])
+    manifest["digest"] = _canonical_digest({
+        key: value for key, value in manifest.items() if key != "digest"
+    })
+    scope_path = output / "mutation-pr-scope.json"
+    scope = json.loads(scope_path.read_text())
+    scope["files"][0]["ranges"] = ranges
+    scope["manifest_digests"] = [manifest["digest"]]
+    scope["digest"] = _canonical_digest({
+        key: value for key, value in scope.items() if key != "digest"
+    })
+    scope_path.write_text(json.dumps(scope))
+
+    with pytest.raises(ValueError, match=message):
+        load_mutation_pr_scope(scope_path, [manifest])
+
+
 def test_q22_execution_requires_scope_for_selected_manifest(tmp_path, monkeypatch):
     base = _q22_scope_repository(
         tmp_path,
