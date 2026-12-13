@@ -3789,7 +3789,7 @@ def load_partition_manifest(path: Path) -> dict:
     return value
 
 
-def load_mutation_pr_scope(path: Path, manifests: list[dict]) -> dict:
+def load_mutation_pr_scope(path: Path, manifests: list[dict], *, root: str) -> dict:
     """Validate a Q22 scope record against its complete ordered manifest set."""
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
@@ -3818,6 +3818,40 @@ def load_mutation_pr_scope(path: Path, manifests: list[dict]) -> dict:
         raise ValueError("Q22 mutation scope manifests are incomplete or unordered")
     if value["manifest_digests"] != [item.get("digest") for item in ordered]:
         raise ValueError("Q22 mutation scope manifest digests do not match")
+    all_ranges = [item for manifest in ordered for item in manifest["ranges"]]
+    by_file: dict[str, list[tuple[int, int]]] = {}
+    root_path = Path(root).resolve()
+    for item in all_ranges:
+        if (
+            not isinstance(item, dict)
+            or set(item) != {"file", "start", "end"}
+            or not isinstance(item.get("file"), str)
+            or not isinstance(item.get("start"), int)
+            or isinstance(item.get("start"), bool)
+            or not isinstance(item.get("end"), int)
+            or isinstance(item.get("end"), bool)
+            or item["start"] < 1
+            or item["end"] < item["start"]
+        ):
+            raise ValueError("Q22 mutation scope range has invalid bounds")
+        source_path = root_path / item["file"]
+        if (
+            source_path.is_symlink()
+            or not source_path.is_file()
+            or not source_path.resolve().is_relative_to(root_path)
+        ):
+            raise ValueError("Q22 mutation scope range source is unreadable or escapes root")
+        try:
+            line_count = max(1, len(source_path.read_text(encoding="utf-8").splitlines()))
+        except (OSError, UnicodeError) as exc:
+            raise ValueError("Q22 mutation scope range source is unreadable or escapes root") from exc
+        if item["end"] > line_count:
+            raise ValueError("Q22 mutation scope range is outside head source")
+        by_file.setdefault(item["file"], []).append((item["start"], item["end"]))
+    for ranges in by_file.values():
+        ordered_ranges = sorted(ranges)
+        if any(start <= prior_end for (_, prior_end), (start, _) in zip(ordered_ranges, ordered_ranges[1:])):
+            raise ValueError("Q22 mutation scope ranges overlap")
     manifest_lines = {
         (item["file"], line)
         for manifest in ordered for item in manifest["ranges"]
@@ -6621,7 +6655,9 @@ def run_mutation_test(root: str, cfg: dict) -> dict:
         if scope_path:
             try:
                 scope_manifests = cfg.get("scope_manifests") or [manifest]
-                mutation_pr_scope = load_mutation_pr_scope(Path(scope_path), scope_manifests)
+                mutation_pr_scope = load_mutation_pr_scope(
+                    Path(scope_path), scope_manifests, root=root,
+                )
             except ValueError as exc:
                 return _error("unknown", f"Cannot validate Q22 mutation scope: {exc}")
         elif manifest_path.parent.joinpath("mutation-pr-scope.json").exists():
@@ -7037,7 +7073,7 @@ def main() -> int:
             if not args.advisory_projection_scope_record:
                 raise ValueError("advisory projection requires a Q22 scope record")
             mutation_pr_scope = load_mutation_pr_scope(
-                Path(args.advisory_projection_scope_record), manifests,
+                Path(args.advisory_projection_scope_record), manifests, root=args.root,
             )
             if mutation_pr_scope["head"] != _revision(args.root):
                 raise ValueError("Q22 advisory projection scope head is stale")
@@ -7069,7 +7105,9 @@ def main() -> int:
                     key=lambda path: int(path.stem.split("-")[1]),
                 )
             ]
-            mutation_pr_scope = load_mutation_pr_scope(Path(args.reuse_scope_record), manifests)
+            mutation_pr_scope = load_mutation_pr_scope(
+                Path(args.reuse_scope_record), manifests, root=args.root,
+            )
             if mutation_pr_scope["head"] != _revision(args.root):
                 raise ValueError("Q22 advisory reuse scope head is stale")
             if args.reuse_candidates_index:
@@ -7352,7 +7390,7 @@ def main() -> int:
                     paths = sorted({file for manifest in manifests for file in manifest["files"]})
                     if args.aggregate_advisory:
                         mutation_pr_scope = load_mutation_pr_scope(
-                            Path(args.aggregate_scope_record), manifests,
+                            Path(args.aggregate_scope_record), manifests, root=args.root,
                         )
                         if mutation_pr_scope["head"] != _revision(args.root):
                             raise ValueError("Q22 aggregate scope head is stale")

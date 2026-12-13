@@ -2834,10 +2834,12 @@ def test_q22_scope_rejects_valid_manifest_from_another_scope(tmp_path):
     )
 
     with pytest.raises(ValueError, match="manifest digests do not match"):
-        load_mutation_pr_scope(first_scope, [load_partition_manifest(second_paths[0])])
+        load_mutation_pr_scope(
+            first_scope, [load_partition_manifest(second_paths[0])], root=str(tmp_path),
+        )
 
     assert load_mutation_pr_scope(
-        first_scope, [load_partition_manifest(first_paths[0])],
+        first_scope, [load_partition_manifest(first_paths[0])], root=str(tmp_path),
     )["kind"] == "mutation_pr_scope"
 
 
@@ -2878,7 +2880,7 @@ def test_q22_scope_rejects_overlapping_or_out_of_bounds_ranges(tmp_path, ranges,
     scope_path.write_text(json.dumps(scope))
 
     with pytest.raises(ValueError, match=message):
-        load_mutation_pr_scope(scope_path, [manifest])
+        load_mutation_pr_scope(scope_path, [manifest], root=str(tmp_path))
 
 
 def test_q22_execution_requires_scope_for_selected_manifest(tmp_path, monkeypatch):
@@ -2939,7 +2941,9 @@ def test_q22_deletion_fallback_writes_whole_scope_record(tmp_path):
     )
 
     manifests = [load_partition_manifest(path) for path in paths]
-    scope = load_mutation_pr_scope(output / "mutation-pr-scope.json", manifests)
+    scope = load_mutation_pr_scope(
+        output / "mutation-pr-scope.json", manifests, root=str(tmp_path),
+    )
     assert scope["files"] == [{
         "file": "src/app.py",
         "mode": "whole_file_fallback",
@@ -2981,7 +2985,9 @@ def test_q22_changed_test_uses_union_of_base_and_head_inverse_mappings(tmp_path)
     )
 
     manifests = [load_partition_manifest(path) for path in paths]
-    scope = load_mutation_pr_scope(output / "mutation-pr-scope.json", manifests)
+    scope = load_mutation_pr_scope(
+        output / "mutation-pr-scope.json", manifests, root=str(tmp_path),
+    )
     assert changed == ["src/a.py", "src/b.py"]
     assert [(entry["file"], entry["mode"], entry["fallback_reason"]) for entry in scope["files"]] == [
         ("src/a.py", "mapped_test_whole_file", "changed_test_mapping"),
@@ -3001,7 +3007,9 @@ def test_q22_unparseable_changed_test_widens_to_configured_scope(tmp_path):
     )
 
     manifests = [load_partition_manifest(path) for path in paths]
-    scope = load_mutation_pr_scope(output / "mutation-pr-scope.json", manifests)
+    scope = load_mutation_pr_scope(
+        output / "mutation-pr-scope.json", manifests, root=str(tmp_path),
+    )
     assert changed == ["src/a.py", "src/b.py"]
     assert {entry["fallback_reason"] for entry in scope["files"]} == {
         "ambiguous_changed_test_mapping",
@@ -3032,7 +3040,9 @@ def test_q22_production_and_test_changes_union_narrow_and_whole_scope(tmp_path):
     )
 
     manifests = [load_partition_manifest(path) for path in paths]
-    scope = load_mutation_pr_scope(output / "mutation-pr-scope.json", manifests)
+    scope = load_mutation_pr_scope(
+        output / "mutation-pr-scope.json", manifests, root=str(tmp_path),
+    )
     by_file = {entry["file"]: entry for entry in scope["files"]}
     assert changed == ["src/a.py", "src/b.py", "src/c.py"]
     assert by_file["src/a.py"]["mode"] == "mapped_test_whole_file"
