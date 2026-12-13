@@ -3696,6 +3696,50 @@ def load_partition_manifest(path: Path) -> dict:
     return value
 
 
+def load_mutation_pr_scope(path: Path, manifests: list[dict]) -> dict:
+    """Validate a Q22 scope record against its complete ordered manifest set."""
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"cannot parse Q22 mutation scope record {path}: {exc}") from exc
+    required = {
+        "schema_version", "kind", "base", "head", "merge_base", "files", "deleted",
+        "source_digests", "diff_digest", "policy_digest", "manifest_digests", "digest",
+    }
+    if (
+        not isinstance(value, dict)
+        or set(value) != required
+        or value.get("schema_version") != "1"
+        or value.get("kind") != "mutation_pr_scope"
+    ):
+        raise ValueError("Q22 mutation scope record has an unsupported schema")
+    payload = {key: value[key] for key in required - {"digest"}}
+    if value["digest"] != _canonical_digest(payload):
+        raise ValueError("Q22 mutation scope record digest does not match content")
+    ordered = sorted(manifests, key=lambda item: item.get("shard_index", -1))
+    if (
+        not ordered
+        or [item.get("shard_index") for item in ordered] != list(range(len(ordered)))
+        or any(item.get("shard_count") != len(ordered) for item in ordered)
+    ):
+        raise ValueError("Q22 mutation scope manifests are incomplete or unordered")
+    if value["manifest_digests"] != [item.get("digest") for item in ordered]:
+        raise ValueError("Q22 mutation scope manifest digests do not match")
+    manifest_ranges = sorted(
+        (item for manifest in ordered for item in manifest["ranges"]),
+        key=lambda item: (item["file"], item["start"], item["end"]),
+    )
+    scope_ranges = sorted(
+        (item for entry in value["files"] for item in entry.get("ranges", [])),
+        key=lambda item: (item["file"], item["start"], item["end"]),
+    )
+    if manifest_ranges != scope_ranges:
+        raise ValueError("Q22 mutation scope ranges do not match manifests")
+    if any(item.get("revision") != value["head"] for item in ordered):
+        raise ValueError("Q22 mutation scope head does not match manifests")
+    return value
+
+
 def write_partition_manifests(root: str, cfg: dict, output_dir: Path) -> list[Path]:
     files = [
         path for path in _get_all_py_files(root, cfg.get("paths", ["src/"]))
@@ -6359,8 +6403,21 @@ def run_mutation_test(root: str, cfg: dict) -> dict:
     test_mappings = cfg.get("test_mappings", {})
     default_chunk_lines = int(cfg.get("default_chunk_lines", 60))
     chunk_lines = cfg.get("chunk_lines", {})
-    manifest = load_partition_manifest(Path(cfg["manifest"])) if cfg.get("manifest") else None
+    manifest_path = Path(cfg["manifest"]) if cfg.get("manifest") else None
+    manifest = load_partition_manifest(manifest_path) if manifest_path else None
+    mutation_pr_scope = None
     if manifest is not None:
+        scope_path = cfg.get("scope_record")
+        if scope_path:
+            try:
+                scope_manifests = cfg.get("scope_manifests") or [manifest]
+                mutation_pr_scope = load_mutation_pr_scope(Path(scope_path), scope_manifests)
+            except ValueError as exc:
+                return _error("unknown", f"Cannot validate Q22 mutation scope: {exc}")
+        elif manifest_path.parent.joinpath("mutation-pr-scope.json").exists():
+            return _error(
+                "unknown", "Q22 mutation partition manifest requires a valid scope record",
+            )
         if manifest["shard_count"] != cfg.get("full_shards", manifest["shard_count"]):
             return _error("unknown", "Mutation partition manifest shard count does not match configuration")
         all_files = True
@@ -6401,9 +6458,9 @@ def run_mutation_test(root: str, cfg: dict) -> dict:
         if not all_files or not isinstance(shard_index, int) or not isinstance(shard_count, int):
             return _error("unknown", "Sharding requires --all, --shard-index, and --shard-count")
         try:
-            line_ranges = _shard_ranges(
-                root, files, shard_index, shard_count,
-                default_chunk_lines, chunk_lines, test_mappings,
+            line_ranges = manifest["ranges"] if mutation_pr_scope else _shard_ranges(
+                root, files, shard_index, shard_count, default_chunk_lines, chunk_lines,
+                test_mappings,
             )
             files = sorted({item["file"] for item in line_ranges})
             if manifest is not None and (manifest["files"] != files or manifest["ranges"] != line_ranges):
@@ -6451,6 +6508,8 @@ def run_mutation_test(root: str, cfg: dict) -> dict:
     }
     if manifest is not None:
         evidence_identity["manifest_digest"] = manifest["digest"]
+    if mutation_pr_scope is not None:
+        evidence_identity["scope_digest"] = mutation_pr_scope["digest"]
     if manifest is not None and cfg.get("advisory_execution") is True:
         try:
             evidence_identity["advisory_reuse_identity"] = build_advisory_reuse_identity(
@@ -6558,6 +6617,7 @@ def main() -> int:
     parser.add_argument("--shard-count", type=int)
     parser.add_argument("--manifest", help="Digest-bound full-run partition manifest")
     parser.add_argument("--manifest-scope", metavar="DIRECTORY", help="Complete manifest set defining execution scope")
+    parser.add_argument("--scope-record", metavar="PATH", help="Digest-bound Q22 selection record")
     parser.add_argument("--prepare-manifests", metavar="DIRECTORY", help="Write configured full-run manifests")
     parser.add_argument("--prepare-changed-manifests", metavar="DIRECTORY", help="Write bounded changed-scope manifests")
     parser.add_argument("--prepare-advisory-reuse", metavar="DIRECTORY", help="Select digest-compatible retained advisory shards")
@@ -7135,6 +7195,8 @@ def main() -> int:
             "timeout_s": timeout, "score_target": threshold,
             "shard_index": args.shard_index, "shard_count": args.shard_count,
             "manifest": args.manifest,
+            "scope_record": args.scope_record,
+            "scope_manifests": scope_manifests if args.manifest_scope else None,
             "advisory_execution": args.advisory_execution,
             **({"full_shards": args.shard_count} if args.manifest and args.shard_count is not None else {}),
         })
