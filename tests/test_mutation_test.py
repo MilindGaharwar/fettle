@@ -2891,6 +2891,65 @@ def test_q22_deletion_fallback_writes_whole_scope_record(tmp_path):
     }]
 
 
+def _q22_test_mapping_repository(tmp_path: Path) -> str:
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(
+        ["git", "config", "user.email", "test@example.invalid"],
+        cwd=tmp_path, check=True,
+    )
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=tmp_path, check=True)
+    (tmp_path / "src").mkdir()
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "src/a.py").write_text("def value():\n    return 1\n")
+    (tmp_path / "src/b.py").write_text("def value():\n    return 2\n")
+    (tmp_path / "tests/test_owner.py").write_text("from src.a import value\n")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "base"], cwd=tmp_path, check=True)
+    return subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=tmp_path, check=True,
+        capture_output=True, text=True,
+    ).stdout.strip()
+
+
+def test_q22_changed_test_uses_union_of_base_and_head_inverse_mappings(tmp_path):
+    base = _q22_test_mapping_repository(tmp_path)
+    (tmp_path / "tests/test_owner.py").write_text("from src.b import value\n")
+    subprocess.run(["git", "commit", "-qam", "remap test"], cwd=tmp_path, check=True)
+    output = tmp_path / "manifests"
+
+    paths, changed = write_changed_partition_manifests(
+        str(tmp_path), {"paths": ["src/"], "exclude": [], "full_shards": 2},
+        output, base,
+    )
+
+    manifests = [load_partition_manifest(path) for path in paths]
+    scope = load_mutation_pr_scope(output / "mutation-pr-scope.json", manifests)
+    assert changed == ["src/a.py", "src/b.py"]
+    assert [(entry["file"], entry["mode"], entry["fallback_reason"]) for entry in scope["files"]] == [
+        ("src/a.py", "mapped_test_whole_file", "changed_test_mapping"),
+        ("src/b.py", "mapped_test_whole_file", "changed_test_mapping"),
+    ]
+
+
+def test_q22_unparseable_changed_test_widens_to_configured_scope(tmp_path):
+    base = _q22_test_mapping_repository(tmp_path)
+    (tmp_path / "tests/test_owner.py").write_text("from src.a import (\n")
+    subprocess.run(["git", "commit", "-qam", "break test"], cwd=tmp_path, check=True)
+    output = tmp_path / "manifests"
+
+    paths, changed = write_changed_partition_manifests(
+        str(tmp_path), {"paths": ["src/"], "exclude": [], "full_shards": 2},
+        output, base,
+    )
+
+    manifests = [load_partition_manifest(path) for path in paths]
+    scope = load_mutation_pr_scope(output / "mutation-pr-scope.json", manifests)
+    assert changed == ["src/a.py", "src/b.py"]
+    assert {entry["fallback_reason"] for entry in scope["files"]} == {
+        "ambiguous_changed_test_mapping",
+    }
+
+
 def _advisory_scope_fixture(tmp_path):
     (tmp_path / "fettle").mkdir()
     (tmp_path / "tests").mkdir()
