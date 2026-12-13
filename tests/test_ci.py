@@ -1952,6 +1952,11 @@ def test_pr_mutation_workflow_executes_one_bounded_attempt_per_full_scope_shard(
         "--aggregate-scope-record mutation-pr-source/mutation-changed-manifests/"
         "mutation-pr-scope.json"
     ) in workflow
+    assert "--reuse-scope-record mutation-changed-manifests/mutation-pr-scope.json" in workflow
+    assert (
+        "--advisory-projection-scope-record mutation-changed-manifests/"
+        "mutation-pr-scope.json"
+    ) in workflow
     assert '"scope_digest":scope["digest"]' in workflow
     assert 'scope["head"]==os.environ["HEAD_SHA"]' in workflow
     assert 'scope["merge_base"]==os.environ["MERGE_BASE"]' in workflow

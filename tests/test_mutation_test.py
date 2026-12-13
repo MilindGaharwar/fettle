@@ -5349,6 +5349,19 @@ def test_advisory_projection_admits_only_selected_shards_with_target_runner_p95(
     assert result["qualification_eligible"] is False
 
 
+def test_q22_advisory_projection_rejects_wrong_scope_identity(tmp_path):
+    _config, manifests, _reports = _advisory_reuse_fixture(tmp_path)
+
+    with pytest.raises(ValueError, match="scope digest differs"):
+        evaluate_advisory_projection(
+            manifests,
+            {"shard": [1], "scope_digest": "9" * 64},
+            _projection_ledger(manifests),
+            engine_budget_seconds=200,
+            scope_digest="8" * 64,
+        )
+
+
 def test_advisory_projection_blocks_above_85_percent_and_names_bottleneck(tmp_path):
     _config, manifests, _reports = _advisory_reuse_fixture(tmp_path)
     ledger = _projection_ledger(manifests, durations=(160.0, 180.0, 190.0))
@@ -5513,6 +5526,32 @@ def test_advisory_reuse_candidates_prefers_newest_content_match(tmp_path):
     assert result["reused_shards"] == [0, 1]
     assert result["matrix"] == {"shard": []}
     assert {item["reuse_provenance"]["source_run_id"] for item in result["reports"]} == {"701"}
+
+
+def test_q22_advisory_reuse_rejects_source_report_with_wrong_scope_digest(tmp_path):
+    config, manifests, reports = _advisory_reuse_fixture(tmp_path)
+    reports = deepcopy(reports)
+    reports[0]["scope_digest"] = "7" * 64
+    reports[1]["scope_digest"] = "8" * 64
+    identity = {
+        "kind": "mutation_pr_advisory_identity", "scope": "changed",
+        "head_sha": "a" * 40, "base_sha": "b" * 40,
+        "merge_base": "b" * 40, "scope_digest": "8" * 64,
+        "shard_count": 2,
+    }
+
+    with patch("fettle.mutation_test._revision", return_value="b" * 40):
+        result = prepare_advisory_reuse_candidates(
+            str(tmp_path), config, manifests, [{
+                "run_id": "701", "run_attempt": "1",
+                "run_started_at": "2026-10-02T00:00:00Z",
+                "identity": identity, "reports": reports,
+            }], scope_digest="9" * 64,
+        )
+
+    assert result["reused_shards"] == [1]
+    assert result["scope_digest"] == "9" * 64
+    assert result["reports"][0]["scope_digest"] == "9" * 64
 
 
 def test_advisory_reuse_candidates_chain_carries_original_provenance(tmp_path):
