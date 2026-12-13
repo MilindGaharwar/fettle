@@ -5362,6 +5362,21 @@ def test_q22_advisory_projection_rejects_wrong_scope_identity(tmp_path):
         )
 
 
+def test_q22_advisory_projection_retains_validated_scope_digest(tmp_path):
+    _config, manifests, _reports = _advisory_reuse_fixture(tmp_path)
+    scope_digest = "8" * 64
+
+    result = evaluate_advisory_projection(
+        manifests,
+        {"shard": [1], "scope_digest": scope_digest},
+        _projection_ledger(manifests),
+        engine_budget_seconds=200,
+        scope_digest=scope_digest,
+    )
+
+    assert result["scope_digest"] == scope_digest
+
+
 def test_advisory_projection_blocks_above_85_percent_and_names_bottleneck(tmp_path):
     _config, manifests, _reports = _advisory_reuse_fixture(tmp_path)
     ledger = _projection_ledger(manifests, durations=(160.0, 180.0, 190.0))
@@ -5466,6 +5481,24 @@ def test_advisory_reuse_rejects_duplicate_candidate_reports(tmp_path):
 
     assert result["reused_shards"] == [1]
     assert result["matrix"] == {"shard": [0]}
+
+
+def test_q22_single_source_reuse_rejects_wrong_scope_digest(tmp_path):
+    config, manifests, reports = _advisory_reuse_fixture(tmp_path)
+    reports = deepcopy(reports)
+    reports[0]["scope_digest"] = "7" * 64
+    reports[1]["scope_digest"] = "8" * 64
+
+    with patch("fettle.mutation_test._revision", return_value="b" * 40):
+        result = prepare_advisory_reuse(
+            str(tmp_path), config, manifests, reports,
+            source_run_id="700", source_run_attempt="1",
+            source_scope_digest="8" * 64, scope_digest="9" * 64,
+        )
+
+    assert result["reused_shards"] == [1]
+    assert result["scope_digest"] == "9" * 64
+    assert result["reports"][0]["scope_digest"] == "9" * 64
 
 
 @pytest.mark.parametrize(
