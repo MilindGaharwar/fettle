@@ -4372,12 +4372,16 @@ def prepare_advisory_reuse_candidates(
     config: dict,
     manifests: list[dict],
     candidates: list[dict],
+    *,
+    scope_digest: str | None = None,
 ) -> dict:
     """Select each shard from the newest valid retained content match."""
     manifests = sorted(manifests, key=lambda item: item.get("shard_index", -1))
     expected = list(range(len(manifests)))
     if not manifests or [item.get("shard_index") for item in manifests] != expected:
         raise ValueError("advisory reuse manifests are incomplete or unordered")
+    if scope_digest is not None and not re.fullmatch(r"[0-9a-f]{64}", scope_digest):
+        raise ValueError("advisory reuse scope digest is malformed")
     current_revision = _revision(root)
     valid_candidates = []
     for candidate in candidates:
@@ -4394,6 +4398,10 @@ def prepare_advisory_reuse_candidates(
             or not re.fullmatch(r"[0-9a-f]{40}", str(identity.get("base_sha", "")))
             or not re.fullmatch(r"[0-9a-f]{40}", str(identity.get("merge_base", "")))
             or identity.get("shard_count") != len(manifests)
+            or (
+                scope_digest is not None
+                and not re.fullmatch(r"[0-9a-f]{64}", str(identity.get("scope_digest", "")))
+            )
             or not re.fullmatch(r"[1-9][0-9]*", run_id)
             or not re.fullmatch(r"[1-9][0-9]*", attempt)
             or not isinstance(started, str)
@@ -4434,6 +4442,10 @@ def prepare_advisory_reuse_candidates(
                 or report.get("selection") != "shard"
                 or report.get("shard_count") != len(manifests)
                 or report.get("revision") != source_identity["head_sha"]
+                or (
+                    scope_digest is not None
+                    and report.get("scope_digest") != source_identity["scope_digest"]
+                )
                 or report.get("advisory_reuse_identity") != current_identity
             ):
                 continue
@@ -4454,6 +4466,7 @@ def prepare_advisory_reuse_candidates(
                 **report,
                 "revision": current_revision,
                 "manifest_digest": manifest["digest"],
+                **({"scope_digest": scope_digest} if scope_digest is not None else {}),
                 "reuse_provenance": provenance,
             })
             reused_shards.append(index)
@@ -4472,6 +4485,7 @@ def prepare_advisory_reuse_candidates(
         "status": "completed",
         "passed": True,
         "revision": current_revision,
+        **({"scope_digest": scope_digest} if scope_digest is not None else {}),
         "reused_shards": reused_shards,
         "matrix": {"shard": [index for index in expected if index not in reused_shards]},
         "reexecution_reasons": reasons,
@@ -4485,6 +4499,7 @@ def evaluate_advisory_projection(
     ledger: dict,
     *,
     engine_budget_seconds: int,
+    scope_digest: str | None = None,
 ) -> dict:
     """Block advisory dispatch when target-runner P95 exceeds its safe budget."""
     if (
@@ -4494,6 +4509,11 @@ def evaluate_advisory_projection(
     ):
         raise ValueError("advisory engine budget must be a positive integer")
     threshold = engine_budget_seconds * 0.85
+    if scope_digest is not None:
+        if not re.fullmatch(r"[0-9a-f]{64}", scope_digest):
+            raise ValueError("advisory projection scope digest is malformed")
+        if not isinstance(matrix, dict) or matrix.get("scope_digest") != scope_digest:
+            raise ValueError("advisory projection scope digest differs from dispatch scope")
     indexes = matrix.get("shard") if isinstance(matrix, dict) else None
     if (
         not isinstance(indexes, list)
@@ -6800,6 +6820,7 @@ def main() -> int:
     parser.add_argument("--prepare-changed-manifests", metavar="DIRECTORY", help="Write bounded changed-scope manifests")
     parser.add_argument("--prepare-advisory-reuse", metavar="DIRECTORY", help="Select digest-compatible retained advisory shards")
     parser.add_argument("--reuse-manifest-scope", metavar="DIRECTORY", help="Current advisory manifests for reuse selection")
+    parser.add_argument("--reuse-scope-record", metavar="PATH", help="Current digest-bound Q22 reuse scope")
     parser.add_argument("--reuse-output", metavar="DIRECTORY", help="Write selected retained shard reports")
     parser.add_argument("--reuse-source-run-id")
     parser.add_argument("--reuse-source-run-attempt")
@@ -6807,6 +6828,7 @@ def main() -> int:
     parser.add_argument("--advisory-projection-ledger", metavar="PATH")
     parser.add_argument("--advisory-projection-manifests", metavar="DIRECTORY")
     parser.add_argument("--advisory-projection-matrix", metavar="PATH")
+    parser.add_argument("--advisory-projection-scope-record", metavar="PATH")
     parser.add_argument("--engine-budget-seconds", type=int)
     parser.add_argument("--prepare-replay-matrix", metavar="DIRECTORY", help="Select incomplete initial shards for retry")
     parser.add_argument("--select-bounded-attempts", metavar="DIRECTORY", help="Select one bounded attempt per shard")
@@ -7000,6 +7022,13 @@ def main() -> int:
             selection = json.loads(
                 Path(args.advisory_projection_matrix).read_text(encoding="utf-8")
             )
+            if not args.advisory_projection_scope_record:
+                raise ValueError("advisory projection requires a Q22 scope record")
+            mutation_pr_scope = load_mutation_pr_scope(
+                Path(args.advisory_projection_scope_record), manifests,
+            )
+            if mutation_pr_scope["head"] != _revision(args.root):
+                raise ValueError("Q22 advisory projection scope head is stale")
             ledger = json.loads(
                 Path(args.advisory_projection_ledger).read_text(encoding="utf-8")
             )
@@ -7008,6 +7037,7 @@ def main() -> int:
                 selection.get("matrix") if isinstance(selection, dict) else None,
                 ledger,
                 engine_budget_seconds=args.engine_budget_seconds or 0,
+                scope_digest=mutation_pr_scope["digest"],
             )
         except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
             report = _error("unknown", f"Cannot evaluate advisory projection: {exc}")
@@ -7015,9 +7045,10 @@ def main() -> int:
         return 0 if report.get("passed") is True else 2
     if args.prepare_advisory_reuse:
         try:
-            if not args.reuse_manifest_scope or not args.reuse_output:
+            if not args.reuse_manifest_scope or not args.reuse_output or not args.reuse_scope_record:
                 raise ValueError(
-                    "--prepare-advisory-reuse requires --reuse-manifest-scope and --reuse-output"
+                    "--prepare-advisory-reuse requires --reuse-manifest-scope, "
+                    "--reuse-scope-record, and --reuse-output"
                 )
             manifests = [
                 load_partition_manifest(path)
@@ -7026,6 +7057,9 @@ def main() -> int:
                     key=lambda path: int(path.stem.split("-")[1]),
                 )
             ]
+            mutation_pr_scope = load_mutation_pr_scope(Path(args.reuse_scope_record), manifests)
+            if mutation_pr_scope["head"] != _revision(args.root):
+                raise ValueError("Q22 advisory reuse scope head is stale")
             if args.reuse_candidates_index:
                 index = json.loads(Path(args.reuse_candidates_index).read_text(encoding="utf-8"))
                 candidates = []
@@ -7045,6 +7079,7 @@ def main() -> int:
                     })
                 report = prepare_advisory_reuse_candidates(
                     args.root, mutation, manifests, candidates,
+                    scope_digest=mutation_pr_scope["digest"],
                 )
             else:
                 reports = [

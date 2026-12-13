@@ -155,6 +155,7 @@ jobs:
               uv run --no-sync python -m fettle.mutation_test --root . \
                 --prepare-advisory-reuse mutation-pr-reuse-source \
                 --reuse-manifest-scope mutation-changed-manifests \
+                --reuse-scope-record mutation-changed-manifests/mutation-pr-scope.json \
                 --reuse-output mutation-pr-reused-reports \
                 --reuse-candidates-index mutation-pr-reuse-candidates.json \
                 --json > advisory-reuse.json
@@ -178,6 +179,7 @@ jobs:
             --advisory-projection-ledger .github/mutation-observed-ledger.json \
             --advisory-projection-manifests mutation-changed-manifests \
             --advisory-projection-matrix advisory-reuse.json \
+            --advisory-projection-scope-record mutation-changed-manifests/mutation-pr-scope.json \
             --engine-budget-seconds 21300 --json > mutation-projection.json
           status=$?
           set -e
