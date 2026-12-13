@@ -184,10 +184,27 @@ A ready report must also show:
   and
 - `fettle completion validate` passing before any completion claim.
 
+The behaviour table has one executed row for every acceptance line and every
+behaviour claimed unchanged, on both `main` and the candidate. Any difference
+not required by an acceptance line is a defect. For a workflow change, the
+table also names every job that runs the changed command, with its checkout,
+container, permissions, and environment. A hosted timeout may prove timeout
+handling; it never proves the required successful outcome.
+
+Every new or changed function called by a workflow is executed at least once
+in an environment built exactly as that job builds it. If several jobs call
+the function with different installs, each environment is required. A unit
+test in the author's development environment does not replace this evidence.
+
 Code stays local until `PRE-REVIEW PASSED <tree>` names its exact tree. Any
 tree change invalidates that pass. Documentation-only and tests-only pull
 requests may be pushed and merged on green required checks only within the
 limits in the reviewer brief. The reviewer merges code.
+
+When a check fails, classify the cause before editing. List every workflow,
+job, script, and caller to which that cause applies; repair the whole class in
+the same change; and add executable evidence that the class cannot recur
+silently. A prose restriction alone is not a repair.
 
 ## What this does not replace
 

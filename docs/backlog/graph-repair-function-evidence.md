@@ -17,6 +17,12 @@ Recorded 2026-12-03 from the
 planning only. No implementation is authorised by this item. It is Phase E
 items E11 and E12 in the [to-do list](../engagement/TODO.md).
 
+Update 2026-12-13: the owner made this the next priority after the faster
+mutation pipeline and release R2a. The order of work, measurement and
+acceptance are in the
+[change impact plan](../engagement/change-impact-plan.md); what is authorised
+is recorded under "Authorised now" in the to-do list.
+
 ## Why
 
 Measured on `main` at `0297bf9`:
