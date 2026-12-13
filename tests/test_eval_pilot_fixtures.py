@@ -140,7 +140,12 @@ def test_all_34_scenarios_have_evidenced_classifications():
     assert all(item["classification"] in {
         "no-agent", "agent-available", "agent-not-yet-available"
     } for item in scenarios)
-    assert all(item["classification_evidence"] for item in scenarios)
+    assert all(
+        isinstance(item["classification_evidence"], str)
+        and len(item["classification_evidence"].split()) >= 4
+        and not {"todo", "tbd", "unknown"} & set(item["classification_evidence"].lower().split())
+        for item in scenarios
+    )
     for item in scenarios:
         if item["classification"] == "agent-not-yet-available":
             assert item["delivery_item"].startswith("Q")
@@ -203,3 +208,23 @@ def test_judge_rejects_missing_malformed_and_escaping_evidence(tmp_path):
     assert JUDGE.judge(tmp_path, malformed)["verdict"] == "fail"
     malformed["predicates"][0]["subject"]["path"] = "../evidence.json"
     assert JUDGE.judge(tmp_path, malformed)["verdict"] == "fail"
+
+
+def test_judge_rejects_absolute_symlink_and_empty_oracle_inputs(tmp_path):
+    outside = tmp_path.parent / "outside-ev-p0-evidence.json"
+    outside.write_text('{"status":"pass"}')
+    link = tmp_path / "linked-evidence.json"
+    link.symlink_to(outside)
+
+    def oracle(path: str) -> dict:
+        return {"predicates": [{
+            "id": "evidence",
+            "subject": {"kind": "json", "path": path, "pointer": "/status"},
+            "operation": "equals",
+            "expected": "pass",
+        }]}
+
+    assert JUDGE.judge(tmp_path, oracle(str(outside)))["verdict"] == "fail"
+    assert JUDGE.judge(tmp_path, oracle("linked-evidence.json"))["verdict"] == "fail"
+    assert JUDGE.judge(tmp_path, {})["verdict"] == "fail"
+    assert JUDGE.judge(tmp_path, {"predicates": "not-a-list"})["verdict"] == "fail"

@@ -40,7 +40,13 @@ def judge(final_root: str | Path, oracle: dict[str, Any]) -> dict[str, Any]:
     """Evaluate every predicate; missing or malformed observations are non-pass."""
     root = Path(final_root)
     observations = []
-    for predicate in oracle.get("predicates", []):
+    predicates = oracle.get("predicates", []) if isinstance(oracle, dict) else []
+    if not isinstance(predicates, list):
+        return {"verdict": "fail", "observations": [{"id": "invalid", "passed": False}]}
+    for predicate in predicates:
+        if not isinstance(predicate, dict):
+            observations.append({"id": "invalid", "passed": False, "error": "TypeError"})
+            continue
         try:
             actual = _value(root, predicate["subject"])
             operation = predicate["operation"]
