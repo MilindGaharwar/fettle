@@ -536,3 +536,24 @@ Release R2a is cut when Q5 to Q13 are merged and the owner approves. The
 public launch (L7) follows that release. Stage 5
 and later are not authorised; their acceptance contracts are written by a
 reviewer first.
+
+## Proposed from OT-1 outside-repository trial
+
+These are proposed only. They are ordered by the number of trial projects
+blocked and are not authorised. Evidence and worked examples are in
+[`../reviews/2026-12-13/outside-repository-trial.md`](../reviews/2026-12-13/outside-repository-trial.md).
+
+1. **OT-F1, init-owned first-Verify drift — proposed (6 projects).** Make an
+   immediate `fettle init` → `fettle verify` distinguish Fettle-owned setup
+   files from a source change during verification, without allowing a user
+   source edit.
+2. **OT-F2, contributor test setup discovery — proposed (6 projects).** Point
+   to a repository's declared contributor command or test extra when root
+   installation leaves pytest plugins or dependencies unavailable; never
+   install them silently or turn a genuine red suite green.
+3. **OT-F3, no-`tests/` discovery — proposed (1 project).** Discover a native
+   passing test outside `tests/`, while keeping a genuinely testless project
+   non-pass.
+4. **OT-F4, truthful Doctor tool probes — proposed (1 project).** A crashing
+   or malformed required-tool version probe must not be labelled `[ok]` and
+   must include one recovery action.
