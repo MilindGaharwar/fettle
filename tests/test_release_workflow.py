@@ -50,8 +50,18 @@ def _assert_public_package_execution_has_candidate_twins(workflow):
         "artifact-contract/", "pip install", "pipx install", "python -m fettle",
         "/fettle", "fettle demo", "installed_artifact_canary",
     )
+    exempt_execution_tokens = (
+        "verify_release_wheel.sh", "verify_installed_governance.sh", "pip install",
+        "pipx install", "python -m fettle", "/fettle", "fettle demo",
+        "installed_artifact_canary",
+    )
     for step in public["steps"]:
-        if "run" not in step or step.get("name") in exempt_public_steps:
+        if "run" not in step:
+            continue
+        if step.get("name") in exempt_public_steps:
+            assert not any(token in step["run"] for token in exempt_execution_tokens), (
+                f"public retrieval/digest exemption executes package code: {step.get('name')}"
+            )
             continue
         if not any(token in step["run"] for token in execution_tokens):
             continue
@@ -532,6 +542,18 @@ def test_unmatched_new_public_package_step_fails_parity_contract():
     })
 
     with pytest.raises(AssertionError, match="lacks a transferred script"):
+        _assert_public_package_execution_has_candidate_twins(workflow)
+
+
+def test_public_download_digest_exemption_cannot_hide_package_execution():
+    workflow = yaml.safe_load(_workflow())
+    download = next(
+        step for step in workflow["jobs"]["public-canary"]["steps"]
+        if step.get("name") == "Download and verify public PyPI wheel"
+    )
+    download["run"] += "\npython -m fettle --version\n"
+
+    with pytest.raises(AssertionError, match="exemption executes package code"):
         _assert_public_package_execution_has_candidate_twins(workflow)
 
 
