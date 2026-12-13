@@ -562,6 +562,156 @@ def _get_changed_py_files(root: str, paths: list[str], base: str) -> dict:
     }
 
 
+def _definition_intervals(tree: ast.AST) -> list[dict]:
+    """Return lexical identities and complete source intervals for definitions."""
+    intervals: list[dict] = []
+
+    def visit(nodes: list[ast.stmt], parents: tuple[str, ...] = ()) -> None:
+        for node in nodes:
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                continue
+            decorators = [item.lineno for item in node.decorator_list]
+            start = min([node.lineno, *decorators])
+            identity = (*parents, node.name)
+            intervals.append({
+                "kind": type(node).__name__,
+                "qualname": ".".join(identity),
+                "start": start,
+                "end": node.end_lineno,
+            })
+            visit(node.body, identity)
+
+    visit(getattr(tree, "body", []))
+    return intervals
+
+
+def _smallest_definition(intervals: list[dict], lines: set[int]) -> dict | None:
+    """Find one innermost definition containing every changed line."""
+    matches = [
+        item for item in intervals
+        if lines and all(item["start"] <= line <= item["end"] for line in lines)
+    ]
+    if not matches:
+        return None
+    return min(matches, key=lambda item: (item["end"] - item["start"], -item["start"]))
+
+
+def _zero_context_hunks(diff: str) -> list[tuple[set[int], set[int]]]:
+    """Parse old/new physical line sets from a zero-context unified diff."""
+    hunks: list[tuple[set[int], set[int]]] = []
+    pattern = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
+    for match in pattern.finditer(diff):
+        old_start, old_count = int(match.group(1)), int(match.group(2) or "1")
+        new_start, new_count = int(match.group(3)), int(match.group(4) or "1")
+        old_lines = set(range(old_start, old_start + old_count)) if old_count else set()
+        new_lines = set(range(new_start, new_start + new_count)) if new_count else set()
+        hunks.append((old_lines, new_lines))
+    return hunks
+
+
+def _whole_file_scope(file: str, source: str, reason: str) -> dict:
+    line_count = max(1, len(source.splitlines()))
+    whole = {"file": file, "start": 1, "end": line_count}
+    return {
+        "file": file,
+        "mode": "whole_file_fallback",
+        "ranges": [whole],
+        "import_time_ranges": [dict(whole)],
+        "fallback_reason": reason,
+    }
+
+
+def _select_changed_mutation_scope(root: str, merge_base: str, files: list[str]) -> dict:
+    """Select proven changed definitions and exact module lines, widening on doubt."""
+    selected: list[dict] = []
+    deleted: list[str] = []
+    for file in sorted(set(files)):
+        head_path = Path(root) / file
+        if not head_path.is_file():
+            deleted.append(file)
+            continue
+        try:
+            head_source = head_path.read_bytes().decode("utf-8")
+        except (OSError, UnicodeError):
+            selected.append(_whole_file_scope(file, "", "unreadable_head"))
+            continue
+        base_source = _git_blob_utf8(root, merge_base, file)
+        if base_source is None:
+            selected.append(_whole_file_scope(file, head_source, "missing_base_blob"))
+            continue
+        try:
+            head_definitions = _definition_intervals(ast.parse(head_source, filename=file))
+        except SyntaxError:
+            selected.append(_whole_file_scope(file, head_source, "unparseable_head"))
+            continue
+        try:
+            base_definitions = _definition_intervals(ast.parse(base_source, filename=file))
+        except SyntaxError:
+            selected.append(_whole_file_scope(file, head_source, "unparseable_base"))
+            continue
+        try:
+            diff = _run(
+                ["git", "diff", "--unified=0", merge_base, "HEAD", "--", file],
+                root,
+                10,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            selected.append(_whole_file_scope(file, head_source, "diff_unavailable"))
+            continue
+        if diff.returncode:
+            selected.append(_whole_file_scope(file, head_source, "diff_unavailable"))
+            continue
+
+        ranges: set[tuple[int, int]] = set()
+        import_lines: set[int] = set()
+        fallback_reason = None
+        for old_lines, new_lines in _zero_context_hunks(diff.stdout):
+            if old_lines and not new_lines:
+                fallback_reason = "deletion_only_hunk"
+                break
+            old_definition = _smallest_definition(base_definitions, old_lines)
+            head_definition = _smallest_definition(head_definitions, new_lines)
+            if old_lines and new_lines:
+                if old_definition is None and head_definition is None:
+                    import_lines.update(new_lines)
+                    continue
+                if (
+                    old_definition is None
+                    or head_definition is None
+                    or old_definition["kind"] != head_definition["kind"]
+                    or old_definition["qualname"] != head_definition["qualname"]
+                ):
+                    fallback_reason = "unmatched_definition"
+                    break
+                ranges.add((head_definition["start"], head_definition["end"]))
+                continue
+            if new_lines:
+                if head_definition is None:
+                    import_lines.update(new_lines)
+                else:
+                    ranges.add((head_definition["start"], head_definition["end"]))
+
+        if fallback_reason:
+            selected.append(_whole_file_scope(file, head_source, fallback_reason))
+            continue
+        ranges.update((line, line) for line in import_lines)
+        normalized = [
+            {"file": file, "start": start, "end": end}
+            for start, end in sorted(ranges)
+        ]
+        selected.append({
+            "file": file,
+            "mode": "changed_definitions",
+            "ranges": normalized,
+            "import_time_ranges": [
+                {"file": file, "start": line, "end": line}
+                for line in sorted(import_lines)
+            ],
+            "fallback_reason": None,
+        })
+    return {"status": "completed", "files": selected, "deleted": deleted}
+
+
 def _literal_module_version(source: str) -> tuple[str, str]:
     """Return a literal module version and source with only its token normalized."""
     tree = ast.parse(source, filename="fettle/__init__.py")
