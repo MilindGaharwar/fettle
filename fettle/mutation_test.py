@@ -4292,6 +4292,8 @@ def prepare_advisory_reuse(
     *,
     source_run_id: str,
     source_run_attempt: str,
+    source_scope_digest: str | None = None,
+    scope_digest: str | None = None,
 ) -> dict:
     """Select exact advisory reports and attach immutable source provenance."""
     if (
@@ -4299,6 +4301,9 @@ def prepare_advisory_reuse(
         or not re.fullmatch(r"[1-9][0-9]*", source_run_attempt)
     ):
         raise ValueError("advisory reuse source run provenance is malformed")
+    for digest in (source_scope_digest, scope_digest):
+        if digest is not None and not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise ValueError("advisory reuse scope digest is malformed")
     manifests = sorted(manifests, key=lambda item: item.get("shard_index", -1))
     expected = list(range(len(manifests)))
     if not manifests or [item.get("shard_index") for item in manifests] != expected:
@@ -4325,6 +4330,10 @@ def prepare_advisory_reuse(
             not re.fullmatch(r"[0-9a-f]{40}", str(original_revision or ""))
             or report.get("shard_count") != len(manifests)
             or report.get("selection") != "shard"
+            or (
+                source_scope_digest is not None
+                and report.get("scope_digest") != source_scope_digest
+            )
         ):
             continue
         try:
@@ -4351,6 +4360,7 @@ def prepare_advisory_reuse(
             **report,
             "revision": current_revision,
             "manifest_digest": manifest["digest"],
+            **({"scope_digest": scope_digest} if scope_digest is not None else {}),
             "reuse_provenance": provenance,
         })
         reused_shards.append(index)
@@ -4359,6 +4369,7 @@ def prepare_advisory_reuse(
         "status": "completed",
         "passed": True,
         "revision": current_revision,
+        **({"scope_digest": scope_digest} if scope_digest is not None else {}),
         "source_run_id": source_run_id,
         "source_run_attempt": source_run_attempt,
         "reused_shards": reused_shards,
@@ -4652,6 +4663,7 @@ def evaluate_advisory_projection(
         "admission_ratio": 0.85,
         "admission_threshold_seconds": threshold,
         "dispatch_shards": indexes,
+        **({"scope_digest": scope_digest} if scope_digest is not None else {}),
         "projections": projections,
         "blockers": blockers,
         "message": (
