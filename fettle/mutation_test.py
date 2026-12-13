@@ -3770,6 +3770,67 @@ def _write_selected_partition_manifests(
     return paths
 
 
+def _write_mutation_pr_scope(
+    root: str,
+    cfg: dict,
+    output_dir: Path,
+    base: str,
+    merge_base: str,
+    scope: dict,
+    manifests: list[Path],
+) -> dict:
+    """Bind selected ranges and unchanged manifests without changing their schema."""
+    files = sorted({
+        *[entry["file"] for entry in scope["files"]],
+        *scope["deleted"],
+    })
+    source_digests = {}
+    for file in files:
+        base_source = _git_blob_utf8(root, merge_base, file)
+        try:
+            head_data = (Path(root) / file).read_bytes()
+        except OSError:
+            head_data = None
+        source_digests[file] = {
+            "base": hashlib.sha256(base_source.encode("utf-8")).hexdigest()
+            if base_source is not None else None,
+            "head": hashlib.sha256(head_data).hexdigest() if head_data is not None else None,
+        }
+    diff = _run(
+        ["git", "diff", "--unified=0", merge_base, "HEAD", "--", *files],
+        root,
+        10,
+    ) if files else subprocess.CompletedProcess([], 0, "", "")
+    if diff.returncode:
+        raise ValueError("Cannot retain changed mutation scope diff")
+    loaded_manifests = [load_partition_manifest(path) for path in manifests]
+    payload = {
+        "schema_version": "1",
+        "kind": "mutation_pr_scope",
+        "base": base,
+        "head": _revision(root),
+        "merge_base": merge_base,
+        "files": scope["files"],
+        "deleted": scope["deleted"],
+        "source_digests": source_digests,
+        "diff_digest": hashlib.sha256(diff.stdout.encode("utf-8")).hexdigest(),
+        "policy_digest": _canonical_digest({
+            "selector_policy_version": "q22-v1",
+            "paths": cfg.get("paths", ["src/"]),
+            "exclude": cfg.get("exclude", ["tests/", "migrations/"]),
+            "advisory_exclude": cfg.get("advisory_exclude", []),
+            "full_shards": cfg.get("full_shards", 1),
+            "default_chunk_lines": cfg.get("default_chunk_lines", 60),
+            "chunk_lines": cfg.get("chunk_lines", {}),
+            "test_mappings": cfg.get("test_mappings", {}),
+        }),
+        "manifest_digests": [manifest["digest"] for manifest in loaded_manifests],
+    }
+    record = {**payload, "digest": _canonical_digest(payload)}
+    _write_json_atomic(output_dir / "mutation-pr-scope.json", record)
+    return record
+
+
 def build_d4_corpus_identity(
     root: str,
     cfg: dict,
@@ -3910,7 +3971,11 @@ def write_changed_partition_manifests(
     ):
         return write_partition_manifests(root, {**cfg, "exclude": excluded}, output_dir), files
     ranges = [item for entry in scope["files"] for item in entry["ranges"]]
-    return _write_selected_partition_manifests(root, cfg, output_dir, ranges), files
+    manifests = _write_selected_partition_manifests(root, cfg, output_dir, ranges)
+    _write_mutation_pr_scope(
+        root, cfg, output_dir, base, selection["merge_base"], scope, manifests,
+    )
+    return manifests, files
 
 
 def _advisory_policy_digest(config: dict) -> str:
