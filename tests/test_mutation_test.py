@@ -2207,6 +2207,110 @@ def test_q22_unparseable_head_widens_instead_of_omitting_scope(tmp_path):
     ]
 
 
+def test_q22_nested_definition_inside_control_flow_selects_innermost_range(tmp_path):
+    base = _q22_scope_repository(
+        tmp_path,
+        "def outer():\n"
+        "    if enabled:\n"
+        "        async def inner():\n"
+        "            return 1\n"
+        "        return inner\n"
+        "    return None\n",
+    )
+    _q22_commit_head(
+        tmp_path,
+        "def outer():\n"
+        "    if enabled:\n"
+        "        async def inner():\n"
+        "            return 2\n"
+        "        return inner\n"
+        "    return None\n",
+    )
+
+    result = _select_changed_mutation_scope(str(tmp_path), base, ["src/app.py"])
+
+    assert result["files"][0]["ranges"] == [
+        {"file": "src/app.py", "start": 3, "end": 4},
+    ]
+
+
+def test_q22_decorator_only_replacement_includes_stacked_decorators(tmp_path):
+    base = _q22_scope_repository(
+        tmp_path,
+        "@first\n@second(flag=False)\ndef changed():\n    return 1\n",
+    )
+    _q22_commit_head(
+        tmp_path,
+        "@first\n@second(flag=True)\ndef changed():\n    return 1\n",
+    )
+
+    result = _select_changed_mutation_scope(str(tmp_path), base, ["src/app.py"])
+
+    assert result["files"][0]["ranges"] == [
+        {"file": "src/app.py", "start": 1, "end": 4},
+    ]
+    assert result["files"][0]["import_time_ranges"] == [
+        {"file": "src/app.py", "start": 1, "end": 4},
+    ]
+
+
+def test_q22_multiline_default_replacement_is_import_time_scope(tmp_path):
+    base = _q22_scope_repository(
+        tmp_path,
+        "def changed(\n    value=(1 + 2),\n):\n    return value\n",
+    )
+    _q22_commit_head(
+        tmp_path,
+        "def changed(\n    value=(1 + 3),\n):\n    return value\n",
+    )
+
+    result = _select_changed_mutation_scope(str(tmp_path), base, ["src/app.py"])
+
+    assert result["files"][0]["ranges"] == [
+        {"file": "src/app.py", "start": 1, "end": 4},
+    ]
+    assert result["files"][0]["import_time_ranges"] == [
+        {"file": "src/app.py", "start": 1, "end": 4},
+    ]
+
+
+def test_q22_module_replacement_selects_only_added_physical_line(tmp_path):
+    base = _q22_scope_repository(
+        tmp_path,
+        "VALUE = (\n    1 +\n    2\n)\n\ndef untouched():\n    return 3\n",
+    )
+    _q22_commit_head(
+        tmp_path,
+        "VALUE = (\n    1 +\n    4\n)\n\ndef untouched():\n    return 3\n",
+    )
+
+    result = _select_changed_mutation_scope(str(tmp_path), base, ["src/app.py"])
+
+    assert result["files"][0]["ranges"] == [
+        {"file": "src/app.py", "start": 3, "end": 3},
+    ]
+    assert result["files"][0]["import_time_ranges"] == [
+        {"file": "src/app.py", "start": 3, "end": 3},
+    ]
+
+
+def test_q22_added_definition_selects_complete_definition(tmp_path):
+    base = _q22_scope_repository(tmp_path, "VALUE = 1\n")
+    _q22_commit_head(
+        tmp_path,
+        "VALUE = 1\n\n@decorate\ndef added():\n    return 2\n",
+    )
+
+    result = _select_changed_mutation_scope(str(tmp_path), base, ["src/app.py"])
+
+    assert result["files"][0]["ranges"] == [
+        {"file": "src/app.py", "start": 3, "end": 5},
+    ]
+    assert result["files"][0]["import_time_ranges"] == [
+        {"file": "src/app.py", "start": 3, "end": 5},
+    ]
+
+
 def test_changed_selection_records_root_pyproject_rename(tmp_path):
     diff = "R100\tpyproject.toml\tpyproject.old.toml\n"
     with patch("fettle.mutation_test.subprocess.run", side_effect=[_proc(out="abc\n"), _proc(out=diff)]):
