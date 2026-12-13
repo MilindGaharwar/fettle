@@ -2746,6 +2746,60 @@ def test_q22_changed_manifests_use_selected_ranges_and_keep_schema(tmp_path):
     assert manifest["files"] == ["src/app.py"]
 
 
+def test_q22_changed_manifests_write_digest_bound_scope_record(tmp_path):
+    base = _q22_scope_repository(
+        tmp_path,
+        "VALUE = 1\n\ndef changed():\n    return 1\n",
+    )
+    _q22_commit_head(
+        tmp_path,
+        "VALUE = 2\n\ndef changed():\n    return 3\n",
+    )
+    output = tmp_path / "manifests"
+    config = {
+        "paths": ["src/"],
+        "exclude": [],
+        "advisory_exclude": [],
+        "default_chunk_lines": 60,
+        "full_shards": 2,
+        "test_mappings": {},
+    }
+
+    paths, changed = write_changed_partition_manifests(
+        str(tmp_path), config, output, base,
+    )
+
+    scope = json.loads((output / "mutation-pr-scope.json").read_text())
+    manifests = [load_partition_manifest(path) for path in paths]
+    assert changed == ["src/app.py"]
+    assert scope["schema_version"] == "1"
+    assert scope["kind"] == "mutation_pr_scope"
+    assert scope["base"] == base
+    assert scope["head"] == subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=tmp_path, check=True,
+        capture_output=True, text=True,
+    ).stdout.strip()
+    assert scope["merge_base"] == base
+    assert scope["manifest_digests"] == [item["digest"] for item in manifests]
+    assert scope["files"] == [{
+        "file": "src/app.py",
+        "mode": "changed_definitions",
+        "ranges": [
+            {"file": "src/app.py", "start": 1, "end": 1},
+            {"file": "src/app.py", "start": 3, "end": 4},
+        ],
+        "import_time_ranges": [{"file": "src/app.py", "start": 1, "end": 1}],
+        "fallback_reason": None,
+    }]
+    assert scope["deleted"] == []
+    assert set(scope["source_digests"]["src/app.py"]) == {"base", "head"}
+    assert len(scope["diff_digest"]) == 64
+    assert len(scope["policy_digest"]) == 64
+    assert scope["digest"] == _canonical_digest({
+        key: value for key, value in scope.items() if key != "digest"
+    })
+
+
 def _advisory_scope_fixture(tmp_path):
     (tmp_path / "fettle").mkdir()
     (tmp_path / "tests").mkdir()
