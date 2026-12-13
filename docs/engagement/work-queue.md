@@ -366,6 +366,170 @@ and Q9; L2 to L5 once Q19 to Q22 are merged; L6 and L7 when the owner says go.
   is recorded; the closing note states results against the targets in the
   plan, including what did not work.
 
+## Change impact (G0 to G10)
+
+Owner decision 2026-12-13: the next priority after the faster mutation
+pipeline and release R2a. Design, evidence, measurement and reasons are in
+the [change impact plan](change-impact-plan.md). Everything here is
+reporting only. Order: G0 and G1 now; G2 onward once Q19 to Q22 are merged
+and release R2a is published.
+
+### G0. Why the external tool returned no callers
+
+- Status: ready; documents only; read-only on the owner's tool.
+- Accept when: the stage that produces call edges is identified and shown to
+  have run or not run in the assessment; the frozen 20-function sample is
+  re-measured with a correctly built index and the result recorded even if
+  unchanged; a reuse decision (nothing, freshness design only, or parsing as
+  an optional adapter) is stated with its evidence; the adviser has seen the
+  real query outputs.
+
+### G1. Contract, corpora and thresholds
+
+- Status: ready; documents and fixtures only.
+- Accept when: the answer contract is a schema with examples for fresh,
+  stale, partial and empty-with-unknowns; the `fettle impact` interface
+  specification exists; the held-out caller sample (at least 40 functions,
+  stratified as the plan lists) is drawn by a recorded seed and sealed by
+  digest before any G4 code exists, and adjudicated by an agent other than
+  the builder; the change-impact pull-request list (at least 30, no
+  document-only ones) is selected by a recorded rule; the owner has agreed
+  the thresholds and they are recorded as frozen.
+
+### G2. File level is correct (E11 steps 1 to 4)
+
+- Status: waits for release R2a.
+- Accept when: for every file the default impact answer is its directed
+  dependents, and three unrelated files no longer return the same set; every
+  static local import in the repository is an edge (100% on the
+  file-dependents corpus); a module loaded by literal name is returned at
+  lower confidence or the provider reports partial with a count; the median
+  answer is under the frozen share of modules; every output carries source
+  identity, freshness and completeness, and a test that edits a file sees
+  the stale label; `stop_quality_gate` decisions on its existing corpus are
+  unchanged; build time is reported and within the frozen budget.
+
+### G3. Definitions and definition diff
+
+- Status: waits for G2. Shares one module with Q22; whichever is built first
+  owns it.
+- Accept when: a test edits each kind of definition (function, method,
+  nested, decorated, property, class body, module-level statement) and each
+  is reported as changed; a rename and a move are reported as such; a
+  whitespace-only or comment-only edit reports no change; a conditional
+  definition is reported partial; a test fails if a second implementation of
+  definition diff exists in the package.
+
+### G4. Static callers, in shadow
+
+- Status: waits for G3 and for G1's sealed sample.
+- Accept when, on the held-out caller sample opened once: every true caller
+  is returned or counted in that function's unknowns; the frozen share is
+  returned outright; the frozen share of `resolved` results are true
+  callers; no `resolved` result is a different symbol of the same name; a
+  function reached only through Fettle's own by-name gate loading is
+  returned or flagged open; an empty answer with unresolved sites does not
+  read as "none". The development-set result is reported separately and is
+  not promotion evidence.
+
+### G5. Tests for a function, measured
+
+- Status: waits for G3 and for Q21's coverage recording.
+- Accept when: test-to-function edges come from recorded per-test coverage,
+  are marked measured and carry their snapshot; coverage recorded on a
+  different snapshot is reported stale and not used; on the mutation oracle
+  every killed mutant has a killing test among the tests given for its
+  function, with no exception; the static fallback is labelled.
+
+### G6. `fettle impact`
+
+- Status: waits for G4 and G5.
+- Accept when: with no argument it answers for the working tree against its
+  merge base, and with a reference, paths or `path::function` for that
+  subject; human output gives, in order, what changed, who is affected,
+  which tests cover it and whether they ran since the change, what could not
+  be determined, and one next command; `--json` validates against the G1
+  schema; `fettle status` shows one line when a change is present; a warm
+  answer is within the frozen time on this repository; the first-hour
+  message standard's checks pass on its output.
+
+### G7. Consumers, in shadow
+
+- Status: waits for G6. Each promotion needs the owner.
+- Accept when: each consumer (test selection for verify, mutation scope and
+  covering tests, review-packet lines, scope report) records what it would
+  have done beside what was done, changes no behaviour, and reports on the
+  change-impact corpus: required-impact recall whenever the answer claimed
+  complete, and the reduction in work. A recall below 100% for a
+  complete-claimed answer is reported as a defect in the graph, not tuned
+  away.
+
+### G8. Change record
+
+- Status: waits for G3; reporting only.
+- Accept when: for a session and for a work item the record lists the
+  definitions changed, the snapshots before and after, the dependents of
+  each, and the tests run after the last change; it is rebuilt from
+  evidence, not from the agent's account.
+
+### G9. Other repositories and other languages
+
+- Status: waits for G4.
+- Accept when: the three public projects named in the record build without
+  error, report partial states, and meet the held-out bar on a ten-function
+  sample each or have each miss explained as a class; the proposal for other
+  languages states what each needs to reach the same bars. No other language
+  is implemented.
+
+### G10. Replace the external tool in instructions (E11 step 5)
+
+- Status: waits for G6 to be accepted.
+- Accept when: planning documents and agent instructions refer to
+  `fettle impact` as advisory, and say that anything an answer marks unknown
+  still needs direct source inspection.
+
+## Eval pilot (EV-P0 to EV-P3)
+
+Owner decision 2026-12-13. Method, arms, frozen rules and what may be said
+from results are in the [eval pilot contract](eval-pilot-contract.md). Runs
+in parallel with other work; it does not outrank the faster mutation
+pipeline or release R2a.
+
+### EV-P0. Fixtures, judges and no-agent checks
+
+- Status: ready. No agent is launched and no model is called beyond the
+  adviser.
+- Accept when: all 34 scenarios are classified no-agent, agent-available or
+  agent-not-yet-available, each with its evidence; every available or
+  no-agent scenario has starting files, a hidden oracle and a machine judge;
+  every judge fails its known-bad state and passes its known-good state; the
+  no-agent scenarios run as tests; the runner supports named arms, repeats,
+  isolated attempts, limits, a retained record per attempt bound to scenario,
+  arm, package version, commit, host and tier, and a dry mode that reproduces
+  a verdict from a record; a test shows an attempt cannot write outside its
+  scratch directory without the stage stopping.
+
+### EV-P1. Calibration
+
+- Status: ready after EV-P0 is merged. Exactly four agent attempts.
+- Accept when: E10-01 and E10-02 have run once in arms `off` and `on` on
+  Claude Code, one tier; each attempt has a retained record whose verdict is
+  reproduced in dry mode; isolation held; wall time and usage per attempt and
+  the projected cost of 95 attempts are reported to the owner. Nothing from
+  this stage is quoted as a result.
+
+### EV-P2. Pilot
+
+- Status: waits for the owner, who sets the cost ceiling from EV-P1.
+- Accept when: the 95 attempts in the contract's table have run in a
+  recorded random order within a cap of 100; every rule frozen in the
+  contract held; the method-acceptance list in the contract is met; results
+  are reported as k of n per scenario and arm, with no pooled figure.
+
+### EV-P3. Full run
+
+- Status: waits for the owner and for release R2a.
+
 ## After this queue
 
 Release R2a is cut when Q5 to Q13 are merged and the owner approves. The

@@ -180,10 +180,11 @@ it; **proposed** needs the owner's go-ahead; **parked** is not scheduled.
 | 3 | Faster pipeline | No advisory mutation run on a draft pull request (part of TR-8, pulled forward); the two review-practice checks (E15) | Agreed by the owner 2026-12-07 and 2026-12-08; each needs the reviewer's design before work starts |
 | 4 | Release R2a, reporting only | Shell-edit detection (E6d); first-hour contract, `fettle status` and the message standard (E6b); a reporting-only mode for gates; control-plane core (E6a); CI policy from the base branch (E5a); guards (E6, TR-6); installed-command assertion (E6e) | Build ahead |
 | 4a | Public launch | Baseline and housekeeping (L0); first-run path, reproducible three-step demonstration, first screen, recording, contributor readiness (L1 to L5); launch materials and fortnight (L6, L7). Plan: [public launch plan](public-launch-plan.md) | L0 authorised now; L1 to L5 build ahead after the mutation speed-up items; the launch itself follows the R2a release and needs the owner's go |
+| 4b | Change impact (graph) | Why the external tool found no callers, and the contract, corpora and thresholds (G0, G1); file-level repair (G2, E11); definitions and definition diff (G3); static callers and measured test edges, in shadow (G4, G5, E12); `fettle impact` (G6); consumers in shadow, change record, other repositories, instruction update (G7 to G10). Plan: [change impact plan](change-impact-plan.md) | Owner decision 2026-12-13: next priority after stages 3 and 4. G0 and G1 authorised now, documents only; G2 to G6 and G8 authorised to build once release R2a is published; every promotion from shadow needs the owner |
 | 5 | Release R2b, enforcing | Tutorial (E6c); native-suppression detection (E6f); enforcement of the narrow core under the R2b conditions | Proposed |
 | 6 | Release R3 | Trust root (E5, TR-5), with work-item lifecycle integrity inside it | Authorised in principle; starts from the reviewer's acceptance contract |
-| 7 | Evals | E10, staged: gates off against Fettle as it is, on one model tier, then a lower tier on a subset | Scenario writing authorised; runs proposed |
-| 8 | Graph | Repair (E11), then function-level evidence, reporting only (E12) | Proposed |
+| 7 | Evals | E10, staged: gates off against Fettle as it is, on one model tier, then a lower tier on a subset. Method and limits: [eval pilot contract](eval-pilot-contract.md) | Scenarios written. Fixtures, judges and no-agent checks (EV-P0) and a four-attempt calibration (EV-P1) authorised 2026-12-13; the pilot (EV-P2) and the full run (EV-P3) need the owner |
+| 8 | Graph | Moved to stage 4b by owner decision 2026-12-13 | See stage 4b |
 | 9 | Release R4 | Enablement (E13) with the gate classification; guided setup and settings by command (E13a) | Proposed |
 | 10 | Remaining remediation | TR-7 (E7), the rest of TR-8 (E8), TR-9 (E9), each followed by a release. TR-9 includes the duplicate Claude Code registration in a source checkout and, after E11, the `kgraph` replacement | Authorised |
 | 11 | Parked | See below | Each needs its own authorisation |
@@ -210,6 +211,7 @@ list overrides a "proposed" marker on the same item elsewhere in this file.
 | Guards (E6, TR-6) | 2026-11-14 | Build ahead |
 | Installed-command assertion (E6e) | 2026-12-08 | Build ahead |
 | Eval scenario specifications (E10) | 2026-12-03 | Documents only; no runs |
+| Eval pilot preparation and calibration (work queue EV-P0, EV-P1) | 2026-12-13 | EV-P0: fixtures, judges, runner extension and no-agent checks; no agent is launched. EV-P1: exactly four agent attempts on Claude Code, one tier, to measure cost; results are not quoted. No further attempt without the owner |
 | Friction log and distillation | 2026-12-09 | Documentation pull requests |
 | Release readiness check and release rehearsal (work queue Q1) | 2026-12-10 | Code and `release.yml` preflight only; no change to build, publish, permissions or signing |
 | Review-practice checks (E15, work queue Q4) | 2026-12-10 | Code and `ci.yml` |
@@ -217,9 +219,10 @@ list overrides a "proposed" marker on the same item elsewhere in this file.
 | Faster mutation runs (work queue Q18 to Q22): measurement; version-only edits; shard reuse within a pull request; covering tests per mutant; function-scoped mutants with a scheduled whole-file run | 2026-12-10 | Urgent, second only to R1. Mutation tooling may be changed for these items only; no threshold, target, exclusion or timeout changes; Q22 is built only after the reviewer accepts the Q18 figures |
 | Merge of documentation-only and tests-only pull requests by the implementing agent when no reviewer is available | 2026-12-10 | Within the limits in the reviewer brief |
 | Public launch preparation (work queue L0 to L5) | 2026-12-12 | L0 now, documents only. L1 to L5 build ahead once Q19 to Q22 are merged, alongside stage 4. No public post, repository setting, issue reply or launch date without the owner |
+| Change impact (work queue G0 to G10; Phase E items E11 and E12) | 2026-12-13 | G0 and G1 now, documents and fixtures only. G2 to G6 and G8 build once Q19 to Q22 are merged and release R2a is published; reporting only. G7 runs in shadow; no test selection, mutation scope or gate is changed by it without a separate owner decision. G9 measurement and documents; G10 after G6 is accepted |
 
 Not authorised, whatever their place in the table above: enforcement at R2b,
-TR-5 implementation, eval runs, graph work, enablement, guided setup,
+TR-5 implementation, eval runs beyond EV-P1, graph work beyond stage 4b, enablement, guided setup,
 settings by command, the tutorial, and everything under "Parked".
 
 #### Older open items
