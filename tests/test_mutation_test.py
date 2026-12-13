@@ -2209,6 +2209,30 @@ def test_q22_unparseable_head_widens_instead_of_omitting_scope(tmp_path):
     ]
 
 
+def test_q22_symlinked_head_never_reads_outside_repository(tmp_path):
+    base = _q22_scope_repository(tmp_path, "def changed():\n    return 1\n")
+    outside = tmp_path.parent / f"{tmp_path.name}-outside.py"
+    outside.write_text("def secret():\n    return 'outside'\n")
+    (tmp_path / "src/app.py").unlink()
+    (tmp_path / "src/app.py").symlink_to(outside)
+
+    result = _select_changed_mutation_scope(str(tmp_path), base, ["src/app.py"])
+
+    assert result["status"] == "unknown"
+    assert result["passed"] is False
+    assert result["message"] == "Changed mutation path is unsafe: src/app.py"
+
+
+def test_q22_path_escape_is_recorded_without_reading_target(tmp_path):
+    base = _q22_scope_repository(tmp_path, "def changed():\n    return 1\n")
+
+    result = _select_changed_mutation_scope(str(tmp_path), base, ["../outside.py"])
+
+    assert result["status"] == "unknown"
+    assert result["passed"] is False
+    assert result["message"] == "Changed mutation path is unsafe: ../outside.py"
+
+
 def test_q22_nested_definition_inside_control_flow_selects_innermost_range(tmp_path):
     base = _q22_scope_repository(
         tmp_path,
