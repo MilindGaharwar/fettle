@@ -119,7 +119,7 @@ def test_retained_advisory_reuse_validator_proves_docs_only_full_reuse(tmp_path)
     (source / "tests").mkdir()
     (source / "fettle/a.py").write_text("a = 1\n")
     (source / "tests/test_a.py").write_text("import fettle.a\n")
-    (source / "requirements-mutation.txt").write_text("mutmut==2.5.1\n")
+    (source / "requirements-mutation.txt").write_text("mutmut==2.5.1 \\\npytest==9.1.1 \\\n")
     (source / ".fettle.toml").write_text(
         "[mutation]\n"
         "enabled=true\nmode='advisory'\npaths=['fettle/']\nexclude=[]\n"
@@ -148,7 +148,7 @@ def test_retained_advisory_reuse_validator_proves_docs_only_full_reuse(tmp_path)
         "schema_version": "2", "status": "completed", "revision": revision,
         "merge_base": None, "selection": "shard", "files_tested": ["fettle/a.py"],
         "deleted_files": [], "engine_version": "2.5.1",
-        "test_runner": "python -m pytest -x --assert=plain {mapped_tests}",
+        "test_runner": "python -m pytest -p fettle.mutation_timing -x --assert=plain {mapped_tests}",
         "tests_run": ["tests/test_a.py"], "line_ranges": manifest["ranges"],
         "shard_index": 0, "shard_count": 1, "manifest_digest": manifest["digest"],
         "policy_digest": "1" * 64, "source_scope_digest": "2" * 64,
@@ -2002,6 +2002,17 @@ def test_pr_advisory_fanout_needs_real_bounded_admission_gate():
         step["run"] for step in shard["steps"] if step.get("name") == "Install pinned mutation tools"
     )
     assert install == shard_install
+    assert "uv venv --python 3.12.13" in install
+    assert "--require-hashes -r requirements-mutation.txt" in install
+    prepare_setup = next(
+        step["with"]["python-version"] for step in prepare["steps"]
+        if step.get("uses", "").startswith("actions/setup-python@")
+    )
+    shard_setup = next(
+        step["with"]["python-version"] for step in shard["steps"]
+        if step.get("uses", "").startswith("actions/setup-python@")
+    )
+    assert prepare_setup == shard_setup == "3.12.13"
     assert any(
         step.get("run")
         == "uv run --no-sync python .github/scripts/run_full_suite_parallel.py --workers 4"

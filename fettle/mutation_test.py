@@ -63,7 +63,7 @@ _ENV = {
     )),
 }
 _STABILITY_RUNTIME_MS = 35 * 60 * 1000
-_TEST_RUNNER = "python -m pytest -x --assert=plain {mapped_tests}"
+_TEST_RUNNER = "python -m pytest -p fettle.mutation_timing -x --assert=plain {mapped_tests}"
 _MAX_SHOW_BYTES = 50 * 1024 * 1024
 _PARTITION_SCHEMA_VERSION = "1"
 _MUTATION_CACHE_SCHEMA_VERSION = "1"
@@ -3673,6 +3673,26 @@ def _advisory_policy_digest(config: dict) -> str:
     })
 
 
+def _pinned_mutation_tool_versions(requirements: bytes) -> dict[str, str]:
+    """Read tool identity from the digest-bound mutation lock, not the caller environment."""
+    try:
+        text = requirements.decode("utf-8")
+    except UnicodeError as exc:
+        raise ValueError("advisory reuse pinned runtime is not UTF-8") from exc
+    versions: dict[str, str] = {}
+    for line in text.splitlines():
+        match = re.fullmatch(r"(mutmut|pytest)==([^\s\\]+)\s*\\?", line)
+        if not match:
+            continue
+        name, version = match.groups()
+        if name in versions or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+(?:[A-Za-z0-9_.+-]*)?", version):
+            raise ValueError(f"advisory reuse pinned {name} version is malformed or duplicated")
+        versions[name] = version
+    if set(versions) != {"mutmut", "pytest"}:
+        raise ValueError("advisory reuse pinned tool versions are incomplete")
+    return versions
+
+
 def build_advisory_reuse_identity(root: str, manifest: dict, config: dict) -> dict:
     """Bind advisory reuse to every byte that can affect one shard's outcome."""
     root_path = Path(root)
@@ -3700,9 +3720,11 @@ def build_advisory_reuse_identity(root: str, manifest: dict, config: dict) -> di
 
     runtime = root_path / "requirements-mutation.txt"
     try:
-        runtime_digest = hashlib.sha256(runtime.read_bytes()).hexdigest()
+        runtime_bytes = runtime.read_bytes()
+        runtime_digest = hashlib.sha256(runtime_bytes).hexdigest()
     except (OSError, UnicodeError) as exc:
         raise ValueError("advisory reuse pinned runtime is unreadable") from exc
+    tool_versions = _pinned_mutation_tool_versions(runtime_bytes)
     manifest_scope = {
         key: manifest.get(key)
         for key in ("schema_version", "shard_index", "shard_count", "files", "ranges")
@@ -3714,8 +3736,7 @@ def build_advisory_reuse_identity(root: str, manifest: dict, config: dict) -> di
         "requirements_mutation_digest": runtime_digest,
         "tool_versions_digest": _canonical_digest({
             "python": platform.python_version(),
-            "mutmut": importlib.metadata.version("mutmut"),
-            "pytest": importlib.metadata.version("pytest"),
+            **tool_versions,
             "test_runner": _TEST_RUNNER,
         }),
         "policy_digest": _advisory_policy_digest(config),
@@ -4849,26 +4870,42 @@ def _run_mutmut(
 
     started = time.monotonic()
     patch_path: str | None = None
+    timing_path: str | None = None
     try:
         if line_ranges:
             with tempfile.NamedTemporaryFile("w", suffix=".patch", dir=root, delete=False) as patch:
                 patch.write(_patch_for_ranges(root, line_ranges))
                 patch_path = patch.name
+        with tempfile.NamedTemporaryFile(
+            "w", suffix=".jsonl", prefix="fettle-mutation-timing-", dir=root, delete=False,
+        ) as timing_ledger:
+            timing_path = timing_ledger.name
         argv = [
             "mutmut", "run", "--paths-to-mutate=" + ",".join(files),
-            "--runner", "python -m pytest -x --assert=plain " + shlex.join(tests),
+            "--runner", (
+                "python -m pytest -p fettle.mutation_timing -x --assert=plain "
+                + shlex.join(tests)
+            ),
             "--no-progress", "--simple-output",
         ]
         if patch_path:
             argv.extend(["--use-patch-file", patch_path])
-        run = _run(
-            argv,
-            root,
-            timeout,
-        )
+        previous_ledger = _ENV.get("FETTLE_MUTATION_TIMING_LEDGER")
+        _ENV["FETTLE_MUTATION_TIMING_LEDGER"] = timing_path
+        try:
+            run = _run(argv, root, timeout)
+        finally:
+            if previous_ledger is None:
+                _ENV.pop("FETTLE_MUTATION_TIMING_LEDGER", None)
+            else:
+                _ENV["FETTLE_MUTATION_TIMING_LEDGER"] = previous_ledger
     except subprocess.TimeoutExpired:
+        if timing_path:
+            Path(timing_path).unlink(missing_ok=True)
         return _error("tool_error", f"Mutation run timed out after {timeout}s", engine_version=actual)
     except OSError as exc:
+        if timing_path:
+            Path(timing_path).unlink(missing_ok=True)
         return _error("tool_error", f"Cannot execute mutmut: {exc}", engine_version=actual)
     finally:
         if patch_path:
@@ -4876,6 +4913,8 @@ def _run_mutmut(
 
     # mutmut 2.x uses bits 2/4/8 for survivor/timeout/suspicious outcomes.
     if run.returncode < 0 or run.returncode & 1 or run.returncode & ~15:
+        if timing_path:
+            Path(timing_path).unlink(missing_ok=True)
         return _error(
             "tool_error",
             "mutmut run failed",
@@ -4888,14 +4927,21 @@ def _run_mutmut(
         if line_ranges else _collect_results(root, actual, run.returncode)
     )
     if error:
+        if timing_path:
+            Path(timing_path).unlink(missing_ok=True)
         return error
     assert ids is not None
     records, error = _collect_mutant_records(root, ids, test_mapping or tests, files)
     if error:
+        if timing_path:
+            Path(timing_path).unlink(missing_ok=True)
         return {**error, "engine_version": actual, "run_exit_code": run.returncode}
     assert records is not None
 
     non_killed = [record for record in records if record["state"] != "killed"]
+    phase_timing = _mutation_phase_timing(timing_path, ids)
+    if timing_path:
+        Path(timing_path).unlink(missing_ok=True)
     return {
         "status": "completed",
         "engine_version": actual,
@@ -4910,6 +4956,85 @@ def _run_mutmut(
         "survivors": [record["fingerprint"] for record in non_killed if record["state"] == "survived"],
         "stderr": _bounded(run.stderr),
         "duration_ms": round((time.monotonic() - started) * 1000),
+        "phase_timing": phase_timing,
+    }
+
+
+def _mutation_phase_timing(timing_path: str | None, outcomes: dict[str, list[str]]) -> dict:
+    """Associate complete runner records with phases without affecting mutation outcomes."""
+    reason = "mutation runner timing evidence is missing"
+    try:
+        if not timing_path:
+            raise ValueError(reason)
+        lines = Path(timing_path).read_text(encoding="utf-8").splitlines()
+        records = [json.loads(line) for line in lines]
+        if not records:
+            raise ValueError(reason)
+        if any(
+            not isinstance(record, dict)
+            or set(record) != {"schema_version", "invocation_id", "duration_ms", "exit_code"}
+            or record["schema_version"] != "1"
+            or not isinstance(record["invocation_id"], str)
+            or not re.fullmatch(r"[0-9a-f]{32}", record["invocation_id"])
+            or not isinstance(record["duration_ms"], int)
+            or isinstance(record["duration_ms"], bool)
+            or record["duration_ms"] < 0
+            or not isinstance(record["exit_code"], int)
+            or isinstance(record["exit_code"], bool)
+            for record in records
+        ):
+            raise ValueError("mutation runner timing evidence is malformed")
+        invocation_ids = [record["invocation_id"] for record in records]
+        if len(invocation_ids) != len(set(invocation_ids)):
+            raise ValueError("mutation runner timing evidence contains duplicate invocations")
+        baseline, *mutants = records
+        if baseline["exit_code"] != 0:
+            raise ValueError("mutation baseline timing conflicts with its required success outcome")
+        if outcomes["timeout"] or outcomes["suspicious"]:
+            raise ValueError("mutmut cannot safely attribute timeout or suspicious timing")
+        killed = [record for record in mutants if record["exit_code"] == 1]
+        survived = [record for record in mutants if record["exit_code"] == 0]
+        if len(killed) != len(outcomes["killed"]) or len(survived) != len(outcomes["survived"]):
+            raise ValueError("mutation runner timing evidence conflicts with terminal outcomes")
+        if len(killed) + len(survived) != len(mutants):
+            raise ValueError("mutation runner timing evidence contains unsupported exit outcomes")
+        return {
+            "status": "completed",
+            "baseline_ms": baseline["duration_ms"],
+            "killed_mutants": {
+                "count": len(killed), "total_ms": sum(record["duration_ms"] for record in killed),
+            },
+            "survivors": {
+                "count": len(survived),
+                "total_ms": sum(record["duration_ms"] for record in survived),
+            },
+        }
+    except (OSError, UnicodeError, json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+        return {"status": "indeterminate", "reason": str(exc) or reason}
+
+
+def _shard_phase_timing(results: list[dict]) -> dict:
+    """Roll complete module timing into one reporting-only shard summary."""
+    timings = [result.get("phase_timing") for result in results]
+    if any(not isinstance(timing, dict) or timing.get("status") != "completed" for timing in timings):
+        reasons = sorted({
+            str(timing.get("reason", "module timing evidence is missing"))
+            if isinstance(timing, dict) else "module timing evidence is missing"
+            for timing in timings
+            if not isinstance(timing, dict) or timing.get("status") != "completed"
+        })
+        return {"status": "indeterminate", "reasons": reasons}
+    return {
+        "status": "completed",
+        "baseline_ms": sum(timing["baseline_ms"] for timing in timings),
+        "killed_mutants": {
+            "count": sum(timing["killed_mutants"]["count"] for timing in timings),
+            "total_ms": sum(timing["killed_mutants"]["total_ms"] for timing in timings),
+        },
+        "survivors": {
+            "count": sum(timing["survivors"]["count"] for timing in timings),
+            "total_ms": sum(timing["survivors"]["total_ms"] for timing in timings),
+        },
     }
 
 
@@ -4974,6 +5099,7 @@ def _run_shard_modules(root: str, mapping: dict[str, list[str]], line_ranges: li
         "stderr": "\n".join(result.get("stderr", "") for result in results if result.get("stderr")),
         "duration_ms": round((time.monotonic() - started) * 1000),
         "module_runs": module_runs,
+        "phase_timing": _shard_phase_timing(results),
     }
 
 

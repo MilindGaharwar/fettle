@@ -30,7 +30,7 @@ def _report(**changes):
     report = {
         "schema_version": "2", "status": "completed", "selection": "all",
         "revision": "a" * 40, "engine_version": "2.5.1",
-        "test_runner": "python -m pytest -x --assert=plain {mapped_tests}",
+        "test_runner": "python -m pytest -p fettle.mutation_timing -x --assert=plain {mapped_tests}",
         "files_tested": ["src/a.py"], "tests_run": ["tests/test_a.py"],
         "line_ranges": [{"file": "src/a.py", "start": 1, "end": 3}],
         "policy_digest": "b" * 64, "source_scope_digest": "c" * 64,
