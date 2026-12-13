@@ -566,22 +566,25 @@ def _definition_intervals(tree: ast.AST) -> list[dict]:
     """Return lexical identities and complete source intervals for definitions."""
     intervals: list[dict] = []
 
-    def visit(nodes: list[ast.stmt], parents: tuple[str, ...] = ()) -> None:
-        for node in nodes:
-            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                continue
+    def visit(node: ast.AST, parents: tuple[str, ...] = ()) -> None:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             decorators = [item.lineno for item in node.decorator_list]
             start = min([node.lineno, *decorators])
             identity = (*parents, node.name)
+            first_body_line = min((item.lineno for item in node.body), default=node.end_lineno)
             intervals.append({
                 "kind": type(node).__name__,
                 "qualname": ".".join(identity),
                 "start": start,
                 "end": node.end_lineno,
+                "header_end": max(node.lineno, first_body_line - 1),
+                "decorated": bool(node.decorator_list),
             })
-            visit(node.body, identity)
+            parents = identity
+        for child in ast.iter_child_nodes(node):
+            visit(child, parents)
 
-    visit(getattr(tree, "body", []))
+    visit(tree)
     return intervals
 
 
@@ -594,6 +597,41 @@ def _smallest_definition(intervals: list[dict], lines: set[int]) -> dict | None:
     if not matches:
         return None
     return min(matches, key=lambda item: (item["end"] - item["start"], -item["start"]))
+
+
+def _intersecting_definitions(intervals: list[dict], lines: set[int]) -> list[dict]:
+    """Return innermost definitions touched by at least one changed line."""
+    matches = [
+        item for item in intervals
+        if any(item["start"] <= line <= item["end"] for line in lines)
+    ]
+    return [
+        item for item in matches
+        if not any(
+            other is not item
+            and item["start"] <= other["start"] <= other["end"] <= item["end"]
+            and any(other["start"] <= line <= other["end"] for line in lines)
+            for other in matches
+        )
+    ]
+
+
+def _module_statement_lines(tree: ast.Module) -> set[int]:
+    """Return physical lines owned by top-level statements, excluding definitions."""
+    lines: set[int] = set()
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        lines.update(range(node.lineno, node.end_lineno + 1))
+    return lines
+
+
+def _definition_is_import_time(definition: dict, changed_lines: set[int]) -> bool:
+    """Identify decorator or header changes that execute while defining an object."""
+    return any(
+        definition["start"] <= line <= definition["header_end"]
+        for line in changed_lines
+    )
 
 
 def _zero_context_hunks(diff: str) -> list[tuple[set[int], set[int]]]:
@@ -640,12 +678,14 @@ def _select_changed_mutation_scope(root: str, merge_base: str, files: list[str])
             selected.append(_whole_file_scope(file, head_source, "missing_base_blob"))
             continue
         try:
-            head_definitions = _definition_intervals(ast.parse(head_source, filename=file))
+            head_tree = ast.parse(head_source, filename=file)
+            head_definitions = _definition_intervals(head_tree)
         except SyntaxError:
             selected.append(_whole_file_scope(file, head_source, "unparseable_head"))
             continue
         try:
-            base_definitions = _definition_intervals(ast.parse(base_source, filename=file))
+            base_tree = ast.parse(base_source, filename=file)
+            base_definitions = _definition_intervals(base_tree)
         except SyntaxError:
             selected.append(_whole_file_scope(file, head_source, "unparseable_base"))
             continue
@@ -664,6 +704,7 @@ def _select_changed_mutation_scope(root: str, merge_base: str, files: list[str])
 
         ranges: set[tuple[int, int]] = set()
         import_lines: set[int] = set()
+        import_definitions: set[tuple[int, int]] = set()
         fallback_reason = None
         for old_lines, new_lines in _zero_context_hunks(diff.stdout):
             if old_lines and not new_lines:
@@ -684,12 +725,20 @@ def _select_changed_mutation_scope(root: str, merge_base: str, files: list[str])
                     fallback_reason = "unmatched_definition"
                     break
                 ranges.add((head_definition["start"], head_definition["end"]))
+                if _definition_is_import_time(head_definition, new_lines):
+                    import_definitions.add((head_definition["start"], head_definition["end"]))
                 continue
             if new_lines:
-                if head_definition is None:
-                    import_lines.update(new_lines)
-                else:
-                    ranges.add((head_definition["start"], head_definition["end"]))
+                added_definitions = _intersecting_definitions(head_definitions, new_lines)
+                for definition in added_definitions:
+                    ranges.add((definition["start"], definition["end"]))
+                    if _definition_is_import_time(definition, new_lines):
+                        import_definitions.add((definition["start"], definition["end"]))
+                covered = {
+                    line for line in new_lines
+                    if any(item["start"] <= line <= item["end"] for item in added_definitions)
+                }
+                import_lines.update((new_lines - covered) & _module_statement_lines(head_tree))
 
         if fallback_reason:
             selected.append(_whole_file_scope(file, head_source, fallback_reason))
@@ -703,10 +752,15 @@ def _select_changed_mutation_scope(root: str, merge_base: str, files: list[str])
             "file": file,
             "mode": "changed_definitions",
             "ranges": normalized,
-            "import_time_ranges": [
+            "import_time_ranges": (
+                [
+                    {"file": file, "start": start, "end": end}
+                    for start, end in sorted(import_definitions)
+                ] + [
                 {"file": file, "start": line, "end": line}
                 for line in sorted(import_lines)
-            ],
+                ]
+            ),
             "fallback_reason": None,
         })
     return {"status": "completed", "files": selected, "deleted": deleted}
