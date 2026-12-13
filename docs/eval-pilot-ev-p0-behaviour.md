@@ -1,7 +1,9 @@
 # EV-P0 behaviour table
 
 The authoritative classification and executable fixture contract are in
-`evals/pilot/scenarios.json`. The table has one row for every E10 scenario and
+`evals/pilot/scenarios.json`. The repository-only static attempt harness is
+`evals/pilot/runner.py`; it accepts only an injected launcher and does not
+contain a live host adapter. The table has one row for every E10 scenario and
 records the owning shipped mechanism or the work-queue item that must deliver
 it. `tests/test_eval_pilot_fixtures.py` proves each usable judge with distinct
 known-good and known-bad final bytes. It also executes every `no-agent` case as
