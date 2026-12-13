@@ -4515,17 +4515,17 @@ def test_shard_failure_retains_completed_and_failed_module_timing(tmp_path):
 
 
 def test_fatal_run_exit_is_bounded_tool_error():
-    with patch("fettle.mutation_test.subprocess.run", side_effect=[_proc(out="mutmut version 2.5.1\n"), _proc(1, err="x" * 5000)]):
+    with patch("fettle.mutation_test._run", side_effect=[_proc(out="mutmut version 2.5.1\n"), _proc(1, err="x" * 5000)]):
         result = _run_mutmut(".", ["src/app.py"], ["tests/test_app.py"], 600)
     assert result["status"] == "tool_error"
     assert len(result["stderr"]) == 2000
 
 
 def test_wrong_version_and_parser_drift_cannot_pass():
-    with patch("fettle.mutation_test.subprocess.run", return_value=_proc(out="mutmut version 3.0.0\n")):
+    with patch("fettle.mutation_test._run", return_value=_proc(out="mutmut version 3.0.0\n")):
         wrong = _run_mutmut(".", ["src/app.py"], ["tests/test_app.py"], 600)
     calls = [_proc(out="mutmut version 2.5.1\n"), _proc(), _proc(), _proc(out="bad")]
-    with patch("fettle.mutation_test.subprocess.run", side_effect=calls):
+    with patch("fettle.mutation_test._run", side_effect=calls):
         drift = _run_mutmut(".", ["src/app.py"], ["tests/test_app.py"], 600)
     assert wrong["status"] == "tool_error"
     assert drift["status"] == "unknown"
