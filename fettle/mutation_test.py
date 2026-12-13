@@ -5755,6 +5755,7 @@ def aggregate_shards(
     preflight: dict | None = None,
     calibration_id: str | None = None,
     advisory: bool = False,
+    scope_digest: str | None = None,
 ) -> dict:
     """Combine only complete, equivalent shards that exactly cover full scope."""
     if shard_count < 1:
@@ -5771,6 +5772,8 @@ def aggregate_shards(
                 "unknown",
                 "Advisory aggregation requires manifests without qualification evidence",
             )
+        if scope_digest is not None and not re.fullmatch(r"[0-9a-f]{64}", scope_digest):
+            return _error("unknown", "Advisory scope digest is malformed")
         if (
             not isinstance(manifests, list)
             or len(manifests) != shard_count
@@ -5848,6 +5851,8 @@ def aggregate_shards(
                 return _error("unknown", f"Shard {index} scope differs from its advisory manifest")
             if report.get("manifest_digest") != manifest.get("digest"):
                 return _error("unknown", f"Shard {index} manifest digest differs from advisory scope")
+            if scope_digest is not None and report.get("scope_digest") != scope_digest:
+                return _error("unknown", f"Shard {index} scope digest differs from advisory scope")
             provenance = report.get("reuse_provenance")
             if provenance is not None:
                 try:
@@ -6811,6 +6816,7 @@ def main() -> int:
     parser.add_argument("--aggregate", metavar="DIRECTORY", help="Aggregate reports; requires --shard-count")
     parser.add_argument("--aggregate-d4", metavar="DIRECTORY", help="Aggregate exactly 256 fresh same-run D4 reports (attempt 1 or one bounded rerun)")
     parser.add_argument("--aggregate-scope", metavar="DIRECTORY", help="Digest-bound manifests defining aggregate scope")
+    parser.add_argument("--aggregate-scope-record", metavar="PATH", help="Digest-bound Q22 aggregate scope record")
     parser.add_argument("--aggregate-advisory", action="store_true", help="Validate a manifest-bound advisory aggregate")
     parser.add_argument("--advisory-execution", action="store_true", help="Bind one shard for advisory-only result reuse")
     parser.add_argument("--aggregate-preflight-evidence", help="Retained preflight that binds a qualification aggregate")
@@ -7275,15 +7281,18 @@ def main() -> int:
             try:
                 if args.aggregate_advisory and (
                     not args.aggregate_scope
+                    or not args.aggregate_scope_record
                     or args.aggregate_preflight_evidence
                     or args.calibration_id
                 ):
                     raise ValueError(
-                        "--aggregate-advisory requires --aggregate-scope and rejects "
-                        "--aggregate-preflight-evidence and --calibration-id"
+                        "--aggregate-advisory requires --aggregate-scope and "
+                        "--aggregate-scope-record and rejects --aggregate-preflight-evidence "
+                        "and --calibration-id"
                     )
                 reports = [json.loads(path.read_text()) for path in report_paths]
                 manifests = None
+                mutation_pr_scope = None
                 retained_preflight = None
                 if args.aggregate_scope:
                     manifests = [
@@ -7294,7 +7303,17 @@ def main() -> int:
                     if len(manifests) != args.shard_count:
                         raise ValueError("aggregate scope manifests are incomplete")
                     paths = sorted({file for manifest in manifests for file in manifest["files"]})
-                    if args.aggregate_preflight_evidence or args.aggregate_advisory:
+                    if args.aggregate_advisory:
+                        mutation_pr_scope = load_mutation_pr_scope(
+                            Path(args.aggregate_scope_record), manifests,
+                        )
+                        if mutation_pr_scope["head"] != _revision(args.root):
+                            raise ValueError("Q22 aggregate scope head is stale")
+                        expected = sorted({
+                            item["file"] for entry in mutation_pr_scope["files"]
+                            for item in entry["ranges"]
+                        })
+                    elif args.aggregate_preflight_evidence or args.aggregate_advisory:
                         aggregate_excluded = [
                             *excluded,
                             *(mutation.get("advisory_exclude", []) if args.aggregate_advisory else []),
@@ -7346,6 +7365,7 @@ def main() -> int:
                     args.shard_count, threshold,
                     mutation["test_mappings"], mutation, manifests, retained_preflight,
                     args.calibration_id, advisory=args.aggregate_advisory,
+                    scope_digest=(mutation_pr_scope or {}).get("digest"),
                 )
     else:
         if args.manifest_scope:

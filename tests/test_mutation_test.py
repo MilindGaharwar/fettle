@@ -3372,7 +3372,7 @@ def test_advisory_aggregate_cli_requires_scope_without_qualification_inputs(
     assert main() == 2
     report = json.loads(capsys.readouterr().out)
     assert report["passed"] is False
-    assert "--aggregate-advisory requires --aggregate-scope" in report["message"]
+    assert "--aggregate-advisory requires --aggregate-scope and --aggregate-scope-record" in report["message"]
 
 
 def test_manifest_scope_supplies_complete_changed_file_set(tmp_path, monkeypatch, capsys):

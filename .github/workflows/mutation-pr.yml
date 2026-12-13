@@ -405,7 +405,8 @@ jobs:
                 --aggregate mutation-pr-reports \
                 --aggregate-advisory \
                 --aggregate-scope mutation-pr-source/mutation-changed-manifests \
-              --shard-count "$SHARD_COUNT" --json > mutation-report.json.tmp
+                --aggregate-scope-record mutation-pr-source/mutation-changed-manifests/mutation-pr-scope.json \
+                --shard-count "$SHARD_COUNT" --json > mutation-report.json.tmp
               status=$?
               set -e
               if python -c 'import json; value=json.load(open("mutation-report.json.tmp")); assert isinstance(value,dict)' 2>/dev/null; then
