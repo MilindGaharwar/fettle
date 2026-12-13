@@ -4,13 +4,18 @@ Kept current by the implementing agent in every pull request it opens. It
 tells a reviewer or a new session what waits and in what order. No private
 paths. The format is fixed by the [operating model](../operating-model.md).
 
-Last updated: 2026-12-12, during Q19 shallow-history and process-check repair.
+Last updated: 2026-12-13, while bringing reviewed Q19 up to current main.
 
 ## Merged recently
 
 - Q18 five-pull-request mutation evidence merged through PR #97 at `d8402d4`;
   main tree `71ac56c` exactly matches its reviewed documentation tree. Missing
   changed-function counts and phase timing remain non-pass, so Q22 is blocked.
+- Q14's 34 unrun eval scenario specifications merged through docs-only PR #100
+  at `f641a9f`; its reviewed and merged tree is `3983f0e`.
+- The advisory graph assessment merged through docs-only PR #101 at `01a955a`;
+  its reviewed and merged tree is `145f783`. It ends `PREPARATION READY`; the
+  graph-direction patch remains held.
 - Q1 release-readiness and dated release content are merged on `main` at
   `a93f902`. Exact-commit CI and rehearsal passed; rehearsal preflight measured
   `13m05s`.
@@ -54,10 +59,13 @@ Last updated: 2026-12-12, during Q19 shallow-history and process-check repair.
   depth-one suite with 5,714 tests and 23 skips in 14m26s. After that result was
   recorded, documentation-bearing successor `05053cc`, tree `9586d69`, passed
   its exact shallow suite with 5,703 tests and 34 skips in 14m07s and its
-  ordinary repository suite with 5,714 tests and 23 skips in 12m26s. This final
-  evidence record changes the tree once more, so both authoritative suites must
-  pass on the resulting frozen tree before readiness. No successor push is
-  permitted before those gates and external review.
+  ordinary repository suite with 5,714 tests and 23 skips in 12m26s. Frozen
+  successor `7e48dbe`, tree `78d63f9`, then passed both authoritative suites:
+  the exact shallow clone passed 5,714 tests with 23 skips in 14m21s and the
+  ordinary repository suite passed 5,714 tests with 23 skips in 12m31s. The
+  external reviewer passed that exact tree, and commit `7e48dbe` was pushed to
+  PR #98. Current main moved only through documentation; its merge and fresh
+  hosted checks are in progress.
   Earlier exact-head CI run `48928236508` exposed
   that the real `888af8a` and `ea9cac7` replay tests cannot run from the default
   shallow checkout. The owner returned that correction: default tests must use
@@ -73,8 +81,7 @@ Last updated: 2026-12-12, during Q19 shallow-history and process-check repair.
   with 5,702 passes, 34 skips, and one false topology-test failure; that test now
   parses the coverage job structurally. The three-attempt limit applied to that
   tree; the hosted failure above is evidence for a new successor tree, not a
-  rerun. No further push is permitted before fresh exact-tree evidence and an
-  external pass.
+  rerun.
 - Q20 same-pull-request passing-shard reuse remains local on branch
   `q20/pr-shard-reuse`, commit `43a90f278e41354e49a03d7a6c74ec3aca292dae`,
   tree `28aeedaeee0a680cfde68bc3c87275cbd444513a`, stacked on the
@@ -122,7 +129,7 @@ Last updated: 2026-12-12, during Q19 shallow-history and process-check repair.
 
 ## Next three items
 
-Finish Q19's shallow-history/process-check correction and announce it as
-PRE-REVIEW READY; update PR #98 only after the owner relays an external exact-tree
-pass. Build the authorised release/rehearsal parity repair while Q19 waits. Then
-restack Q20 and Q21 in order; keep Q22 blocked pending accepted Q18 figures.
+Watch Q19 PR #98 to terminal and leave its merge to the reviewer. Submit the
+release/rehearsal parity repair only after its exact-tree external pass. After
+Q19 merges, restack Q20 and regenerate its evidence; keep Q22 blocked pending
+accepted Q18 figures, then advance Q21 in queue order.
