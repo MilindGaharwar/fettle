@@ -38,6 +38,7 @@ from fettle.mutation_test import (
     aggregate_capacity_validation_shards,
     _get_all_py_files,
     _get_changed_py_files,
+    _select_changed_mutation_scope,
     _find_replacement,
     _parse_result_ids,
     _collect_range_results,
@@ -2098,6 +2099,112 @@ def test_merge_base_failure_is_unknown():
         result = _get_changed_py_files(".", ["src/"], "missing")
     assert result["status"] == "unknown"
     assert result["passed"] is False
+
+
+def _q22_scope_repository(tmp_path: Path, source: str) -> str:
+    """Create a two-revision repository for changed-range contract tests."""
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(
+        ["git", "config", "user.email", "test@example.invalid"],
+        cwd=tmp_path,
+        check=True,
+    )
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=tmp_path, check=True)
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src/app.py").write_text(source)
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "base"], cwd=tmp_path, check=True)
+    return subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+
+def _q22_commit_head(tmp_path: Path, source: str) -> None:
+    (tmp_path / "src/app.py").write_text(source)
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "head"], cwd=tmp_path, check=True)
+
+
+def test_q22_replacement_selects_only_uniquely_paired_definition(tmp_path):
+    base = _q22_scope_repository(
+        tmp_path,
+        "VALUE = 1\n\ndef changed():\n    return 1\n\ndef untouched():\n    return 2\n",
+    )
+    _q22_commit_head(
+        tmp_path,
+        "VALUE = 1\n\ndef changed():\n    return 3\n\ndef untouched():\n    return 2\n",
+    )
+
+    result = _select_changed_mutation_scope(str(tmp_path), base, ["src/app.py"])
+
+    assert result == {
+        "status": "completed",
+        "files": [{
+            "file": "src/app.py",
+            "mode": "changed_definitions",
+            "ranges": [{"file": "src/app.py", "start": 3, "end": 4}],
+            "import_time_ranges": [],
+            "fallback_reason": None,
+        }],
+        "deleted": [],
+    }
+
+
+def test_q22_deletion_only_hunk_widens_affected_file(tmp_path):
+    base = _q22_scope_repository(
+        tmp_path,
+        "def changed():\n    marker = 1\n    return 1\n\ndef untouched():\n    return 2\n",
+    )
+    _q22_commit_head(
+        tmp_path,
+        "def changed():\n    return 1\n\ndef untouched():\n    return 2\n",
+    )
+
+    result = _select_changed_mutation_scope(str(tmp_path), base, ["src/app.py"])
+
+    assert result["files"] == [{
+        "file": "src/app.py",
+        "mode": "whole_file_fallback",
+        "ranges": [{"file": "src/app.py", "start": 1, "end": 5}],
+        "import_time_ranges": [{"file": "src/app.py", "start": 1, "end": 5}],
+        "fallback_reason": "deletion_only_hunk",
+    }]
+
+
+def test_q22_definition_rename_widens_affected_file(tmp_path):
+    base = _q22_scope_repository(
+        tmp_path,
+        "def before():\n    return 1\n\ndef untouched():\n    return 2\n",
+    )
+    _q22_commit_head(
+        tmp_path,
+        "def after():\n    return 1\n\ndef untouched():\n    return 2\n",
+    )
+
+    result = _select_changed_mutation_scope(str(tmp_path), base, ["src/app.py"])
+
+    assert result["files"][0]["mode"] == "whole_file_fallback"
+    assert result["files"][0]["fallback_reason"] == "unmatched_definition"
+    assert result["files"][0]["ranges"] == [
+        {"file": "src/app.py", "start": 1, "end": 5},
+    ]
+
+
+def test_q22_unparseable_head_widens_instead_of_omitting_scope(tmp_path):
+    base = _q22_scope_repository(tmp_path, "def changed():\n    return 1\n")
+    _q22_commit_head(tmp_path, "def changed(:\n    return 2\n")
+
+    result = _select_changed_mutation_scope(str(tmp_path), base, ["src/app.py"])
+
+    assert result["files"][0]["mode"] == "whole_file_fallback"
+    assert result["files"][0]["fallback_reason"] == "unparseable_head"
+    assert result["files"][0]["ranges"] == [
+        {"file": "src/app.py", "start": 1, "end": 2},
+    ]
 
 
 def test_changed_selection_records_root_pyproject_rename(tmp_path):
