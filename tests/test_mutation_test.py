@@ -6065,6 +6065,37 @@ def test_aggregate_shards_rejects_manifest_linkage_mismatch(tmp_path, change, me
     assert message in result["message"]
 
 
+def test_q22_advisory_aggregate_rejects_report_scope_digest_mismatch(tmp_path):
+    (tmp_path / "fettle").mkdir()
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "fettle/a.py").write_text("a")
+    (tmp_path / "fettle/b.py").write_text("b")
+    (tmp_path / "tests/test_a.py").write_text("import fettle.a\n")
+    (tmp_path / "tests/test_b.py").write_text("import fettle.b\n")
+    scope_digest = "8" * 64
+    reports = [
+        _shard_report(0, ["fettle/a.py"], scope_digest=scope_digest),
+        _shard_report(1, ["fettle/b.py"], scope_digest="9" * 64),
+    ]
+    manifests = [
+        {
+            "shard_index": index, "shard_count": 2, "revision": "a" * 40,
+            "digest": report["manifest_digest"], "files": report["files_tested"],
+            "ranges": report["line_ranges"],
+        }
+        for index, report in enumerate(reports)
+    ]
+
+    with patch("fettle.mutation_test._revision", return_value="a" * 40):
+        result = aggregate_shards(
+            str(tmp_path), reports, ["fettle/a.py", "fettle/b.py"], [], 2, 70,
+            manifests=manifests, advisory=True, scope_digest=scope_digest,
+        )
+
+    assert result["status"] == "unknown"
+    assert result["message"] == "Shard 1 scope digest differs from advisory scope"
+
+
 def test_shard_attempt_selection_replaces_timeout_with_completed_replay():
     timeout = {
         "status": "tool_error", "shard_index": 0, "shard_count": 2,
