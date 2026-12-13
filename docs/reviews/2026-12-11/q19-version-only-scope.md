@@ -24,9 +24,21 @@ change uses the existing full configured scope.
   even if configuration excludes the package module. Every false, indeterminate,
   renamed, copied, extra, or deleted result takes the stable configured
   full-scope path.
-- The hosted repository-suite and coverage checkouts now fetch full history so
-  the real-commit replays are available. No shard topology, exclusion,
-  threshold, timeout, reuse, aggregate, D4, or configuration behavior changes.
+- Default classifier tests construct their own temporary Git repositories and
+  require no checkout-external objects. All real commit IDs live in one
+  designated replay module. Ordinary suites skip that module when objects are
+  absent; exactly one named required CI job fetches full history and sets the
+  environment that converts missing objects to failure.
+- A second required job clones the immutable event commit through `file://` at
+  depth one, asserts that the clone is shallow and at the exact SHA, and runs the
+  full suite with empty HOME, isolated cache, and isolated Fettle state. It
+  carries the runner's explicit Cargo and rustup homes so the preinstalled
+  toolchain remains executable without exposing user or Fettle state, and uses
+  shell-native elapsed timing.
+- A literal `pyproject.toml`-only project-version edit is also zero scope. The
+  paired exception remains strict: if `fettle/__init__.py` changes too, both
+  literal versions must agree and exact UTF-8 bytes outside both tokens must
+  match. Module-only and mixed changes remain full scope.
 
 ## Blind attacks and expected decisions
 
@@ -168,16 +180,102 @@ change uses the existing full configured scope.
     `fetch-depth: 0`; lint, packaging, release, mutation, thresholds, and
     timeouts are unchanged. The two tests were reproduced failing in a local
     depth-one clone before this correction.
+12. **Owner return:** ordinary full-suite callers still depended on historical
+    objects, including shallow release and rehearsal build jobs. **Accepted and
+    replaced.** Synthetic repositories now prove ordinary classifier behavior;
+    real incidents moved to one optional-by-default module, required by exactly
+    one named full-history CI job. The `test`, `coverage`, and `release-preflight`
+    jobs no longer fetch full history. A new required job independently runs the
+    full suite from a genuine depth-one exact-SHA clone with empty HOME and
+    isolated state/cache.
+13. **Owner return:** pyproject-only literal version edits still selected all
+    configured shards. **Accepted and repaired.** Selection records ordinary
+    modification of root `pyproject.toml`; only an exact literal project-version
+    change with no Python change can now take zero scope. Rename/copy/add/delete,
+    formatting, comments, dependencies, malformed TOML, module-only edits, and
+    all mixed edits remain full scope.
+14. **Blind pre-mortem:** local clones may ignore `--depth`, a replay job may
+    silently skip, and `__init__.py`-only could accidentally inherit the new
+    exception. **Accepted.** CI clones over `file://`, asserts Git's shallow bit
+    and exact SHA, required replay mode turns missing objects into failure, and
+    an explicit module-only test requires all configured shards.
+15. **Failed evidence commands:** the first focused run found uncommitted
+    synthetic heads, a missing mocked selection field, a second full-history
+    checkout, and an over-broad text regex. The first complete module run then
+    found undersized shard fixtures and stale topology assertions; a second run
+    found two remaining stale literals. None is counted as pass evidence. The
+    corrected affected-module run passes 610 tests with 3 skipped.
+16. **Depth-one attempt 1:** 5,707 passed, 26 skipped, and 4 failed in 12m42s.
+    Two failures came from launching pytest through an editable interpreter
+    owned by the source worktree, so checkout identity was wrong; two Rust
+    checks could not see the HOME-managed compiler after HOME isolation. This
+    is a non-pass and not evidence for the workflow.
+17. **Depth-one attempt 2:** the command changed into the clone but still
+    borrowed the source worktree's editable interpreter and supplied malformed
+    PATH/tool ownership. It produced 34 failures and is a non-pass. Diagnosis
+    exposed a workflow defect: unlike the ordinary test job, the new shallow
+    job installed dependencies but did not install Fettle, so subprocess tests
+    that change working directory could not import the candidate. A workflow
+    contract was first shown failing, then the job gained the same editable
+    candidate install used by the ordinary test job. The final attempt uses a
+    fresh Python 3.12 virtual environment inside the isolated root.
+18. **Depth-one attempt 3:** 5,702 passed, 34 skipped, and 1 failed in 13m51s,
+    within the 15-minute budget. The sole failure was an existing CI test that
+    extracted the coverage job by slicing text from `coverage:` through
+    `windows-bridge:`. The two new jobs now occupy that interval, so the test
+    falsely attributed the shallow job's editable install to coverage. The
+    assertion now parses YAML and serializes only `jobs.coverage`. Its focused
+    regression must pass, but no fourth held-out full run is allowed under the
+    three-attempt stop rule. Therefore an exact-tree full-suite pass remains
+    explicitly unverified and Q19 cannot be called READY on author evidence.
+19. **Hosted reviewed-tree result:** external pre-review passed commit
+    `e00aefb9e72930ee82e5a4bfa5001e8cd60d270c`, tree
+    `c6ad45ee754a529cdadf3df9fd19c17e3a1e1ee7`, and that exact commit was
+    pushed to PR #98. Run `48970647625` confirmed the predicted zero-shard
+    advisory result and passed every job except the required depth-one suite.
+    That suite reached 5,687 passes and 48 skips, then failed two Rust checks:
+    empty `HOME` hid the runner's rustup-managed toolchain, so both checks
+    failed open with exit 0. `CI required` consequently failed. An exact local
+    depth-one reproduction fails those two tests with empty `HOME` and passes
+    them when only the original `CARGO_HOME` and `RUSTUP_HOME` are explicit.
+    The successor keeps HOME, cache, and Fettle state isolated while carrying
+    those toolchain roots, and replaces external `time` with shell-native
+    elapsed timing. Because this changes the reviewed tree, fresh exact-tree
+    evidence and external pre-review are required before another push.
+20. **Successor held-out attempt 1:** exact shallow commit `a5503c8`, tree
+    `acd649a`, completed 5,700 tests with 34 skips and three failures in 15m15s.
+    The two Rust tests again returned exit 0, and one eventual-observer test
+    returned `tool_error` instead of `stale`. This is a non-pass. Reproduction
+    inside that retained exact clone showed that inline fallback expansion in
+    the environment assignment selected the newly assigned empty `HOME` for
+    `CARGO_HOME` and `RUSTUP_HOME`; rustup therefore had no default toolchain.
+    Capturing both original roots into local variables before assigning the
+    isolated home made all three failed cases pass. The workflow and structural
+    contract now require that ordering. The ordinary repository suite on
+    `a5503c8` separately passed 5,714 tests with 23 skips; that does not replace
+    the failed depth-one evidence.
+21. **Corrected successor depth-one pass:** commit `a672452`, tree `f6c236c`,
+    passed 5,714 tests with 23 skips in 14m26s from an asserted shallow clone at
+    the exact commit. The two Rust checks and the eventual-observer check passed.
+    The clone retained empty HOME, cache, and Fettle state while using the
+    pre-isolation Cargo and rustup roots. This is valid repair evidence, but the
+    evidence-record edit changes the tree; final-tree full-suite gates still
+    precede readiness.
+22. **Documentation-bearing successor pass:** commit `05053cc`, tree `9586d69`,
+    passed 5,703 tests with 34 skips in 14m07s from the exact asserted shallow
+    clone, then independently passed 5,714 repository tests with 23 skips in
+    12m26s. This line is the final evidence-record change. Both authoritative
+    suites must pass once more on the resulting frozen tree; no later evidence
+    edit will be made before external pre-review.
 
 ## Differential and changed-test inventory
 
-Against merged `main` at `e47a245`, the real two-file release-version decision changes from full
-configured scope to zero scope. A root `pyproject.toml` change with no included
-Python change was zero scope on main; it now becomes full scope unless it is a
-parsed `project.version`-only change. This intentional fail-closed difference
-covers dependency, tool, build, test-setting, comment-only, malformed, missing,
-and unreadable project changes. Ordinary included-Python changes keep their
-existing applicability and configured shard count.
+Against merged `main` at `e47a245`, the real two-file release-version decision
+changes from full configured scope to zero scope. A literal project-version-only
+change remains zero scope as required. Dependency, tool, build, test-setting,
+comment-only, malformed, missing, and unreadable project changes become or stay
+full scope. Module-only and ordinary included-Python changes keep their existing
+applicability and configured shard count.
 
 No existing test was deleted. No version-only manifest test existed on parent
 `e47a245`; the earlier record incorrectly described one as renamed. The new
@@ -188,8 +286,18 @@ and exact-source fail-closed cases, excluded/deleted-Python boundaries, and
 unchanged real-code shard count. The semantic-difference matrix originally
 allowed key reordering; its expected decision is now full scope to enforce the
 exact-source contract, with new version-plus-comment and spacing regressions.
-The new CI workflow test adds one assertion for each repository-suite checkout:
-both `test` and `coverage` must use `fetch-depth: 0`.
+The earlier CI assertion requiring full history in ordinary `test` and `coverage`
+jobs is reversed: both must use default shallow checkout. New assertions require
+one and only one named full-history replay job, bind it into `CI required`, bind
+the isolated depth-one full suite into `CI required`, and inspect executable
+Python AST so literal Git history revisions outside the designated replay module
+fail without confusing opaque SHA-valued evidence fixtures with dependencies.
+The release-preflight stage-order assertions remove the historical replay stage
+and decrement its expected call/group counts. The stable-required-check test
+adds both new required jobs and changes the exact failing-result count from 7 to
+9. The owner-mapping assertion adds the new replay module because it imports the
+mutation seam. No existing test was deleted; the real-history tests moved from
+two ordinary modules into the designated module.
 
 ## Remaining gate
 
