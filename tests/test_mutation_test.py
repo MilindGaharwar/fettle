@@ -81,6 +81,7 @@ from fettle.mutation_test import (
     validate_capacity_recovery_lineage,
     validate_capacity_recovery_results,
     validate_captured_runtime_environment,
+    load_partition_manifest,
     reconcile_capacity_provider_accounting,
     write_partition_manifests,
     write_changed_partition_manifests,
@@ -2707,6 +2708,42 @@ def test_changed_manifests_keep_configured_topology_for_content_reuse(tmp_path, 
         "src/a.py", "src/b.py", "src/unchanged.py",
     }
     assert sum(item["end"] - item["start"] + 1 for manifest in manifests for item in manifest["ranges"]) == 15
+
+
+def test_q22_changed_manifests_use_selected_ranges_and_keep_schema(tmp_path):
+    base = _q22_scope_repository(
+        tmp_path,
+        "def changed():\n    return 1\n\ndef untouched():\n    return 2\n",
+    )
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/test_app.py").write_text("import src.app\n")
+    _q22_commit_head(
+        tmp_path,
+        "def changed():\n    return 3\n\ndef untouched():\n    return 2\n",
+    )
+    output = tmp_path / "manifests"
+
+    paths, changed = write_changed_partition_manifests(
+        str(tmp_path),
+        {
+            "paths": ["src/"],
+            "exclude": [],
+            "advisory_exclude": [],
+            "default_chunk_lines": 60,
+            "full_shards": 1,
+        },
+        output,
+        base,
+    )
+
+    assert changed == ["src/app.py"]
+    assert len(paths) == 1
+    manifest = load_partition_manifest(paths[0])
+    assert set(manifest) == {
+        "schema_version", "revision", "shard_index", "shard_count", "files", "ranges", "digest",
+    }
+    assert manifest["ranges"] == [{"file": "src/app.py", "start": 1, "end": 2}]
+    assert manifest["files"] == ["src/app.py"]
 
 
 def _advisory_scope_fixture(tmp_path):
