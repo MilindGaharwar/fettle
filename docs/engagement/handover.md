@@ -4,14 +4,22 @@ Kept current by the implementing agent in every pull request it opens. It
 tells a reviewer or a new session what waits and in what order. No private
 paths. The format is fixed by the [operating model](../operating-model.md).
 
-Last updated: 2026-12-13, while opening the change-impact plan lane and starting
-G0 and G1 in parallel.
+Last updated: 2026-12-13, after Q19 merged and while opening the change-impact
+plan and eval-pilot preparation lanes.
 
 ## Merged recently
 
 - Q18 five-pull-request mutation evidence merged through PR #97 at `d8402d4`;
   main tree `71ac56c` exactly matches its reviewed documentation tree. Missing
   changed-function counts and phase timing remain non-pass, so Q22 is blocked.
+- Q14's 34 unrun eval scenario specifications merged through docs-only PR #100
+  at `f641a9f`; its reviewed and merged tree is `3983f0e`.
+- The advisory graph assessment merged through docs-only PR #101 at `01a955a`;
+  its reviewed and merged tree is `145f783`. It ends `PREPARATION READY`; the
+  graph-direction patch remains held.
+- Q19 version-only mutation scope merged through PR #98 at `3862e36`; main tree
+  `731cde0` matches the externally reviewed non-document behaviour. Every
+  hosted check passed and the advisory matrix dispatched zero changed shards.
 - Q1 release-readiness and dated release content are merged on `main` at
   `a93f902`. Exact-commit CI and rehearsal passed; rehearsal preflight measured
   `13m05s`.
@@ -30,24 +38,37 @@ G0 and G1 in parallel.
 - The advisory graph assessment merged through PR #101 at `01a955a`; the held
   graph-direction patch is superseded and must not be applied.
 
+## Active
+
+- The change-impact and eval-pilot contracts are on the documentation-only
+  branch `docs/change-impact-plan-2026-12-13`, commit `daa9c75`, tree
+  `01485f4`. Their two immutable patches applied in order and their five
+  patch-owned blobs remain exact. The branch predicts zero mutation shards.
+- Release/rehearsal parity remains local at commit `e828238`, tree `696a3a5`.
+  It must be restacked on merged Q19 and pass renewed exact-tree external
+  review before push. No release or rehearsal workflow has been dispatched.
+- Q20 same-pull-request passing-shard reuse remains local on branch
+  `q20/pr-shard-reuse`, commit `43a90f278e41354e49a03d7a6c74ec3aca292dae`,
+  tree `28aeedaeee0a680cfde68bc3c87275cbd444513a`, stacked on the
+  earlier Q19 head. An internal sub-agent review passed that exact tree; this is
+  not the owner's required external pass. Q20 must be restacked after Q19,
+  receive fresh exact-tree evidence, and wait for an external pass before push.
+- G0's read-only measurement is local at commit `b1cbf09`, tree `7982593`;
+  direct-caller recall was `0/67` because terminal names were not linked to
+  qualified definitions. G1's sealed contract and corpora are local at
+  `ba2737b`, tree `6cc93cf`; independent adjudication found 213 real caller
+  sites across 48 functions. Its answer key stays withheld from the future G4
+  builder. The owner-approved threshold and source-spot-check rules still need
+  to be recorded without altering or redrawing the sealed sample.
+- EV-P0 remains local at fixture commit `83076b2` and runner commit `dd8ed46`.
+  It launched no agent. It is not ready: no-agent cases do not yet execute the
+  published Fettle mechanisms, and the runner detects but does not prevent
+  arbitrary writes outside its scratch directory.
+
 ## Waiting at pre-review
 
-- Q19 exact tree `78d63f9` at commit `7e48dbe` passed external pre-review and
-  is preserved outside `docs/` by merge commit `5cf5384` on PR #98. The branch
-  is current with main and hosted checks are running. The external reviewer
-  merges it after rechecking the empty non-document diff.
 - The change-impact plan patch passed its supplied SHA-256 check and applies to
-  current main. Its docs-only pull request is being prepared with the two
-  owner-directed priority reconciliations and standing operating rules.
-- G0 and G1 are building as separate documents-only lanes from current main.
-  G1 has a sealed 48-function caller sample and 30-PR corpus locally; its
-  thresholds remain proposals pending the owner, and independent adjudication
-  is in progress. G0 remains in progress.
-- Q20 same-pull-request passing-shard reuse is PRE-REVIEW READY locally on
-  unpushed branch `q20/pr-shard-reuse`, commit `1b089d4`, tree `2c84c37`.
-  Engine/workflow suite: 535 passed, 3 skipped; repository suite: 5,687 passed,
-  23 skipped; built-wheel and final gates pass. It awaits independent exact-tree
-  pre-review.
+  current main. Its documentation-only pull request awaits green hosted checks.
 - Q21 fail-closed contextual-coverage shadow seams are PRE-REVIEW READY locally
   on unpushed branch `q21/line-coverage-narrowing`, commit `f6ab52e`, tree
   `b1c9a7f`. The mutation-engine suite passed 371 tests and repository suite
@@ -78,13 +99,16 @@ G0 and G1 in parallel.
 
 ## Blocked
 
+- Q22 remains blocked because Q18 lacks changed-function counts and phase
+  timing accepted by a reviewer.
 - Process defect: the checklist's provisional 30-minute preflight-timeout line
   was not closed before tagging after the `13m05s` hosted measurement. The Q1
   follow-up records this; it does not authorise a timeout change.
 
 ## Next three items
 
-Bring Q19 PR #98 to green and leave its merge to the external reviewer. Advance
-release/rehearsal parity, then restack Q20. In parallel, merge the docs-only
-change-impact plan on green and continue G0/G1; keep Q22 blocked until the Q18
-figures are accepted.
+Merge the documentation-only change-impact plan when its required checks are
+green. Restack release/rehearsal parity on merged Q19 and obtain renewed
+exact-tree external review. Then restack Q20 and regenerate its environment and
+failing-first evidence; keep Q22 blocked pending accepted Q18 figures, then
+advance Q21 in queue order.
