@@ -4143,10 +4143,22 @@ def write_changed_partition_manifests(
             selection["deleted"], "consequential_release_metadata",
         ), files
     if selection.get("changed_tests"):
-        scope, mapped_files = _changed_test_mutation_scope(
+        test_scope, mapped_files = _changed_test_mutation_scope(
             root, selection["merge_base"], cfg, selection["changed_tests"],
             selection.get("deleted_tests", []), excluded,
         )
+        production_scope = _select_changed_mutation_scope(
+            root, selection["merge_base"], files,
+        )
+        if production_scope["status"] != "completed":
+            raise ValueError(production_scope.get("message", "Cannot select changed mutation ranges"))
+        by_file = {entry["file"]: entry for entry in production_scope["files"]}
+        by_file.update({entry["file"]: entry for entry in test_scope["files"]})
+        scope = {
+            "status": "completed",
+            "files": [by_file[file] for file in sorted(by_file)],
+            "deleted": sorted(set(production_scope["deleted"]) | set(test_scope["deleted"])),
+        }
         manifests = _write_selected_partition_manifests(
             root, cfg, output_dir,
             [item for entry in scope["files"] for item in entry["ranges"]],
