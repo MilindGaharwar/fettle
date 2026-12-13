@@ -756,8 +756,17 @@ def _select_changed_mutation_scope(root: str, merge_base: str, files: list[str])
     """Select proven changed definitions and exact module lines, widening on doubt."""
     selected: list[dict] = []
     deleted: list[str] = []
+    root_path = Path(root).resolve()
     for file in sorted(set(files)):
-        head_path = Path(root) / file
+        try:
+            canonical = _canonical_path(file)
+        except ValueError:
+            return _error("unknown", f"Changed mutation path is unsafe: {file}")
+        head_path = root_path / canonical
+        if head_path.is_symlink() or (
+            head_path.exists() and not head_path.resolve().is_relative_to(root_path)
+        ):
+            return _error("unknown", f"Changed mutation path is unsafe: {file}")
         if not head_path.is_file():
             deleted.append(file)
             continue
