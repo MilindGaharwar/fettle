@@ -179,6 +179,7 @@ it; **proposed** needs the owner's go-ahead; **parked** is not scheduled.
 | 2 | Housekeeping | Bounded loop-feeding test doubles; first friction distillation | Authorised |
 | 3 | Faster pipeline | No advisory mutation run on a draft pull request (part of TR-8, pulled forward); the two review-practice checks (E15) | Agreed by the owner 2026-12-07 and 2026-12-08; each needs the reviewer's design before work starts |
 | 4 | Release R2a, reporting only | Shell-edit detection (E6d); first-hour contract, `fettle status` and the message standard (E6b); a reporting-only mode for gates; control-plane core (E6a); CI policy from the base branch (E5a); guards (E6, TR-6); installed-command assertion (E6e) | Build ahead |
+| 4a | Public launch | Baseline and housekeeping (L0); first-run path, reproducible three-step demonstration, first screen, recording, contributor readiness (L1 to L5); launch materials and fortnight (L6, L7). Plan: [public launch plan](public-launch-plan.md) | L0 authorised now; L1 to L5 build ahead after the mutation speed-up items; the launch itself follows the R2a release and needs the owner's go |
 | 5 | Release R2b, enforcing | Tutorial (E6c); native-suppression detection (E6f); enforcement of the narrow core under the R2b conditions | Proposed |
 | 6 | Release R3 | Trust root (E5, TR-5), with work-item lifecycle integrity inside it | Authorised in principle; starts from the reviewer's acceptance contract |
 | 7 | Evals | E10, staged: gates off against Fettle as it is, on one model tier, then a lower tier on a subset | Scenario writing authorised; runs proposed |
@@ -215,6 +216,7 @@ list overrides a "proposed" marker on the same item elsewhere in this file.
 | Smarter ordinary CI (work queue Q15): cancel superseded runs; light path for documentation-only pull requests | 2026-12-10 | `ci.yml` and its tests only; required checks unchanged |
 | Faster mutation runs (work queue Q18 to Q22): measurement; version-only edits; shard reuse within a pull request; covering tests per mutant; function-scoped mutants with a scheduled whole-file run | 2026-12-10 | Urgent, second only to R1. Mutation tooling may be changed for these items only; no threshold, target, exclusion or timeout changes; Q22 is built only after the reviewer accepts the Q18 figures |
 | Merge of documentation-only and tests-only pull requests by the implementing agent when no reviewer is available | 2026-12-10 | Within the limits in the reviewer brief |
+| Public launch preparation (work queue L0 to L5) | 2026-12-12 | L0 now, documents only. L1 to L5 build ahead once Q19 to Q22 are merged, alongside stage 4. No public post, repository setting, issue reply or launch date without the owner |
 
 Not authorised, whatever their place in the table above: enforcement at R2b,
 TR-5 implementation, eval runs, graph work, enablement, guided setup,
