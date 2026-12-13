@@ -130,6 +130,18 @@ jobs:
           bash artifact-contract/verify_release_wheel.sh "$WHEEL" \
             "${RUNNER_TEMP}/candidate-smoke" artifact-contract/wheel.sha256
 
+      - name: Canary installed governance from candidate wheel
+        run: |
+          WHEEL=$(realpath dist/*.whl)
+          bash artifact-contract/verify_installed_governance.sh \
+            "$WHEEL" candidate artifact-contract/candidate-canary.json \
+            /tmp/candidate-canary "$GITHUB_WORKSPACE" artifact-contract/candidate.json
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: rehearsal-candidate-canary-contract-${{ inputs.commit }}
+          path: artifact-contract/candidate-canary.json
+
   host-evidence:
     needs: candidate-canary
     runs-on: ubuntu-latest

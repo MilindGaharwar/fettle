@@ -6,6 +6,7 @@ import subprocess
 import sys
 import zipfile
 
+import pytest
 import yaml
 
 
@@ -27,6 +28,38 @@ NODE24_ACTIONS = {
 
 def _workflow() -> str:
     return WORKFLOW.read_text()
+
+
+def _artifact_scripts(step):
+    run = step.get("run", "")
+    return {
+        token for token in (
+            "artifact-contract/verify_release_wheel.sh",
+            "artifact-contract/verify_installed_governance.sh",
+        ) if token in run
+    }
+
+
+def _assert_public_package_execution_has_candidate_twins(workflow):
+    candidate = workflow["jobs"]["candidate-canary"]
+    public = workflow["jobs"]["public-canary"]
+    assert candidate["container"] == public["container"]
+    candidate_scripts = set().union(*(_artifact_scripts(step) for step in candidate["steps"]))
+    exempt_public_steps = {"Download and verify public PyPI wheel"}
+    execution_tokens = (
+        "artifact-contract/", "pip install", "pipx install", "python -m fettle",
+        "/fettle", "fettle demo", "installed_artifact_canary",
+    )
+    for step in public["steps"]:
+        if "run" not in step or step.get("name") in exempt_public_steps:
+            continue
+        if not any(token in step["run"] for token in execution_tokens):
+            continue
+        scripts = _artifact_scripts(step)
+        assert scripts, f"public package execution lacks a transferred script: {step.get('name')}"
+        assert scripts <= candidate_scripts, (
+            f"public package execution lacks a candidate twin: {step.get('name')}"
+        )
 
 
 def test_candidate_host_evidence_gate_precedes_publish():
@@ -371,14 +404,13 @@ def test_public_canary_verifies_digest_and_installed_behavior():
 
     assert "pip download" in canary
     assert "sha256sum -c" in canary
-    assert "pipx install \"$PUBLIC_WHEEL\"" in canary
-    assert "fettle.installed_artifact_canary" in canary
-    assert "cd /tmp" in canary
-    assert '--output "$GITHUB_WORKSPACE/artifact-contract/public.json"' in canary
-    assert "fettle.installed_artifact_contract" in canary
-    assert '"$GITHUB_WORKSPACE/artifact-contract/candidate.json" "$GITHUB_WORKSPACE/artifact-contract/public.json"' in canary
+    assert "artifact-contract/verify_installed_governance.sh" in canary
+    assert '"$PUBLIC_WHEEL" public artifact-contract/public.json' in canary
+    assert "pipx install" not in canary
+    assert "fettle.installed_artifact_canary" not in canary
     assert "name: public-artifact-contract" in canary
-    assert "relative_to(Path('/tmp/public-pipx/venvs/finefettle').resolve())" in canary
+    assert "name: candidate-canary-contract" in canary
+    assert "artifact-contract/candidate-canary.json" in canary
     assert "actions/checkout" not in canary
 
 
@@ -451,6 +483,15 @@ def test_rehearsal_verifies_uploaded_candidate_artifacts_after_transfer():
     }
     assert "artifact-contract/verify_release_wheel.sh" in verify["run"]
     assert "artifact-contract/wheel.sha256" in verify["run"]
+    governance = next(
+        step for step in steps if step.get("name") == "Canary installed governance from candidate wheel"
+    )
+    assert "artifact-contract/verify_installed_governance.sh" in governance["run"]
+    upload = next(
+        step for step in steps
+        if step.get("with", {}).get("name") == "rehearsal-candidate-canary-contract-${{ inputs.commit }}"
+    )
+    assert upload["with"]["path"] == "artifact-contract/candidate-canary.json"
     assert workflow["jobs"]["host-evidence"]["needs"] == "candidate-canary"
 
 
@@ -479,6 +520,21 @@ def test_candidate_canary_matches_release_container_script_and_step_order():
     assert release_verify["run"] == rehearsal_verify["run"]
 
 
+def test_public_package_execution_has_same_container_and_candidate_script_twins():
+    _assert_public_package_execution_has_candidate_twins(yaml.safe_load(_workflow()))
+
+
+def test_unmatched_new_public_package_step_fails_parity_contract():
+    workflow = yaml.safe_load(_workflow())
+    workflow["jobs"]["public-canary"]["steps"].append({
+        "name": "Unmatched public package execution",
+        "run": "python -m fettle --version",
+    })
+
+    with pytest.raises(AssertionError, match="lacks a transferred script"):
+        _assert_public_package_execution_has_candidate_twins(workflow)
+
+
 def test_every_nonpublishing_release_job_and_step_has_rehearsal_counterpart():
     release = yaml.safe_load(_workflow())["jobs"]
     rehearsal = yaml.safe_load(REHEARSAL_WORKFLOW.read_text(encoding="utf-8"))["jobs"]
@@ -501,6 +557,7 @@ def test_every_nonpublishing_release_job_and_step_has_rehearsal_counterpart():
                 "scripts/release_candidate.sh",
                 "scripts/validate_candidate_host_evidence.sh",
                 "artifact-contract/verify_release_wheel.sh",
+                "artifact-contract/verify_installed_governance.sh",
             ) if token in step.get("run", "")
         )
         return ("run-script", scripts) if scripts else ("run", step.get("name"))

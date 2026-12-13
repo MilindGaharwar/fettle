@@ -20,6 +20,7 @@ mkdir -p artifact-contract
 WHEEL=$(realpath dist/*.whl)
 sha256sum "$WHEEL" | sed 's#  .*/#  #' > artifact-contract/wheel.sha256
 cp scripts/verify_release_wheel.sh artifact-contract/
+cp scripts/verify_installed_governance.sh artifact-contract/
 
 bash artifact-contract/verify_release_wheel.sh "$WHEEL" "$RUN_ROOT/smoke" \
   artifact-contract/wheel.sha256

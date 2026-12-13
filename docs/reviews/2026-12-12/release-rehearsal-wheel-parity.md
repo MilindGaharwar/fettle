@@ -159,3 +159,25 @@ transfer and either release workflow remain unrun and unauthorised.
 | Verify publish input | SHA-256 only in `publish` | candidate-canary SHA-256 plus behavior check | publish retains only `id-token: write` |
 | Install and execute wheel | candidate and public canaries | candidate canary | never in `publish` |
 | Publish / public canary / GitHub release | publish-only allowlisted jobs | absent | release workflow only |
+
+## External re-review return: public-canary parity
+
+Tree `9131dc3f53b4beee2555b727c57d59bbf4847c44` was not passed. Its parity
+allowlist treated the whole `public-canary` job as publication-only even though
+two steps execute the installed package. The exemption is now limited to public
+PyPI wheel download and digest verification.
+
+Both package-executing public paths have read-only candidate twins in the same
+`python:3.11-slim` container:
+
+- demo verification uses the transferred `verify_release_wheel.sh` in both;
+- installed-governance verification uses the transferred
+  `verify_installed_governance.sh` in both. The candidate twin uploads its
+  report, and the public path compares against that container-produced report.
+
+The parity contract classifies every public run step. A newly added public
+package command without a transferred script fails, and a transferred script
+not present in candidate-canary fails. PyPI retrieval and SHA-256 verification
+remain exempt because no package code executes there. The unrelated
+`tests/test_mutation_test.py` patch-target change inherited during a merge was
+restored to `origin/main` and is absent from this pull request's final diff.
