@@ -148,7 +148,7 @@ def test_retained_advisory_reuse_validator_proves_docs_only_full_reuse(tmp_path)
         "schema_version": "2", "status": "completed", "revision": revision,
         "merge_base": None, "selection": "shard", "files_tested": ["fettle/a.py"],
         "deleted_files": [], "engine_version": "2.5.1",
-        "test_runner": "python -m pytest -p fettle.mutation_timing -x --assert=plain {mapped_tests}",
+        "test_runner": "python -m pytest -x --assert=plain {mapped_tests}",
         "tests_run": ["tests/test_a.py"], "line_ranges": manifest["ranges"],
         "shard_index": 0, "shard_count": 1, "manifest_digest": manifest["digest"],
         "policy_digest": "1" * 64, "source_scope_digest": "2" * 64,

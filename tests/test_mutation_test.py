@@ -5,7 +5,6 @@ import importlib.metadata
 import os
 import platform
 import re
-import uuid
 from copy import deepcopy
 from pathlib import Path
 import subprocess
@@ -3063,60 +3062,10 @@ def test_engine_collects_all_states_and_exit_evidence():
     assert result["run_exit_code"] == 14
     assert result["survivors"] == ["survivor"]
     assert result["duration_ms"] == 2500
-    assert result["test_runner"] == "python -m pytest -p fettle.mutation_timing -x --assert=plain {mapped_tests}"
+    assert result["test_runner"] == "python -m pytest -x --assert=plain {mapped_tests}"
     assert result["tests_run"] == ["tests/test_app.py"]
     assert result["line_ranges"] == []
     assert run.call_args_list[1].args[0][0:2] == ["mutmut", "run"]
-
-
-def _timing_record(duration_ms, exit_code, invocation_id=None):
-    return {
-        "schema_version": "1", "invocation_id": invocation_id or uuid.uuid4().hex,
-        "duration_ms": duration_ms, "exit_code": exit_code,
-    }
-
-
-def test_mutation_phase_timing_reports_baseline_killed_and_survivor_time(tmp_path):
-    from fettle.mutation_test import _mutation_phase_timing
-
-    ledger = tmp_path / "timing.jsonl"
-    records = [_timing_record(100, 0), _timing_record(20, 1), _timing_record(30, 1),
-               _timing_record(40, 0)]
-    ledger.write_text("".join(json.dumps(record) + "\n" for record in records))
-    outcomes = {state: [] for state in ("killed", "survived", "timeout", "suspicious", "untested", "skipped")}
-    outcomes.update(killed=["1", "2"], survived=["3"])
-
-    assert _mutation_phase_timing(str(ledger), outcomes) == {
-        "status": "completed", "baseline_ms": 100,
-        "killed_mutants": {"count": 2, "total_ms": 50},
-        "survivors": {"count": 1, "total_ms": 40},
-    }
-
-
-@pytest.mark.parametrize(
-    ("records", "outcome_change", "reason"),
-    [
-        ([], {}, "missing"),
-        ([_timing_record(1, 0, "a" * 32), _timing_record(2, 0, "a" * 32)], {}, "duplicate"),
-        ([_timing_record(1, 1)], {}, "baseline"),
-        ([_timing_record(1, 0)], {"survived": ["1"]}, "conflicts"),
-        ([_timing_record(1, 0)], {"suspicious": ["1"]}, "cannot safely attribute"),
-    ],
-)
-def test_mutation_phase_timing_marks_incomplete_or_conflicting_evidence_indeterminate(
-    tmp_path, records, outcome_change, reason,
-):
-    from fettle.mutation_test import _mutation_phase_timing
-
-    ledger = tmp_path / "timing.jsonl"
-    ledger.write_text("".join(json.dumps(record) + "\n" for record in records))
-    outcomes = {state: [] for state in ("killed", "survived", "timeout", "suspicious", "untested", "skipped")}
-    outcomes.update(outcome_change)
-
-    result = _mutation_phase_timing(str(ledger), outcomes)
-
-    assert result["status"] == "indeterminate"
-    assert reason in result["reason"]
 
 
 def test_engine_rejects_overlapping_outcome_ids():
@@ -4494,11 +4443,6 @@ def test_shard_runs_each_module_with_only_its_mapped_tests(tmp_path):
         "non_killed": [{
             "engine_id": "3", "fingerprint": "fingerprint", "rerun_command": "mutmut run 3",
         }],
-        "phase_timing": {
-            "status": "completed", "baseline_ms": 100,
-            "killed_mutants": {"count": 2, "total_ms": 40},
-            "survivors": {"count": 1, "total_ms": 20},
-        },
     }
     native = tmp_path / ".mutmut-cache"
     native.write_bytes(b"stale")
@@ -4531,11 +4475,6 @@ def test_shard_runs_each_module_with_only_its_mapped_tests(tmp_path):
     assert [record["engine_id"] for record in result["non_killed"]] == ["1", "2"]
     assert [record["rerun_command"] for record in result["non_killed"]] == ["mutmut run 3"] * 2
     assert result["duration_ms"] == 4000
-    assert result["phase_timing"] == {
-        "status": "completed", "baseline_ms": 200,
-        "killed_mutants": {"count": 4, "total_ms": 80},
-        "survivors": {"count": 2, "total_ms": 40},
-    }
     assert result["module_runs"] == [
         {
             "file": "src/a.py", "line_ranges": [ranges[0]], "tests_run": ["tests/test_a.py"],
@@ -4546,38 +4485,6 @@ def test_shard_runs_each_module_with_only_its_mapped_tests(tmp_path):
             "timeout_s": 598, "duration_ms": 1000, "status": "completed", "mutants": 3,
         },
     ]
-
-
-def test_shard_phase_timing_is_indeterminate_when_one_module_is_indeterminate(tmp_path):
-    ranges = [
-        {"file": "src/a.py", "start": 1, "end": 1},
-        {"file": "src/b.py", "start": 1, "end": 1},
-    ]
-    base = {
-        "status": "completed", "engine_version": "2.5.1", "test_runner": _TEST_RUNNER,
-        "run_exit_code": 0, "results_exit_code": 0, "killed": 0, "survived": 0,
-        "timeout": 0, "suspicious": 0, "untested": 0, "skipped": 0,
-        "survivors": [], "stderr": "", "duration_ms": 1, "non_killed": [],
-    }
-    results = [
-        {**base, "phase_timing": {
-            "status": "completed", "baseline_ms": 10,
-            "killed_mutants": {"count": 0, "total_ms": 0},
-            "survivors": {"count": 0, "total_ms": 0},
-        }},
-        {**base, "phase_timing": {"status": "indeterminate", "reason": "missing record"}},
-    ]
-
-    with patch("fettle.mutation_test._run_mutmut", side_effect=results):
-        result = _run_shard_modules(
-            str(tmp_path), {"src/a.py": ["tests/test_a.py"], "src/b.py": ["tests/test_b.py"]},
-            ranges, 600,
-        )
-
-    assert result["status"] == "completed"
-    assert result["phase_timing"] == {
-        "status": "indeterminate", "reasons": ["missing record"],
-    }
 
 
 def test_shard_failure_retains_completed_and_failed_module_timing(tmp_path):
@@ -4617,34 +4524,6 @@ def test_fatal_run_exit_is_bounded_tool_error():
         result = _run_mutmut(".", ["src/app.py"], ["tests/test_app.py"], 600)
     assert result["status"] == "tool_error"
     assert len(result["stderr"]) == 2000
-
-
-def test_fatal_run_exit_removes_reporting_only_timing_ledger(tmp_path):
-    with patch("fettle.mutation_test._run", side_effect=[
-        _proc(out="mutmut version 2.5.1\n"), _proc(1, err="fatal"),
-    ]):
-        result = _run_mutmut(
-            str(tmp_path), ["src/app.py"], ["tests/test_app.py"], 600,
-        )
-
-    assert result["status"] == "tool_error"
-    assert list(tmp_path.glob("fettle-mutation-timing-*.jsonl")) == []
-
-
-@pytest.mark.parametrize(
-    "failure",
-    [subprocess.TimeoutExpired(["mutmut", "run"], 600), OSError("cannot start")],
-)
-def test_run_exception_removes_reporting_only_timing_ledger(tmp_path, failure):
-    with patch("fettle.mutation_test._run", side_effect=[
-        _proc(out="mutmut version 2.5.1\n"), failure,
-    ]):
-        result = _run_mutmut(
-            str(tmp_path), ["src/app.py"], ["tests/test_app.py"], 600,
-        )
-
-    assert result["status"] == "tool_error"
-    assert list(tmp_path.glob("fettle-mutation-timing-*.jsonl")) == []
 
 
 def test_wrong_version_and_parser_drift_cannot_pass():

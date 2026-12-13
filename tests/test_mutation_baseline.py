@@ -3,6 +3,7 @@
 import json
 import threading
 from datetime import UTC, datetime
+from pathlib import Path
 import pytest
 
 from fettle.mutation_baseline import (
@@ -30,7 +31,7 @@ def _report(**changes):
     report = {
         "schema_version": "2", "status": "completed", "selection": "all",
         "revision": "a" * 40, "engine_version": "2.5.1",
-        "test_runner": "python -m pytest -p fettle.mutation_timing -x --assert=plain {mapped_tests}",
+        "test_runner": "python -m pytest -x --assert=plain {mapped_tests}",
         "files_tested": ["src/a.py"], "tests_run": ["tests/test_a.py"],
         "line_ranges": [{"file": "src/a.py", "start": 1, "end": 3}],
         "policy_digest": "b" * 64, "source_scope_digest": "c" * 64,
@@ -111,6 +112,13 @@ def test_baseline_load_and_compare_and_swap_never_overwrite_malformed_or_newer(t
     with pytest.raises(ValueError, match="changed"):
         save_baseline(path, baseline, expected_digest="0" * 64)
     assert save_baseline(path, baseline, expected_digest=digest) == digest
+
+
+def test_checked_in_mutation_baseline_keeps_supported_execution_identity():
+    baseline = load_baseline(Path(__file__).parents[1] / ".fettle/mutation-baseline.json")
+
+    assert baseline is not None
+    assert baseline["test_runner"] == "python -m pytest -x --assert=plain {mapped_tests}"
 
 
 def test_baseline_concurrent_compare_and_swap_has_one_winner(tmp_path):

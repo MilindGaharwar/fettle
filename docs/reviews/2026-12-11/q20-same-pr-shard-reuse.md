@@ -142,6 +142,34 @@ completion, Fettle, differential, and portability evidence must be regenerated
 on that exact tree. Independent review must then pass the exact Q20 tree before
 push.
 
+## External review return: execution identity
+
+Tree `4a744dae799213ec0980481ced530d71e18e4f95` was not passed. Although the
+digest-bound tool-version repair was confirmed, the bundled phase-timing work
+changed `_TEST_RUNNER` by loading `fettle.mutation_timing`. That value is an
+execution identity, not reporting metadata. It made existing mutation baselines
+unsupported while one execution path still used the earlier command. The
+timing plugin, timing report fields, runner change, and timing-only tests have
+therefore been removed from Q20. Q20 is shard reuse only.
+
+The restored runner identity is
+`python -m pytest -x --assert=plain {mapped_tests}`. Stored artifacts are handled
+as follows:
+
+- `.fettle/mutation-baseline.json` and retained qualification reports carrying
+  the restored identity remain loadable under their existing validation rules;
+- shard reports and advisory reuse identities created by the rejected timing
+  tree carry a different `test_runner` or `tool_versions_digest` and are cache
+  misses/non-qualification evidence, so they execute fresh and cannot be
+  promoted;
+- no schema version or digest algorithm changed, and no artifact is rewritten
+  or migrated by this repair.
+
+The owner directed restoration of the existing execution identity in the
+2026-12-13 standing instruction. Any future phase measurement must live outside
+the shipped package, require an explicit flag, and must not change the runner or
+another execution/evidence identity.
+
 ## Adversarial review findings
 
 - **Missing pull-request argument:** confirmed and hardened. Candidate loading

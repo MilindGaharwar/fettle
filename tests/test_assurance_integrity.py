@@ -119,7 +119,7 @@ def _write_mutation_report(root, *, passed=False, status="completed"):
         "schema_version": "2", "status": status, "passed": passed,
         "revision": _git_head(root), "selection": "all",
         "engine_version": mutmut_version,
-        "test_runner": "python -m pytest -p fettle.mutation_timing -x --assert=plain {mapped_tests}",
+        "test_runner": "python -m pytest -x --assert=plain {mapped_tests}",
         "files_tested": ["src/a.py"], "tests_run": ["tests/test_a.py"],
         "line_ranges": ranges,
         "policy_digest": canonical_digest(policy),
