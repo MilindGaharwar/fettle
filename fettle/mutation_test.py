@@ -3727,6 +3727,49 @@ def write_partition_manifests(root: str, cfg: dict, output_dir: Path) -> list[Pa
     return paths
 
 
+def _write_selected_partition_manifests(
+    root: str,
+    cfg: dict,
+    output_dir: Path,
+    ranges: list[dict],
+) -> list[Path]:
+    """Write the existing manifest schema over a proven selected range set."""
+    if not ranges:
+        return []
+    count = int(cfg.get("full_shards", 1))
+    if count < 1 or count > 256:
+        raise ValueError("mutation full_shards must be between 1 and 256")
+    revision = _revision(root)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    shards: list[list[dict]] = [[] for _ in range(count)]
+    weights = [0] * count
+    for item in sorted(
+        ranges,
+        key=lambda value: (-(value["end"] - value["start"] + 1), value["file"], value["start"]),
+    ):
+        target = min(range(count), key=lambda index: (weights[index], index))
+        shards[target].append(item)
+        weights[target] += item["end"] - item["start"] + 1
+    paths = []
+    for index, shard in enumerate(shards):
+        ordered = sorted(shard, key=lambda item: (item["file"], item["start"], item["end"]))
+        payload = {
+            "schema_version": _PARTITION_SCHEMA_VERSION,
+            "revision": revision,
+            "shard_index": index,
+            "shard_count": count,
+            "files": sorted({item["file"] for item in ordered}),
+            "ranges": ordered,
+        }
+        path = output_dir / f"partition-{index}.json"
+        path.write_text(
+            json.dumps({**payload, "digest": _canonical_digest(payload)}, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        paths.append(path)
+    return paths
+
+
 def build_d4_corpus_identity(
     root: str,
     cfg: dict,
@@ -3854,12 +3897,20 @@ def write_changed_partition_manifests(
         if _is_version_only_pyproject_change(root, selection["merge_base"], raw_files):
             return [], []
         return write_partition_manifests(root, {**cfg, "exclude": excluded}, output_dir), files
+    if selection.get("pyproject_changed") or selection["deleted"]:
+        return write_partition_manifests(root, {**cfg, "exclude": excluded}, output_dir), files
     if not files and not selection.get("pyproject_changed"):
         return [], []
-    # Changed files decide applicability. Stable configured partitions let the
-    # five content digests decide which shards can be reused versus executed.
-    advisory_cfg = {**cfg, "exclude": excluded}
-    return write_partition_manifests(root, advisory_cfg, output_dir), files
+    scope = _select_changed_mutation_scope(root, selection["merge_base"], files)
+    if scope["status"] != "completed":
+        raise ValueError(scope.get("message", "Cannot select changed mutation ranges"))
+    if any(
+        entry["fallback_reason"] in {"missing_base_blob", "diff_unavailable", "unreadable_head"}
+        for entry in scope["files"]
+    ):
+        return write_partition_manifests(root, {**cfg, "exclude": excluded}, output_dir), files
+    ranges = [item for entry in scope["files"] for item in entry["ranges"]]
+    return _write_selected_partition_manifests(root, cfg, output_dir, ranges), files
 
 
 def _advisory_policy_digest(config: dict) -> str:
