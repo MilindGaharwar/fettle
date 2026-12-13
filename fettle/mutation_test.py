@@ -20,6 +20,7 @@ import sys
 import tempfile
 import threading
 import time
+import tomllib
 import unicodedata
 import uuid
 import math
@@ -83,6 +84,23 @@ def _run(argv: list[str], root: str, timeout: int) -> subprocess.CompletedProces
     if argv[:2] == ["mutmut", "run"]:
         return _run_mutmut_process(argv, root, timeout)
     return subprocess.run(argv, cwd=root, env=_ENV, capture_output=True, text=True, timeout=timeout)
+
+
+def _git_blob_utf8(root: str, revision: str, path: str) -> str | None:
+    """Read one Git blob as strict UTF-8 without newline translation."""
+    try:
+        result = subprocess.run(
+            ["git", "show", f"{revision}:{path}"],
+            cwd=root,
+            env=_ENV,
+            capture_output=True,
+            timeout=10,
+        )
+        if result.returncode:
+            return None
+        return result.stdout.decode("utf-8")
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return None
 
 
 _SOURCE_IGNORES = {
@@ -509,18 +527,162 @@ def _get_changed_py_files(root: str, paths: list[str], base: str) -> dict:
         return _error("unknown", "Cannot select changed files: " + _bounded(diff.stderr))
     selected: set[str] = set()
     deleted: set[str] = set()
+    pyproject_changed = False
+    pyproject_modified = False
+    version_file_statuses: dict[str, str] = {}
     for line in diff.stdout.splitlines():
         parts = line.split("\t")
         if len(parts) < 2:
             return _error("unknown", "Unrecognized git --name-status output")
-        status, path = parts[0][:1], parts[-1]
+        status, changed_paths = parts[0][:1], parts[1:]
+        if "pyproject.toml" in changed_paths:
+            pyproject_changed = True
+            pyproject_modified = status == "M"
+        for version_file in ("pyproject.toml", "fettle/__init__.py"):
+            if version_file in changed_paths:
+                version_file_statuses[version_file] = status
+        path = changed_paths[-1]
         if not path.endswith(".py") or (paths and not any(path.startswith(item) for item in paths)):
             continue
         if status == "D":
             deleted.add(path)
         elif status in {"A", "M", "R", "C"} and (Path(root) / path).is_file():
             selected.add(path)
-    return {"status": "completed", "merge_base": sha, "files": sorted(selected), "deleted": sorted(deleted)}
+    return {
+        "status": "completed",
+        "merge_base": sha,
+        "files": sorted(selected),
+        "deleted": sorted(deleted),
+        "pyproject_changed": pyproject_changed,
+        "pyproject_modified": pyproject_modified,
+        "version_pair_modified": version_file_statuses == {
+            "pyproject.toml": "M",
+            "fettle/__init__.py": "M",
+        },
+    }
+
+
+def _literal_module_version(source: str) -> tuple[str, str]:
+    """Return a literal module version and source with only its token normalized."""
+    tree = ast.parse(source, filename="fettle/__init__.py")
+    matches = [
+        node for node in tree.body
+        if (
+            isinstance(node, ast.Assign)
+            and len(node.targets) == 1
+            and isinstance(node.targets[0], ast.Name)
+            and node.targets[0].id == "__version__"
+        )
+    ]
+    if len(matches) != 1:
+        raise ValueError("fettle/__init__.py must have one literal __version__ assignment")
+    assignment = matches[0]
+    if not isinstance(assignment.value, ast.Constant) or not isinstance(assignment.value.value, str):
+        raise ValueError("fettle/__init__.py __version__ must be literal text")
+    version_stores = [
+        node for node in ast.walk(tree)
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store) and node.id == "__version__"
+    ]
+    if version_stores != [assignment.targets[0]]:
+        raise ValueError("fettle/__init__.py must not reassign __version__")
+    lines = source.splitlines(keepends=True)
+    start = sum(len(line.encode("utf-8")) for line in lines[:assignment.value.lineno - 1])
+    start += assignment.value.col_offset
+    end = sum(len(line.encode("utf-8")) for line in lines[:assignment.value.end_lineno - 1])
+    end += assignment.value.end_col_offset
+    encoded = source.encode("utf-8")
+    normalized = encoded[:start] + b'"<version>"' + encoded[end:]
+    return assignment.value.value, normalized.decode("utf-8")
+
+
+def _literal_project_version(source: str) -> tuple[str, str]:
+    """Return `[project].version` and source with only its literal normalized."""
+    project_headers = list(re.finditer(
+        r"(?m)^[ \t]*\[project\][ \t]*(?:#[^\r\n]*)?(?:\r?\n|$)", source,
+    ))
+    if len(project_headers) != 1:
+        raise ValueError("pyproject.toml must have one direct [project] table")
+    table_start = project_headers[0].end()
+    next_table = re.search(r"(?m)^[ \t]*\[", source[table_start:])
+    table_end = table_start + next_table.start() if next_table else len(source)
+    table = source[table_start:table_end]
+    assignments = list(re.finditer(
+        r"(?m)^[ \t]*version[ \t]*=[ \t]*"
+        r"(?P<literal>\"(?:\\.|[^\"\\\r\n])*\"|'[^'\r\n]*')"
+        r"[ \t]*(?:#[^\r\n]*)?(?:\r?\n|$)",
+        table,
+    ))
+    if len(assignments) != 1:
+        raise ValueError("pyproject.toml must have one literal [project].version")
+    assignment = assignments[0]
+    literal = assignment.group("literal")
+    parsed_literal = tomllib.loads(f"version = {literal}\n").get("version")
+    if not isinstance(parsed_literal, str):
+        raise ValueError("pyproject.toml project.version must be literal text")
+    start = table_start + assignment.start("literal")
+    end = table_start + assignment.end("literal")
+    normalized = source[:start] + '"<version>"' + source[end:]
+    return parsed_literal, normalized
+
+
+def _is_version_only_pyproject_change(
+    root: str,
+    merge_base: str,
+    changed_files: list[str] | None = None,
+) -> bool:
+    """Return true only for parsed release-version metadata changes."""
+    try:
+        if not re.fullmatch(r"[0-9a-f]{40}", merge_base):
+            return False
+        root_path = Path(root).resolve()
+        head_path = root_path / "pyproject.toml"
+        if head_path.is_symlink() or not head_path.is_file() or not head_path.resolve().is_relative_to(root_path):
+            return False
+        base_source = _git_blob_utf8(root, merge_base, "pyproject.toml")
+        if base_source is None:
+            return False
+        head_source = head_path.read_bytes().decode("utf-8")
+        before = tomllib.loads(base_source)
+        after = tomllib.loads(head_source)
+        before_version, before_source = _literal_project_version(base_source)
+        after_version, after_source = _literal_project_version(head_source)
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError, ValueError):
+        return False
+    if not isinstance(before.get("project"), dict) or not isinstance(after.get("project"), dict):
+        return False
+    if before["project"].get("version") != before_version:
+        return False
+    if after["project"].get("version") != after_version:
+        return False
+    if before_version == after_version:
+        return False
+    before["project"] = {key: value for key, value in before["project"].items() if key != "version"}
+    after["project"] = {key: value for key, value in after["project"].items() if key != "version"}
+    if before != after or before_source != after_source:
+        return False
+    if not changed_files:
+        return True
+    if changed_files != ["fettle/__init__.py"]:
+        return False
+    try:
+        init_path = root_path / "fettle" / "__init__.py"
+        if init_path.is_symlink() or not init_path.is_file() or not init_path.resolve().is_relative_to(root_path):
+            return False
+        base_init = _git_blob_utf8(root, merge_base, "fettle/__init__.py")
+        if base_init is None:
+            return False
+        base_module_version, base_module = _literal_module_version(base_init)
+        head_module_version, head_module = _literal_module_version(
+            init_path.read_bytes().decode("utf-8"),
+        )
+    except (OSError, UnicodeError, SyntaxError, ValueError):
+        return False
+    return (
+        base_module != ""
+        and base_module == head_module
+        and base_module_version == before_version
+        and head_module_version == after_version
+    )
 
 
 def _get_all_py_files(root: str, paths: list[str]) -> list[str]:
@@ -3472,7 +3634,23 @@ def write_changed_partition_manifests(
         path for path in selection["files"]
         if not any(path.startswith(item) for item in excluded)
     ]
-    if not files:
+    raw_files = selection["files"]
+    version_only_candidate = (
+        selection.get("pyproject_modified", False)
+        and not selection["deleted"]
+        and (
+            not raw_files
+            or (
+                selection.get("version_pair_modified", False)
+                and raw_files == ["fettle/__init__.py"]
+            )
+        )
+    )
+    if version_only_candidate:
+        if _is_version_only_pyproject_change(root, selection["merge_base"], raw_files):
+            return [], []
+        return write_partition_manifests(root, {**cfg, "exclude": excluded}, output_dir), files
+    if not files and not selection.get("pyproject_changed"):
         return [], []
     # Changed files decide applicability. Stable configured partitions let the
     # five content digests decide which shards can be reused versus executed.
