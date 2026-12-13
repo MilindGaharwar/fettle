@@ -2718,6 +2718,12 @@ def test_q22_changed_manifests_use_selected_ranges_and_keep_schema(tmp_path):
     )
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests/test_app.py").write_text("import src.app\n")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "add mapped test"], cwd=tmp_path, check=True)
+    base = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=tmp_path, check=True,
+        capture_output=True, text=True,
+    ).stdout.strip()
     _q22_commit_head(
         tmp_path,
         "def changed():\n    return 3\n\ndef untouched():\n    return 2\n",
@@ -2842,6 +2848,12 @@ def test_q22_execution_requires_scope_for_selected_manifest(tmp_path, monkeypatc
     )
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests/test_app.py").write_text("import src.app\n")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "add mapped test"], cwd=tmp_path, check=True)
+    base = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=tmp_path, check=True,
+        capture_output=True, text=True,
+    ).stdout.strip()
     _q22_commit_head(
         tmp_path,
         "def changed():\n    return 3\n\ndef untouched():\n    return 2\n",
@@ -2869,6 +2881,12 @@ def test_q22_deletion_fallback_writes_whole_scope_record(tmp_path):
     )
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests/test_app.py").write_text("import src.app\n")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "add mapped test"], cwd=tmp_path, check=True)
+    base = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=tmp_path, check=True,
+        capture_output=True, text=True,
+    ).stdout.strip()
     _q22_commit_head(
         tmp_path,
         "def changed():\n    return 1\n\ndef untouched():\n    return 2\n",

@@ -527,6 +527,8 @@ def _get_changed_py_files(root: str, paths: list[str], base: str) -> dict:
         return _error("unknown", "Cannot select changed files: " + _bounded(diff.stderr))
     selected: set[str] = set()
     deleted: set[str] = set()
+    changed_tests: set[str] = set()
+    deleted_tests: set[str] = set()
     pyproject_changed = False
     pyproject_modified = False
     version_file_statuses: dict[str, str] = {}
@@ -542,6 +544,11 @@ def _get_changed_py_files(root: str, paths: list[str], base: str) -> dict:
             if version_file in changed_paths:
                 version_file_statuses[version_file] = status
         path = changed_paths[-1]
+        test_paths = [item for item in changed_paths if item.startswith("tests/") and item.endswith(".py")]
+        if test_paths:
+            changed_tests.update(test_paths)
+            if status == "D":
+                deleted_tests.update(test_paths)
         if not path.endswith(".py") or (paths and not any(path.startswith(item) for item in paths)):
             continue
         if status == "D":
@@ -553,6 +560,8 @@ def _get_changed_py_files(root: str, paths: list[str], base: str) -> dict:
         "merge_base": sha,
         "files": sorted(selected),
         "deleted": sorted(deleted),
+        "changed_tests": sorted(changed_tests),
+        "deleted_tests": sorted(deleted_tests),
         "pyproject_changed": pyproject_changed,
         "pyproject_modified": pyproject_modified,
         "version_pair_modified": version_file_statuses == {
@@ -657,6 +666,90 @@ def _whole_file_scope(file: str, source: str, reason: str) -> dict:
         "import_time_ranges": [dict(whole)],
         "fallback_reason": reason,
     }
+
+
+def _modules_imported_by_test(source: str, filename: str) -> set[str]:
+    """Parse the static module names imported by one test blob."""
+    tree = ast.parse(source, filename=filename)
+    modules: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            modules.add(node.module)
+    return modules
+
+
+def _changed_test_mutation_scope(
+    root: str,
+    merge_base: str,
+    cfg: dict,
+    changed_tests: list[str],
+    deleted_tests: list[str],
+    excluded: list[str],
+) -> tuple[dict, list[str]]:
+    """Invert changed tests over base and head, widening whenever inversion is uncertain."""
+    production = [
+        file for file in _get_all_py_files(root, cfg.get("paths", ["src/"]))
+        if not any(file.startswith(item) for item in excluded)
+    ]
+    ordinary = all(
+        Path(path).parent == Path("tests") and Path(path).name.startswith("test_")
+        for path in changed_tests
+    )
+    mapped: set[str] = set()
+    ambiguous = not ordinary
+    explicit = cfg.get("test_mappings", {})
+    module_files = {}
+    for file in production:
+        module = file.removesuffix(".py").replace("/", ".")
+        if module.endswith(".__init__"):
+            module = module.removesuffix(".__init__")
+        module_files[module] = file
+    for test in changed_tests:
+        sources: list[str] = []
+        base_source = _git_blob_utf8(root, merge_base, test)
+        head_path = Path(root) / test
+        head_source = None
+        if head_path.is_file():
+            try:
+                head_source = head_path.read_text(encoding="utf-8")
+            except (OSError, UnicodeError):
+                ambiguous = True
+        if test in deleted_tests:
+            if base_source is None:
+                ambiguous = True
+        elif base_source is None or head_source is None:
+            ambiguous = True
+        if base_source is not None:
+            sources.append(base_source)
+        if head_source is not None:
+            sources.append(head_source)
+        for source in sources:
+            try:
+                modules = _modules_imported_by_test(source, test)
+            except SyntaxError:
+                ambiguous = True
+                continue
+            for module, file in module_files.items():
+                if module in modules or any(name.startswith(module + ".") for name in modules):
+                    mapped.add(file)
+        mapped.update(
+            file for file, tests in explicit.items()
+            if test in tests and file in production
+        )
+    if ambiguous or not mapped:
+        scope = _whole_configured_mutation_scope(
+            root, cfg, excluded, "ambiguous_changed_test_mapping",
+        )
+        return scope, production
+    entries = []
+    for file in sorted(mapped):
+        source = (Path(root) / file).read_text(encoding="utf-8")
+        entry = _whole_file_scope(file, source, "changed_test_mapping")
+        entry["mode"] = "mapped_test_whole_file"
+        entries.append(entry)
+    return {"status": "completed", "files": entries, "deleted": []}, sorted(mapped)
 
 
 def _select_changed_mutation_scope(root: str, merge_base: str, files: list[str]) -> dict:
@@ -4049,6 +4142,19 @@ def write_changed_partition_manifests(
             root, cfg, output_dir, base, selection["merge_base"], excluded,
             selection["deleted"], "consequential_release_metadata",
         ), files
+    if selection.get("changed_tests"):
+        scope, mapped_files = _changed_test_mutation_scope(
+            root, selection["merge_base"], cfg, selection["changed_tests"],
+            selection.get("deleted_tests", []), excluded,
+        )
+        manifests = _write_selected_partition_manifests(
+            root, cfg, output_dir,
+            [item for entry in scope["files"] for item in entry["ranges"]],
+        )
+        _write_mutation_pr_scope(
+            root, cfg, output_dir, base, selection["merge_base"], scope, manifests,
+        )
+        return manifests, sorted(set(files) | set(mapped_files))
     if selection.get("pyproject_changed") or selection["deleted"]:
         reason = "deleted_python" if selection["deleted"] else "consequential_configuration_change"
         return _write_full_mutation_pr_scope(
