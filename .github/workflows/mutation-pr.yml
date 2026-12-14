@@ -84,7 +84,11 @@ jobs:
         with:
           python-version: "3.12.13"
       - uses: astral-sh/setup-uv@eb1897b8dc4b5d5bfe39a428a8f2304605e0983c # v7.0.0
-      - run: uv venv --python 3.12.13 && uv pip install --quiet --no-deps -e .
+      - name: Install pinned mutation tools for enumeration
+        run: |
+          uv venv --python 3.12.13
+          uv pip install --quiet --require-hashes -r requirements-mutation.txt
+          uv pip install --quiet --no-deps -e .
       - name: Prepare exact-head advisory partitions
         id: prepare
         env:
@@ -96,6 +100,12 @@ jobs:
           export MERGE_BASE
           uv run --no-sync python -m fettle.mutation_test --root . --base "$MERGE_BASE" \
             --prepare-changed-manifests mutation-changed-manifests --json > prepare-changed.json
+          if [ "$(python -c 'import json; print(json.load(open("prepare-changed.json"))["shard_count"])')" != 0 ]; then
+            uv run --no-sync python -m fettle.mutation_test --root . --base "$MERGE_BASE" \
+              --enumerate-changed-manifests mutation-changed-manifests \
+              --enumeration-timeout 1800 --json > enumerate-changed.json
+            mv enumerate-changed.json prepare-changed.json
+          fi
           uv run --no-sync python - <<'PY'
           import json, os
           from pathlib import Path

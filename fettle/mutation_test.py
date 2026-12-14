@@ -311,14 +311,26 @@ def _restore_mutation_source_state(
     errors = []
     restored = []
     for relative, (content, mode) in before_sources.items():
-        if after_sources.get(relative) == (content, mode):
-            continue
         target = root_path / relative
         backup = target.with_name(target.name + ".bak")
+        backup_relative = backup.relative_to(root_path).as_posix()
+        removable_backup = (
+            relative in mutation_scope
+            and backup_relative not in before_residue
+            and not backup.is_symlink()
+            and backup.is_file()
+            and backup.read_bytes() == content
+        )
+        if after_sources.get(relative) == (content, mode):
+            if removable_backup:
+                backup.unlink()
+            continue
         try:
             observed = after_sources.get(relative)
             if observed is not None and observed[0] == content and relative in mutation_scope:
                 os.chmod(target, mode)
+                if removable_backup:
+                    backup.unlink()
                 continue
             backup_relative = backup.relative_to(root_path).as_posix()
             if (
@@ -3992,8 +4004,6 @@ def _write_selected_partition_manifests(
     count = int(cfg.get("full_shards", 1))
     if count < 1 or count > 256:
         raise ValueError("mutation full_shards must be between 1 and 256")
-    revision = _revision(root)
-    output_dir.mkdir(parents=True, exist_ok=True)
     nonempty_count = min(count, len(ranges))
     shards: list[list[dict]] = [[] for _ in range(nonempty_count)]
     weights = [0] * nonempty_count
@@ -4004,6 +4014,17 @@ def _write_selected_partition_manifests(
         target = min(range(nonempty_count), key=lambda index: (weights[index], index))
         shards[target].append(item)
         weights[target] += item["end"] - item["start"] + 1
+    return _write_selected_manifest_shards(root, output_dir, shards)
+
+
+def _write_selected_manifest_shards(
+    root: str, output_dir: Path, shards: list[list[dict]],
+) -> list[Path]:
+    """Write exact nonempty selected-range groups using the partition schema."""
+    if not shards or any(not shard for shard in shards) or len(shards) > 256:
+        raise ValueError("selected mutation manifest groups must contain 1 to 256 nonempty shards")
+    revision = _revision(root)
+    output_dir.mkdir(parents=True, exist_ok=True)
     paths = []
     for index, shard in enumerate(shards):
         ordered = sorted(shard, key=lambda item: (item["file"], item["start"], item["end"]))
@@ -4011,7 +4032,7 @@ def _write_selected_partition_manifests(
             "schema_version": _PARTITION_SCHEMA_VERSION,
             "revision": revision,
             "shard_index": index,
-            "shard_count": nonempty_count,
+            "shard_count": len(shards),
             "files": sorted({item["file"] for item in ordered}),
             "ranges": ordered,
         }
@@ -4022,6 +4043,139 @@ def _write_selected_partition_manifests(
         )
         paths.append(path)
     return paths
+
+
+def _split_selected_ranges(
+    ranges: list[dict], default_chunk_lines: int, chunk_lines: dict[str, int],
+) -> list[dict]:
+    """Split selected ranges into configured physical enumeration units."""
+    units = []
+    for item in sorted(ranges, key=lambda value: (value["file"], value["start"], value["end"])):
+        size = int(chunk_lines.get(item["file"], default_chunk_lines))
+        if size < 1:
+            raise ValueError("mutation chunk size must be positive")
+        for start in range(item["start"], item["end"] + 1, size):
+            units.append({
+                "file": item["file"], "start": start,
+                "end": min(item["end"], start + size - 1),
+            })
+    if len(units) > 256:
+        raise ValueError("Q22 selected scope exceeds 256 bounded enumeration units")
+    return units
+
+
+def _bisect_selected_ranges(ranges: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Bisect an ordered selected range set by physical selected-line count."""
+    total = sum(item["end"] - item["start"] + 1 for item in ranges)
+    if total < 2:
+        raise ValueError("Q22 timed-out enumeration unit cannot be split further")
+    left_count = (total + 1) // 2
+    left, right = [], []
+    consumed = 0
+    for item in ranges:
+        length = item["end"] - item["start"] + 1
+        if consumed >= left_count:
+            right.append(item)
+        elif consumed + length <= left_count:
+            left.append(item)
+        else:
+            boundary = item["start"] + left_count - consumed - 1
+            left.append({**item, "end": boundary})
+            right.append({**item, "start": boundary + 1})
+        consumed += length
+    return left, right
+
+
+def enumerate_changed_partition_manifests(
+    root: str,
+    cfg: dict,
+    output_dir: Path,
+    manifests: list[Path],
+    base: str,
+    timeout: int,
+) -> list[Path]:
+    """Enumerate candidate units and retain only manifests containing mutants."""
+    if not manifests:
+        return []
+    scope_path = output_dir / "mutation-pr-scope.json"
+    loaded = [load_partition_manifest(path) for path in manifests]
+    scope = load_mutation_pr_scope(scope_path, loaded, root=root)
+    candidates_dir = output_dir / "enumeration-candidates"
+    shutil.rmtree(candidates_dir, ignore_errors=True)
+    queue = [manifest["ranges"] for manifest in loaded]
+    started = time.monotonic()
+    evidence = []
+    nonzero_shards = []
+    attempt = 0
+    while queue:
+        ranges = queue.pop(0)
+        attempt_dir = candidates_dir / f"attempt-{attempt}"
+        path = _write_selected_manifest_shards(root, attempt_dir, [ranges])[0]
+        attempt += 1
+        remaining = timeout - int(time.monotonic() - started)
+        if remaining < 1:
+            raise ValueError(f"Q22 mutation enumeration timed out after {timeout}s")
+        manifest = load_partition_manifest(path)
+        report = run_mutation_preflight(root, {**cfg, "manifest": str(path), "full_timeout_s": remaining})
+        if report.get("message") == "mutmut detail collection timed out":
+            left, right = _bisect_selected_ranges(manifest["ranges"])
+            evidence.append({
+                "candidate_digest": manifest["digest"], "ranges": manifest["ranges"],
+                "status": "split_after_detail_timeout",
+            })
+            queue[0:0] = [left, right]
+            if len(queue) + len(nonzero_shards) > 256:
+                raise ValueError("Q22 selected scope exceeds 256 bounded enumeration units")
+            continue
+        if (
+            report.get("status") != "completed" or report.get("passed") is not True
+            or not isinstance(report.get("generated"), int) or report["generated"] < 0
+            or report.get("canonicalized") != report["generated"]
+            or report.get("collisions") != 0
+            or not isinstance(report.get("fingerprints"), list)
+            or len(report["fingerprints"]) != report["generated"]
+        ):
+            raise ValueError(
+                "Q22 mutation enumeration is incomplete: "
+                + str(report.get("message", report.get("status", "unknown")))
+            )
+        evidence.append({
+            "candidate_digest": manifest["digest"],
+            "ranges": manifest["ranges"],
+            "status": "completed",
+            "generated": report["generated"],
+            "fingerprints_digest": _canonical_digest(report["fingerprints"]),
+        })
+        if report["generated"]:
+            nonzero_shards.append(manifest["ranges"])
+    for path in output_dir.glob("partition-*.json"):
+        path.unlink()
+    final = _write_selected_manifest_shards(root, output_dir, nonzero_shards) if nonzero_shards else []
+    nonzero_ranges = [item for shard in nonzero_shards for item in shard]
+    scope["files"] = [
+        {
+            **entry,
+            "ranges": [item for item in nonzero_ranges if item["file"] == entry["file"]],
+            "import_time_ranges": [
+                item for item in entry["import_time_ranges"]
+                if any(
+                    selected["file"] == item["file"]
+                    and selected["start"] <= item["end"]
+                    and item["start"] <= selected["end"]
+                    for selected in nonzero_ranges
+                )
+            ],
+        }
+        for entry in scope["files"]
+        if any(item["file"] == entry["file"] for item in nonzero_ranges)
+    ]
+    _write_mutation_pr_scope(root, cfg, output_dir, base, scope["merge_base"], scope, final)
+    _write_json_atomic(output_dir / "mutation-pr-enumeration.json", {
+        "schema_version": "1", "kind": "mutation_pr_enumeration",
+        "candidate_count": len(evidence), "dispatched_count": len(final),
+        "candidates": evidence,
+    })
+    return final
 
 
 def _write_mutation_pr_scope(
@@ -6985,6 +7139,8 @@ def main() -> int:
     parser.add_argument("--advisory-execution", action="store_true", help="Bind one shard for advisory-only result reuse")
     parser.add_argument("--aggregate-preflight-evidence", help="Retained preflight that binds a qualification aggregate")
     parser.add_argument("--preflight-manifest", help="Run bounded preflight from a partition manifest")
+    parser.add_argument("--enumerate-changed-manifests", metavar="DIRECTORY", help="Retain only changed manifests that generate mutants")
+    parser.add_argument("--enumeration-timeout", type=int, default=1800)
     parser.add_argument("--aggregate-preflight", metavar="DIRECTORY", help="Aggregate bounded preflight reports")
     parser.add_argument("--aggregate-capacity-enumeration", metavar="DIRECTORY", help="Aggregate isolated capacity enumeration")
     parser.add_argument("--resume-manifest", help="Run a resumable manifest-bound calibration shard")
@@ -7248,6 +7404,32 @@ def main() -> int:
                 )
         except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
             report = _error("unknown", f"Cannot prepare advisory reuse: {exc}")
+        print(json.dumps(report, indent=2) if args.json else format_report(report))
+        return 0 if report["status"] == "completed" else 2
+    if args.enumerate_changed_manifests:
+        try:
+            output_dir = Path(args.enumerate_changed_manifests)
+            manifests = sorted(
+                output_dir.glob("partition-*.json"),
+                key=lambda path: int(path.stem.split("-")[1]),
+            )
+            paths = enumerate_changed_partition_manifests(
+                args.root, mutation, output_dir, manifests,
+                args.base or mutation["base"], args.enumeration_timeout,
+            )
+            scope_path = output_dir / "mutation-pr-scope.json"
+            scope = json.loads(scope_path.read_text(encoding="utf-8")) if scope_path.is_file() else None
+            notes_path = output_dir / "mutation-pr-notes.json"
+            report = {
+                "status": "completed", "passed": True, "shard_count": len(paths),
+                "matrix": {"shard": list(range(len(paths)))},
+                "files": sorted(entry["file"] for entry in scope["files"]) if scope else [],
+                "advisory_exclude": mutation.get("advisory_exclude", []),
+                **({"notes": json.loads(notes_path.read_text(encoding="utf-8"))["notes"]}
+                   if notes_path.is_file() else {}),
+            }
+        except (OSError, ValueError) as exc:
+            report = _error("unknown", f"Cannot enumerate changed mutation manifests: {exc}")
         print(json.dumps(report, indent=2) if args.json else format_report(report))
         return 0 if report["status"] == "completed" else 2
     if args.prepare_manifests or args.prepare_changed_manifests:
