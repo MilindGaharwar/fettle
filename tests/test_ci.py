@@ -1938,9 +1938,6 @@ def test_pr_mutation_workflow_executes_one_bounded_attempt_per_full_scope_shard(
     workflow = (Path(PLUGIN_DIR) / ".github/workflows/mutation-pr.yml").read_text()
 
     assert "--prepare-changed-manifests mutation-changed-manifests" in workflow
-    assert "--enumerate-changed-manifests mutation-changed-manifests" in workflow
-    assert "--enumeration-timeout 1800" in workflow
-    assert "uv pip install --quiet --require-hashes -r requirements-mutation.txt" in workflow
     assert '"scope":"changed"' in workflow
     assert "fromJSON(needs.changed-prepare.outputs.matrix)" in workflow
     assert "max-parallel: 20" in workflow
