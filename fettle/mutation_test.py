@@ -529,7 +529,9 @@ def _get_changed_py_files(root: str, paths: list[str], base: str) -> dict:
     deleted: set[str] = set()
     changed_tests: set[str] = set()
     deleted_tests: set[str] = set()
+    shared_test_support_changed = False
     pyproject_changed = False
+    mapping_configuration_changed = False
     pyproject_modified = False
     version_file_statuses: dict[str, str] = {}
     for line in diff.stdout.splitlines():
@@ -540,6 +542,8 @@ def _get_changed_py_files(root: str, paths: list[str], base: str) -> dict:
         if "pyproject.toml" in changed_paths:
             pyproject_changed = True
             pyproject_modified = status == "M"
+        if ".fettle.toml" in changed_paths:
+            mapping_configuration_changed = True
         for version_file in ("pyproject.toml", "fettle/__init__.py"):
             if version_file in changed_paths:
                 version_file_statuses[version_file] = status
@@ -549,6 +553,11 @@ def _get_changed_py_files(root: str, paths: list[str], base: str) -> dict:
             changed_tests.update(test_paths)
             if status == "D":
                 deleted_tests.update(test_paths)
+            if any(
+                Path(item).name == "conftest.py" or not Path(item).name.startswith("test_")
+                for item in test_paths
+            ):
+                shared_test_support_changed = True
         if not path.endswith(".py") or (paths and not any(path.startswith(item) for item in paths)):
             continue
         if status == "D":
@@ -562,8 +571,10 @@ def _get_changed_py_files(root: str, paths: list[str], base: str) -> dict:
         "deleted": sorted(deleted),
         "changed_tests": sorted(changed_tests),
         "deleted_tests": sorted(deleted_tests),
+        "shared_test_support_changed": shared_test_support_changed,
         "pyproject_changed": pyproject_changed,
         "pyproject_modified": pyproject_modified,
+        "mapping_configuration_changed": mapping_configuration_changed,
         "version_pair_modified": version_file_statuses == {
             "pyproject.toml": "M",
             "fettle/__init__.py": "M",
@@ -680,6 +691,70 @@ def _modules_imported_by_test(source: str, filename: str) -> set[str]:
     return modules
 
 
+def _test_definition_intervals(tree: ast.AST) -> list[dict]:
+    """Return test/fixture definitions that can widen mapped production scope."""
+    fixtures = {
+        node.name
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and any(
+            isinstance(decorator, ast.Name) and decorator.id == "fixture"
+            or isinstance(decorator, ast.Attribute) and decorator.attr == "fixture"
+            for decorator in node.decorator_list
+        )
+    }
+    return [
+        item for item in _definition_intervals(tree)
+        if item["qualname"].split(".")[-1].startswith("test_")
+        or item["qualname"].split(".")[-1] in fixtures
+    ]
+
+
+def _changed_test_affects_existing_behavior(
+    root: str, merge_base: str, test: str, deleted: bool,
+) -> bool:
+    """Prove that a test change modifies/deletes existing test behavior."""
+    base_source = _git_blob_utf8(root, merge_base, test)
+    if base_source is None:
+        return False
+    try:
+        base_tree = ast.parse(base_source, filename=test)
+        base_definitions = _test_definition_intervals(base_tree)
+    except SyntaxError:
+        return False
+    if deleted:
+        return bool(base_definitions or any(isinstance(node, ast.Assert) for node in ast.walk(base_tree)))
+    head_path = Path(root) / test
+    try:
+        head_source = head_path.read_text(encoding="utf-8")
+        head_tree = ast.parse(head_source, filename=test)
+        head_definitions = _test_definition_intervals(head_tree)
+        diff = _run(["git", "diff", "--unified=0", merge_base, "HEAD", "--", test], root, 10)
+    except (OSError, UnicodeError, SyntaxError, subprocess.TimeoutExpired):
+        return False
+    if diff.returncode:
+        return False
+    base_identities = {(item["kind"], item["qualname"]) for item in base_definitions}
+    base_assertions = {
+        line
+        for node in ast.walk(base_tree) if isinstance(node, ast.Assert)
+        for line in range(node.lineno, node.end_lineno + 1)
+    }
+    for old_lines, new_lines in _zero_context_hunks(diff.stdout):
+        if old_lines & base_assertions or any(
+            old_lines & set(range(item["start"], item["end"] + 1))
+            for item in base_definitions
+        ):
+            return True
+        if any(
+            new_lines & set(range(item["start"], item["end"] + 1))
+            and (item["kind"], item["qualname"]) in base_identities
+            for item in head_definitions
+        ):
+            return True
+    return False
+
+
 def _changed_test_mutation_scope(
     root: str,
     merge_base: str,
@@ -688,17 +763,12 @@ def _changed_test_mutation_scope(
     deleted_tests: list[str],
     excluded: list[str],
 ) -> tuple[dict, list[str]]:
-    """Invert changed tests over base and head, widening whenever inversion is uncertain."""
+    """Widen mapped files only for modified/deleted existing test behavior."""
     production = [
         file for file in _get_all_py_files(root, cfg.get("paths", ["src/"]))
         if not any(file.startswith(item) for item in excluded)
     ]
-    ordinary = all(
-        Path(path).parent == Path("tests") and Path(path).name.startswith("test_")
-        for path in changed_tests
-    )
     mapped: set[str] = set()
-    ambiguous = not ordinary
     explicit = cfg.get("test_mappings", {})
     module_files = {}
     for file in production:
@@ -707,6 +777,14 @@ def _changed_test_mutation_scope(
             module = module.removesuffix(".__init__")
         module_files[module] = file
     for test in changed_tests:
+        if not (
+            Path(test).parent == Path("tests")
+            and Path(test).name.startswith("test_")
+            and _changed_test_affects_existing_behavior(
+                root, merge_base, test, test in deleted_tests,
+            )
+        ):
+            continue
         sources: list[str] = []
         base_source = _git_blob_utf8(root, merge_base, test)
         head_path = Path(root) / test
@@ -715,12 +793,9 @@ def _changed_test_mutation_scope(
             try:
                 head_source = head_path.read_text(encoding="utf-8")
             except (OSError, UnicodeError):
-                ambiguous = True
+                head_source = None
         if test in deleted_tests:
-            if base_source is None:
-                ambiguous = True
-        elif base_source is None or head_source is None:
-            ambiguous = True
+            head_source = None
         if base_source is not None:
             sources.append(base_source)
         if head_source is not None:
@@ -729,7 +804,6 @@ def _changed_test_mutation_scope(
             try:
                 modules = _modules_imported_by_test(source, test)
             except SyntaxError:
-                ambiguous = True
                 continue
             for module, file in module_files.items():
                 if module in modules or any(name.startswith(module + ".") for name in modules):
@@ -738,11 +812,8 @@ def _changed_test_mutation_scope(
             file for file, tests in explicit.items()
             if test in tests and file in production
         )
-    if ambiguous or not mapped:
-        scope = _whole_configured_mutation_scope(
-            root, cfg, excluded, "ambiguous_changed_test_mapping",
-        )
-        return scope, production
+    if not mapped:
+        return {"status": "completed", "files": [], "deleted": []}, []
     entries = []
     for file in sorted(mapped):
         source = (Path(root) / file).read_text(encoding="utf-8")
@@ -3923,13 +3994,14 @@ def _write_selected_partition_manifests(
         raise ValueError("mutation full_shards must be between 1 and 256")
     revision = _revision(root)
     output_dir.mkdir(parents=True, exist_ok=True)
-    shards: list[list[dict]] = [[] for _ in range(count)]
-    weights = [0] * count
+    nonempty_count = min(count, len(ranges))
+    shards: list[list[dict]] = [[] for _ in range(nonempty_count)]
+    weights = [0] * nonempty_count
     for item in sorted(
         ranges,
         key=lambda value: (-(value["end"] - value["start"] + 1), value["file"], value["start"]),
     ):
-        target = min(range(count), key=lambda index: (weights[index], index))
+        target = min(range(nonempty_count), key=lambda index: (weights[index], index))
         shards[target].append(item)
         weights[target] += item["end"] - item["start"] + 1
     paths = []
@@ -3939,7 +4011,7 @@ def _write_selected_partition_manifests(
             "schema_version": _PARTITION_SCHEMA_VERSION,
             "revision": revision,
             "shard_index": index,
-            "shard_count": count,
+            "shard_count": nonempty_count,
             "files": sorted({item["file"] for item in ordered}),
             "ranges": ordered,
         }
@@ -4166,6 +4238,12 @@ def write_changed_partition_manifests(
         path for path in selection["files"]
         if not any(path.startswith(item) for item in excluded)
     ]
+    report_notes = []
+    if selection.get("shared_test_support_changed"):
+        report_notes.append("shared test support changed; checked by the run on main")
+    if report_notes:
+        output_dir.mkdir(parents=True, exist_ok=True)
+        _write_json_atomic(output_dir / "mutation-pr-notes.json", {"notes": report_notes})
     raw_files = selection["files"]
     version_only_candidate = (
         selection.get("pyproject_modified", False)
@@ -4185,6 +4263,11 @@ def write_changed_partition_manifests(
             root, cfg, output_dir, base, selection["merge_base"], excluded,
             selection["deleted"], "consequential_release_metadata",
         ), files
+    if selection.get("mapping_configuration_changed"):
+        return _write_full_mutation_pr_scope(
+            root, cfg, output_dir, base, selection["merge_base"], excluded,
+            selection["deleted"], "changed_mapping_configuration",
+        ), files
     if selection.get("changed_tests"):
         test_scope, mapped_files = _changed_test_mutation_scope(
             root, selection["merge_base"], cfg, selection["changed_tests"],
@@ -4202,6 +4285,8 @@ def write_changed_partition_manifests(
             "files": [by_file[file] for file in sorted(by_file)],
             "deleted": sorted(set(production_scope["deleted"]) | set(test_scope["deleted"])),
         }
+        if not scope["files"]:
+            return [], []
         manifests = _write_selected_partition_manifests(
             root, cfg, output_dir,
             [item for entry in scope["files"] for item in entry["ranges"]],
@@ -7180,6 +7265,11 @@ def main() -> int:
                 **({
                     "files": changed_files,
                     "advisory_exclude": mutation.get("advisory_exclude", []),
+                    **({
+                        "notes": json.loads(
+                            (Path(args.prepare_changed_manifests) / "mutation-pr-notes.json").read_text()
+                        )["notes"],
+                    } if (Path(args.prepare_changed_manifests) / "mutation-pr-notes.json").is_file() else {}),
                 } if args.prepare_changed_manifests else {}),
             }
         except (OSError, ValueError) as exc:

@@ -9,12 +9,9 @@ narrow path cannot turn untested survivors into invisible debt.
 
 ## Assumptions
 
-- The independently accepted Q18 supplemental generation is the definition
-  replay oracle: #94 `5451/1807`, #91 `0/0`, #88 `7/0`, #86 `6718/2218`, and
-  #85 `340/116` for changed-file/changed-definition mutants. This is a
-  separately replayed reference oracle. Q22's final conservative-policy sets
-  are a distinct derived oracle and must be retained and independently checked
-  before implementation evidence passes; fallback may make them wider.
+- The five Q18 heads are a differential corpus, not a predicted-count oracle.
+  Q22a must show fewer or equal mutants than main whenever tests were not
+  modified, and the reviewer must reproduce the side-by-side table.
 - The existing partition manifest is the owning execution seam. Q22 changes
   range preparation, not mutmut invocation or terminal-outcome semantics.
 - Q20 reuse identities already bind manifest ranges; changed Q22 ranges will
@@ -71,25 +68,19 @@ be repaired after a narrow cache has already omitted candidates.
    chunks, and reject tampering. Retain existing runner, policy, timeout,
    exclusion, reuse, and projection behavior. Update `docs/behavior-map.md` in
    this implementation commit.
-5. **Scheduled debt path.** Add separately named jobs to the existing scheduled
-   workflow. Validate the predecessor chain and select its unique nearest
-   ancestor tip independent of API order, apply standard exclusions but not
-   PR-only advisory exclusions, run whole-file changed head files, and publish
-   separate execution-completeness and debt decisions. Never alter the existing
-   scheduled preflight route.
-6. **Replay and review evidence.** Reproduce all five Q18 counts, run focused
+5. **Replay and review evidence.** Compare all five Q18 heads side by side with
+   main, including files, range lines, generated mutants, dispatched jobs, and
+   the applied balanced rule. Run focused
    and full tests, differential base/candidate corpus, built-wheel clean-home
    checks where applicable, Fettle scan, completion validation, and external
-   exact-tree pre-review. A real scheduled run is still required before the
-   acceptance criterion is complete.
+   exact-tree pre-review. Q22b separately owns the run on main.
 
 ## Blast radius
 
 - `fettle/mutation_test.py`: changed-range derivation and manifest preparation.
 - `tests/test_mutation_test.py`: contract, boundary, error, replay, and
   regression evidence.
-- `.github/workflows/mutation.yml`: additive scheduled whole-file catch-up and
-  debt publication only; existing scheduled preflight behavior remains.
+- `.github/workflows/mutation-pr.yml`: PR prepare and nonempty-shard dispatch.
 - `tests/test_ci.py`: parsed workflow contract and negative controls.
 - `docs/behavior-map.md`, Q18 review supplement, handover, and Q22 evidence.
 - No config schema, threshold, target, exclusion, timeout, mutmut runner,
@@ -102,8 +93,7 @@ commit. Each work package has one binary check. If replay counts do not match,
 the selector is not tuned to the expected numbers; the mismatch is diagnosed
 against exact source/diff and the contract is returned for review.
 
-Implementation may begin only after the contract commit is independently
-attacked with no standing finding. Q22 is not ready for pre-review until all
-automated gates pass and a real scheduled run has completed once. Code remains
-local until exact-tree external pre-review passes.
+Q22a is not ready for pre-review until all automated gates and the five-head
+differential table pass. Code remains local until exact-tree external pre-review
+passes. Q22b and its authorized manual run remain separate.
 

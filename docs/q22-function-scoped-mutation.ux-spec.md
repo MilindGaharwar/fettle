@@ -108,9 +108,10 @@ ambiguity to exact modes and ranges.
 | Deletion-only body line, nested node, module statement, or unmatched deleted line | Whole-file head scope for that file | A deletion-only hunk never narrows to zero |
 | Wholly deleted definition or split/merged definitions | Whole-file head scope when the file remains; deleted file recorded with no head range | No structural identity is guessed |
 | Renamed or moved definition, including edited rename, duplicate body, swap, or pure move | Whole-file head scope | Renames satisfy non-omission through conservative widening |
-| Renamed or copied file | Whole-file new path when Git reports an unambiguous head path; otherwise whole configured scope | Old and new paths are retained |
-| Changed test file mapped to production files | Whole-file scope for the union of base and head inverse mappings, including explicit mappings | Deleted/renamed tests use both paths and blobs |
-| Changed `conftest.py`, imported test helper, mapping configuration, unparseable test, or ambiguous inverse mapping | Whole configured production scope | Mapping uncertainty never yields `not_applicable` |
+| Renamed or copied production file | Whole-file new path for uncertainty about that file | Uncertainty about one file never widens unrelated files |
+| Modified/deleted existing test function, fixture, or assertion | Whole-file scope for the union of base and head mappings | Purely added tests never widen |
+| Changed `conftest.py`, imported test helper, test configuration, or unparseable test | No PR widening; report `shared test support changed; checked by the run on main` | The run on main owns shared-support coverage |
+| Changed mutation mapping configuration | Today's configured PR scope | The report identifies the main-equivalent fallback |
 | Production and mapped-test changes together | Union of changed-definition scope and mapped whole-file scope | Whole-file mapping wins for overlaps |
 | Syntax error, undecodable blob, unsupported AST, symlink, missing blob, overlapping/conflicting diff, or path escape | Today's whole-file scope for the affected production file | Machine-readable fallback reason |
 | Missing or malformed base/head/merge-base identity | Non-pass | No narrowing and no inferred success |
@@ -162,18 +163,24 @@ When scope is prepared
 Then the affected existing head file uses whole-file scope, a wholly deleted
 file retains no executable range, and no deletion becomes zero scope.
 
-### Scenario: changed mapped test preserves today's source scope
+### Scenario: changed existing test preserves mapped source scope
 
-Given only a test file changes and it maps to two production files
+Given an existing test function, fixture, or assertion changes and maps to two production files
 When scope is prepared
 Then both production files retain today's whole-file ranges.
 
-### Scenario: changed test mapping is uncertain
+### Scenario: purely added tests remain narrow
 
-Given a deleted or unparseable test, changed mapping configuration, imported
-test helper, or `conftest.py` change cannot be inverted completely
+Given a new test function or new test file is added without changing existing tests
 When scope is prepared
-Then the whole configured production scope is selected rather than zero scope.
+Then no production file is added to the pull-request mutation scope.
+
+### Scenario: shared test support is deferred visibly
+
+Given `conftest.py`, an imported test helper, or test configuration changes
+When scope is prepared
+Then the pull-request scope is not widened and the report says
+`shared test support changed; checked by the run on main`.
 
 ### Scenario: ambiguity widens instead of hiding work
 
@@ -219,12 +226,10 @@ interval advances the accepted head so it is not repeated forever.
 
 ## Success criteria
 
-1. Replaying Q18 heads #94, #91, #88, #86, and #85 first reproduces the
-   accepted AST changed-definition fingerprint sets as a reference oracle. The
-   production prepare → scope → manifest → generation path then matches a
-   separately retained and independently checked final-policy fingerprint set,
-   which may be wider where conservative fallback applies. Counts alone do not
-   pass: expected fingerprints may not be offset by unrelated fingerprints.
+1. Replaying #94, #91, #88, #86, and #85 gives fewer or equal mutants than
+   main on every one whose tests were not modified, and the side-by-side table
+   of files, range lines, generated mutants, dispatched jobs, and applied rule
+   is reproduced by the reviewer.
 2. Each replay retains exact base, head, resolved merge base, zero-context diff
    digest, base/head source digests, selector policy/version digest, normalized
    range digest, and pre/post-projection fingerprint digests.
@@ -234,8 +239,8 @@ interval advances the accepted head so it is not repeated forever.
    negative mutation makes the asserted property fail.
 4. Existing full-scope, Q19 zero-scope, Q20 reuse, and Q21 runner contracts do
    not weaken.
-5. The scheduled whole-file path has one retained completed run before Q22 is
-   accepted. Merely adding a cron does not meet this criterion.
+5. Q22a contains no scheduled-run implementation. The separately reviewed Q22b
+   owns the run-on-main proof.
 6. Structural tests freeze the PR runner, mutmut version, score fields,
    exclusions, 21,300-second engine timeout, 360-minute worker timeout,
    max-parallel 20, projection ratio, and existing scheduled preflight behavior.

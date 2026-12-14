@@ -2620,7 +2620,7 @@ def test_synthetic_module_only_literal_version_change_keeps_full_scope(tmp_path)
         str(tmp_path), config, tmp_path / "module-only-manifests", base,
     )
 
-    assert len(paths) == 256
+    assert len(paths) == 1
     assert changed == ["fettle/__init__.py"]
 
 
@@ -2997,7 +2997,7 @@ def _q22_test_mapping_repository(tmp_path: Path) -> str:
     ).stdout.strip()
 
 
-def test_q22_changed_test_uses_union_of_base_and_head_inverse_mappings(tmp_path):
+def test_q22_import_only_test_change_does_not_widen_scope(tmp_path):
     base = _q22_test_mapping_repository(tmp_path)
     (tmp_path / "tests/test_owner.py").write_text("from src.b import value\n")
     subprocess.run(["git", "commit", "-qam", "remap test"], cwd=tmp_path, check=True)
@@ -3008,18 +3008,54 @@ def test_q22_changed_test_uses_union_of_base_and_head_inverse_mappings(tmp_path)
         output, base,
     )
 
-    manifests = [load_partition_manifest(path) for path in paths]
-    scope = load_mutation_pr_scope(
-        output / "mutation-pr-scope.json", manifests, root=str(tmp_path),
+    assert paths == []
+    assert changed == []
+    assert not (output / "mutation-pr-scope.json").exists()
+
+
+def test_q22_purely_added_test_does_not_widen_scope(tmp_path):
+    base = _q22_test_mapping_repository(tmp_path)
+    (tmp_path / "tests/test_added.py").write_text(
+        "from src.b import value\n\ndef test_added():\n    assert value() == 2\n",
     )
-    assert changed == ["src/a.py", "src/b.py"]
-    assert [(entry["file"], entry["mode"], entry["fallback_reason"]) for entry in scope["files"]] == [
-        ("src/a.py", "mapped_test_whole_file", "changed_test_mapping"),
-        ("src/b.py", "mapped_test_whole_file", "changed_test_mapping"),
-    ]
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "add test"], cwd=tmp_path, check=True)
+
+    paths, changed = write_changed_partition_manifests(
+        str(tmp_path), {"paths": ["src/"], "exclude": [], "full_shards": 256},
+        tmp_path / "manifests", base,
+    )
+
+    assert paths == []
+    assert changed == []
 
 
-def test_q22_unparseable_changed_test_widens_to_configured_scope(tmp_path):
+def test_q22_added_assertion_to_existing_test_widens_mapped_file(tmp_path):
+    base = _q22_test_mapping_repository(tmp_path)
+    (tmp_path / "tests/test_owner.py").write_text(
+        "from src.a import value\n\ndef test_value():\n    value()\n",
+    )
+    subprocess.run(["git", "commit", "-qam", "add existing test"], cwd=tmp_path, check=True)
+    base = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=tmp_path, check=True,
+        capture_output=True, text=True,
+    ).stdout.strip()
+    (tmp_path / "tests/test_owner.py").write_text(
+        "from src.a import value\n\ndef test_value():\n    assert value() == 1\n",
+    )
+    subprocess.run(["git", "commit", "-qam", "add assertion to existing test"], cwd=tmp_path, check=True)
+
+    paths, changed = write_changed_partition_manifests(
+        str(tmp_path), {"paths": ["src/"], "exclude": [], "full_shards": 256},
+        tmp_path / "manifests", base,
+    )
+
+    assert changed == ["src/a.py"]
+    assert len(paths) == 1
+    assert load_partition_manifest(paths[0])["files"] == ["src/a.py"]
+
+
+def test_q22_unparseable_changed_test_does_not_widen_configured_scope(tmp_path):
     base = _q22_test_mapping_repository(tmp_path)
     (tmp_path / "tests/test_owner.py").write_text("from src.a import (\n")
     subprocess.run(["git", "commit", "-qam", "break test"], cwd=tmp_path, check=True)
@@ -3030,17 +3066,50 @@ def test_q22_unparseable_changed_test_widens_to_configured_scope(tmp_path):
         output, base,
     )
 
-    manifests = [load_partition_manifest(path) for path in paths]
-    scope = load_mutation_pr_scope(
-        output / "mutation-pr-scope.json", manifests, root=str(tmp_path),
+    assert paths == []
+    assert changed == []
+    assert not (output / "mutation-pr-scope.json").exists()
+
+
+def test_q22_shared_test_support_records_main_run_note_without_widening(tmp_path):
+    base = _q22_test_mapping_repository(tmp_path)
+    (tmp_path / "tests/conftest.py").write_text("VALUE = 1\n")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "add shared support"], cwd=tmp_path, check=True)
+    output = tmp_path / "manifests"
+
+    paths, changed = write_changed_partition_manifests(
+        str(tmp_path), {"paths": ["src/"], "exclude": [], "full_shards": 256},
+        output, base,
     )
-    assert changed == ["src/a.py", "src/b.py"]
-    assert {entry["fallback_reason"] for entry in scope["files"]} == {
-        "ambiguous_changed_test_mapping",
+
+    assert paths == []
+    assert changed == []
+    assert json.loads((output / "mutation-pr-notes.json").read_text()) == {
+        "notes": ["shared test support changed; checked by the run on main"],
     }
 
 
-def test_q22_production_and_test_changes_union_narrow_and_whole_scope(tmp_path):
+def test_q22_mapping_configuration_change_uses_main_equivalent_scope(tmp_path):
+    base = _q22_test_mapping_repository(tmp_path)
+    (tmp_path / ".fettle.toml").write_text("[mutation]\npaths = [\"src/\"]\n")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "change mapping policy"], cwd=tmp_path, check=True)
+    output = tmp_path / "manifests"
+
+    paths, changed = write_changed_partition_manifests(
+        str(tmp_path), {"paths": ["src/"], "exclude": [], "full_shards": 2},
+        output, base,
+    )
+
+    assert changed == []
+    assert len(paths) == 2
+    assert {
+        file for path in paths for file in load_partition_manifest(path)["files"]
+    } == {"src/a.py", "src/b.py"}
+
+
+def test_q22_production_and_import_only_test_change_stays_narrow(tmp_path):
     base = _q22_test_mapping_repository(tmp_path)
     (tmp_path / "src/c.py").write_text(
         "def changed():\n    return 1\n\ndef untouched():\n    return 2\n",
@@ -3068,12 +3137,8 @@ def test_q22_production_and_test_changes_union_narrow_and_whole_scope(tmp_path):
         output / "mutation-pr-scope.json", manifests, root=str(tmp_path),
     )
     by_file = {entry["file"]: entry for entry in scope["files"]}
-    assert changed == ["src/a.py", "src/b.py", "src/c.py"]
-    assert by_file["src/a.py"]["mode"] == "mapped_test_whole_file"
-    assert by_file["src/a.py"]["ranges"] == [
-        {"file": "src/a.py", "start": 1, "end": 2},
-    ]
-    assert by_file["src/b.py"]["mode"] == "mapped_test_whole_file"
+    assert changed == ["src/c.py"]
+    assert set(by_file) == {"src/c.py"}
     assert by_file["src/c.py"]["mode"] == "changed_definitions"
     assert by_file["src/c.py"]["ranges"] == [
         {"file": "src/c.py", "start": 1, "end": 2},

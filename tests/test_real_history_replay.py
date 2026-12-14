@@ -120,7 +120,7 @@ def test_real_code_change_shard_count_is_unchanged_by_version_classifier(tmp_pat
         str(clone), config, tmp_path / "code-manifests", f"{CODE_CHANGE}^",
     )
 
-    assert len(paths) == 3
+    assert len(paths) == 1
     assert changed == ["fettle/mutation_test.py"]
 
 

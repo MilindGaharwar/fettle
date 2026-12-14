@@ -2441,7 +2441,8 @@ def test_pr_advisory_real_prepare_distinguishes_docs_and_one_source_file(tmp_pat
     assert source.returncode == 0, source.stderr
     prepared = json.loads(source.stdout)
     assert prepared["files"] == ["src/a.py"]
-    assert prepared["shard_count"] == 2
+    assert prepared["shard_count"] == 1
+    assert prepared["matrix"] == {"shard": [0]}
     manifests = [
         json.loads(path.read_text())
         for path in sorted((repo / "source-manifests").glob("partition-*.json"))
