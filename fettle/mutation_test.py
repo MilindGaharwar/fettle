@@ -3673,6 +3673,26 @@ def _advisory_policy_digest(config: dict) -> str:
     })
 
 
+def _pinned_mutation_tool_versions(requirements: bytes) -> dict[str, str]:
+    """Read tool identity from the digest-bound mutation lock, not the caller environment."""
+    try:
+        text = requirements.decode("utf-8")
+    except UnicodeError as exc:
+        raise ValueError("advisory reuse pinned runtime is not UTF-8") from exc
+    versions: dict[str, str] = {}
+    for line in text.splitlines():
+        match = re.fullmatch(r"(mutmut|pytest)==([^\s\\]+)\s*\\?", line)
+        if not match:
+            continue
+        name, version = match.groups()
+        if name in versions or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+(?:[A-Za-z0-9_.+-]*)?", version):
+            raise ValueError(f"advisory reuse pinned {name} version is malformed or duplicated")
+        versions[name] = version
+    if set(versions) != {"mutmut", "pytest"}:
+        raise ValueError("advisory reuse pinned tool versions are incomplete")
+    return versions
+
+
 def build_advisory_reuse_identity(root: str, manifest: dict, config: dict) -> dict:
     """Bind advisory reuse to every byte that can affect one shard's outcome."""
     root_path = Path(root)
@@ -3700,9 +3720,11 @@ def build_advisory_reuse_identity(root: str, manifest: dict, config: dict) -> di
 
     runtime = root_path / "requirements-mutation.txt"
     try:
-        runtime_digest = hashlib.sha256(runtime.read_bytes()).hexdigest()
+        runtime_bytes = runtime.read_bytes()
+        runtime_digest = hashlib.sha256(runtime_bytes).hexdigest()
     except (OSError, UnicodeError) as exc:
         raise ValueError("advisory reuse pinned runtime is unreadable") from exc
+    tool_versions = _pinned_mutation_tool_versions(runtime_bytes)
     manifest_scope = {
         key: manifest.get(key)
         for key in ("schema_version", "shard_index", "shard_count", "files", "ranges")
@@ -3712,6 +3734,11 @@ def build_advisory_reuse_identity(root: str, manifest: dict, config: dict) -> di
         "source_digests": digests(files, "source"),
         "mapped_test_digests": digests(tests, "mapped test"),
         "requirements_mutation_digest": runtime_digest,
+        "tool_versions_digest": _canonical_digest({
+            "python": platform.python_version(),
+            **tool_versions,
+            "test_runner": _TEST_RUNNER,
+        }),
         "policy_digest": _advisory_policy_digest(config),
     }
     return {"schema_version": "1", "digest": _canonical_digest(payload), **payload}
@@ -3781,7 +3808,11 @@ def prepare_advisory_reuse(
     reused_shards = []
     for index, manifest in enumerate(manifests):
         report = reusable_by_index.get(index)
-        if not isinstance(report, dict) or report.get("status") != "completed":
+        if (
+            not isinstance(report, dict)
+            or report.get("status") != "completed"
+            or report.get("passed") is not True
+        ):
             continue
         original_revision = report.get("revision")
         if (
@@ -3835,12 +3866,20 @@ def prepare_advisory_reuse_candidates(
     config: dict,
     manifests: list[dict],
     candidates: list[dict],
+    *,
+    current_pull_request_number: int,
 ) -> dict:
     """Select each shard from the newest valid retained content match."""
     manifests = sorted(manifests, key=lambda item: item.get("shard_index", -1))
     expected = list(range(len(manifests)))
     if not manifests or [item.get("shard_index") for item in manifests] != expected:
         raise ValueError("advisory reuse manifests are incomplete or unordered")
+    if (
+        not isinstance(current_pull_request_number, int)
+        or isinstance(current_pull_request_number, bool)
+        or current_pull_request_number < 1
+    ):
+        raise ValueError("advisory reuse pull request identity is malformed")
     current_revision = _revision(root)
     valid_candidates = []
     for candidate in candidates:
@@ -3849,6 +3888,8 @@ def prepare_advisory_reuse_candidates(
         run_id = str(candidate.get("run_id", "")) if isinstance(candidate, dict) else ""
         attempt = str(candidate.get("run_attempt", "")) if isinstance(candidate, dict) else ""
         started = candidate.get("run_started_at") if isinstance(candidate, dict) else None
+        pull_request_number = candidate.get("pull_request_number") if isinstance(candidate, dict) else None
+        run_conclusion = candidate.get("run_conclusion") if isinstance(candidate, dict) else None
         if (
             not isinstance(identity, dict)
             or identity.get("kind") != "mutation_pr_advisory_identity"
@@ -3861,15 +3902,29 @@ def prepare_advisory_reuse_candidates(
             or not re.fullmatch(r"[1-9][0-9]*", attempt)
             or not isinstance(started, str)
             or not isinstance(reports, list)
+            or run_conclusion not in {"success", "failure"}
+            or (
+                run_conclusion == "failure"
+                and (
+                    type(pull_request_number) is not int
+                    or pull_request_number != current_pull_request_number
+                    or type(identity.get("pull_request_number")) is not int
+                    or identity.get("pull_request_number") != current_pull_request_number
+                )
+            )
         ):
             continue
         by_index: dict[int, dict | None] = {}
+        malformed_reports = False
         for report in reports:
             index = report.get("shard_index") if isinstance(report, dict) else None
             if not isinstance(index, int) or isinstance(index, bool) or index not in expected:
-                continue
+                malformed_reports = True
+                break
             by_index[index] = report if index not in by_index else None
-        valid_candidates.append((started, run_id, attempt, identity, by_index))
+        if malformed_reports:
+            continue
+        valid_candidates.append((started, run_id, attempt, run_conclusion, identity, by_index))
     valid_candidates.sort(key=lambda item: item[0], reverse=True)
 
     reused_reports = []
@@ -3877,12 +3932,12 @@ def prepare_advisory_reuse_candidates(
     reasons = []
     digest_fields = (
         "manifest_digest", "source_digests", "mapped_test_digests",
-        "requirements_mutation_digest", "policy_digest",
+        "requirements_mutation_digest", "tool_versions_digest", "policy_digest",
     )
     for index, manifest in enumerate(manifests):
         current_identity = build_advisory_reuse_identity(root, manifest, config)
         observed = None
-        for _started, run_id, attempt, source_identity, by_index in valid_candidates:
+        for _started, run_id, attempt, run_conclusion, source_identity, by_index in valid_candidates:
             report = by_index.get(index)
             if not isinstance(report, dict):
                 continue
@@ -3894,6 +3949,7 @@ def prepare_advisory_reuse_candidates(
                 continue
             if (
                 report.get("status") != "completed"
+                or report.get("passed") is not True
                 or report.get("selection") != "shard"
                 or report.get("shard_count") != len(manifests)
                 or report.get("revision") != source_identity["head_sha"]
@@ -3901,11 +3957,19 @@ def prepare_advisory_reuse_candidates(
             ):
                 continue
             existing_provenance = report.get("reuse_provenance")
+            if run_conclusion == "failure" and "reuse_provenance" in report:
+                continue
             if existing_provenance is not None:
                 provenance = _bound_advisory_reuse_provenance(report)
                 if provenance is None:
                     continue
             else:
+                if run_conclusion == "failure" and (
+                    str(report.get("run_id", "")) != run_id
+                    or str(report.get("run_attempt", "")) != attempt
+                    or report.get("fresh_execution") is not True
+                ):
+                    continue
                 provenance = {
                     "source_run_id": run_id,
                     "source_run_attempt": attempt,
@@ -4818,11 +4882,7 @@ def _run_mutmut(
         ]
         if patch_path:
             argv.extend(["--use-patch-file", patch_path])
-        run = _run(
-            argv,
-            root,
-            timeout,
-        )
+        run = _run(argv, root, timeout)
     except subprocess.TimeoutExpired:
         return _error("tool_error", f"Mutation run timed out after {timeout}s", engine_version=actual)
     except OSError as exc:
@@ -6246,6 +6306,7 @@ def main() -> int:
     parser.add_argument("--reuse-source-run-id")
     parser.add_argument("--reuse-source-run-attempt")
     parser.add_argument("--reuse-candidates-index", metavar="PATH")
+    parser.add_argument("--reuse-pull-request-number", type=int)
     parser.add_argument("--advisory-projection-ledger", metavar="PATH")
     parser.add_argument("--advisory-projection-manifests", metavar="DIRECTORY")
     parser.add_argument("--advisory-projection-matrix", metavar="PATH")
@@ -6475,17 +6536,31 @@ def main() -> int:
                     identities = list(candidate_root.rglob("mutation-pr-identity.json"))
                     if len(identities) != 1:
                         continue
+                    selected_paths = sorted(
+                        path for path in candidate_root.rglob("mutation-report.json")
+                        if "mutation-pr-reports" in path.parts
+                    )
+                    raw_paths = sorted(
+                        path for path in candidate_root.rglob("mutation-report.json")
+                        if "mutation-pr-raw-reports" in path.parts
+                    )
+                    identity = json.loads(identities[0].read_text(encoding="utf-8"))
+                    selected_complete = (
+                        isinstance(identity.get("shard_count"), int)
+                        and len(selected_paths) == identity["shard_count"]
+                    )
+                    use_raw = item.get("run_conclusion") == "failure" and not selected_complete
                     candidates.append({
                         **item,
-                        "identity": json.loads(identities[0].read_text(encoding="utf-8")),
+                        "identity": identity,
                         "reports": [
                             json.loads(path.read_text(encoding="utf-8"))
-                            for path in sorted(candidate_root.rglob("mutation-report.json"))
-                            if "mutation-pr-reports" in path.parts
+                            for path in (raw_paths if use_raw else selected_paths)
                         ],
                     })
                 report = prepare_advisory_reuse_candidates(
                     args.root, mutation, manifests, candidates,
+                    current_pull_request_number=args.reuse_pull_request_number,
                 )
             else:
                 reports = [
