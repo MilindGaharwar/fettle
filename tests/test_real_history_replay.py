@@ -11,7 +11,7 @@ import tarfile
 
 import pytest
 
-from fettle.mutation_test import write_changed_partition_manifests
+from fettle.mutation_test import load_partition_manifest, write_changed_partition_manifests
 
 
 ROOT = Path(__file__).parents[1]
@@ -108,7 +108,7 @@ def test_real_release_commit_version_pair_is_the_only_python_zero_scope(tmp_path
     assert changed == ["fettle/__init__.py"]
 
 
-def test_real_code_change_shard_count_is_unchanged_by_version_classifier(tmp_path):
+def test_real_code_change_job_count_uses_selected_line_budget(tmp_path):
     _require_objects(CODE_CHANGE, f"{CODE_CHANGE}^")
     clone = _clone_at(tmp_path, CODE_CHANGE)
     config = {
@@ -120,7 +120,11 @@ def test_real_code_change_shard_count_is_unchanged_by_version_classifier(tmp_pat
         str(clone), config, tmp_path / "code-manifests", f"{CODE_CHANGE}^",
     )
 
-    assert len(paths) == 1
+    assert len(paths) == 3
+    assert all(
+        sum(item["end"] - item["start"] + 1 for item in load_partition_manifest(path)["ranges"]) <= 60
+        for path in paths
+    )
     assert changed == ["fettle/mutation_test.py"]
 
 

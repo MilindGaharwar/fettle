@@ -132,6 +132,26 @@ supplied ranges against the external scope record rather than recomputing
 whole-file chunks. Missing, extra, overlapping, out-of-bounds, stale, tampered,
 or valid-manifest/wrong-scope substitutions are non-pass.
 
+Prepare dispatches every manifest that contains a non-empty selected source
+range; it does not generate mutants or infer mutant presence. For selected
+Q22 scope, ranges are ordered per file and packed into jobs of at most that
+file's `[mutation].chunk_lines` value, or `default_chunk_lines` when no
+per-file value exists. A range may be split at the budget boundary, no empty
+manifest is emitted, and each selected physical line appears exactly once.
+The existing 256-manifest topology remains unchanged for whole-configured
+rule-e fallback and full runs. A worker that generates no mutants records
+`not_applicable`, `score: null`, and `No mutants in range`; this is a
+successful terminal worker result but never a mutation-score pass. Aggregation
+retains those ranges as not applicable and scores only actual mutant outcomes;
+when every range is not applicable, the aggregate is also not applicable.
+
+Advisory reuse remains content- and identity-bound to the exact manifest
+ranges, source and mapped-test bytes, mutation requirements, and policy. A
+rerun of one pull-request head can therefore reuse compatible jobs within that
+pull request. Per-pull-request ranges normally differ across pull requests, so
+there is no cross-pull-request reuse unless the full reuse identity happens to
+match exactly; index or apparent range similarity alone never permits reuse.
+
 The existing runtime projection is not bypassed. A narrow range may dispatch
 only when compatible range evidence satisfies the unchanged 21,300-second
 engine budget and 85% admission ratio. Otherwise preparation widens to today's

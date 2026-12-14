@@ -2573,7 +2573,7 @@ def test_synthetic_version_pair_is_the_only_python_zero_scope(tmp_path):
     assert changed == ["fettle/__init__.py"]
 
 
-def test_synthetic_code_change_shard_count_is_unchanged_by_version_classifier(tmp_path):
+def test_synthetic_code_change_job_count_uses_selected_line_budget(tmp_path):
     base = _version_scope_repository(tmp_path)
     (tmp_path / "fettle/product.py").write_text("\n".join(["VALUE = 2"] * 255) + "\n")
     _commit_fixture_head(tmp_path, "code change")
@@ -2586,7 +2586,11 @@ def test_synthetic_code_change_shard_count_is_unchanged_by_version_classifier(tm
         str(tmp_path), config, tmp_path / "code-manifests", base,
     )
 
-    assert len(paths) == 3
+    assert len(paths) == 255
+    assert all(
+        sum(item["end"] - item["start"] + 1 for item in load_partition_manifest(path)["ranges"]) == 1
+        for path in paths
+    )
     assert changed == ["fettle/product.py"]
 
 
@@ -2775,6 +2779,40 @@ def test_q22_changed_manifests_use_selected_ranges_and_keep_schema(tmp_path):
     }
     assert manifest["ranges"] == [{"file": "src/app.py", "start": 1, "end": 2}]
     assert manifest["files"] == ["src/app.py"]
+
+
+def test_q22_changed_manifests_pack_selected_lines_to_configured_per_file_budget(tmp_path):
+    base = _q22_scope_repository(
+        tmp_path,
+        "def first():\n    return 1\n\ndef second():\n    return 2\n",
+    )
+    _q22_commit_head(
+        tmp_path,
+        "def first():\n    return 3\n\ndef second():\n    return 4\n",
+    )
+
+    paths, _ = write_changed_partition_manifests(
+        str(tmp_path),
+        {
+            "paths": ["src/"], "exclude": [], "advisory_exclude": [],
+            "default_chunk_lines": 3, "full_shards": 256,
+        },
+        tmp_path / "manifests", base,
+    )
+    manifests = [load_partition_manifest(path) for path in paths]
+
+    assert len(manifests) == 2
+    assert [manifest["shard_index"] for manifest in manifests] == [0, 1]
+    assert {manifest["shard_count"] for manifest in manifests} == {2}
+    assert [
+        sum(item["end"] - item["start"] + 1 for item in manifest["ranges"])
+        for manifest in manifests
+    ] == [3, 1]
+    assert [item for manifest in manifests for item in manifest["ranges"]] == [
+        {"file": "src/app.py", "start": 1, "end": 2},
+        {"file": "src/app.py", "start": 4, "end": 4},
+        {"file": "src/app.py", "start": 5, "end": 5},
+    ]
 
 
 def test_q22_changed_manifests_write_digest_bound_scope_record(tmp_path):
@@ -5196,7 +5234,7 @@ def test_zero_mutants_is_unknown_not_perfect(tmp_path):
     assert result["passed"] is False
 
 
-def test_zero_mutant_line_shard_is_completed_for_aggregate_coverage(tmp_path):
+def test_zero_mutant_line_shard_is_not_applicable_for_score(tmp_path):
     engine = {
         "status": "completed", "engine_version": "2.5.1", "run_exit_code": 0, "results_exit_code": 0,
         "test_runner": "python -m pytest -x --assert=plain {mapped_tests}", "tests_run": ["tests/test_app.py"],
@@ -5220,7 +5258,8 @@ def test_zero_mutant_line_shard_is_completed_for_aggregate_coverage(tmp_path):
             {"paths": ["src/"], "all": True, "shard_index": 0, "shard_count": 1},
         )
 
-    assert result["status"] == "completed"
+    assert result["status"] == "not_applicable"
+    assert result["message"] == "No mutants in range"
     assert result["score"] is None
     assert result["passed"] is True
 
@@ -5912,6 +5951,65 @@ def test_advisory_aggregate_retains_reuse_provenance_and_stays_ineligible(tmp_pa
     assert result["qualification_eligible"] is False
     assert result["reused_shards"] == [0, 1]
     assert [item["shard_index"] for item in result["reuse_provenance"]] == [0, 1]
+
+
+def test_advisory_aggregate_excludes_zero_mutant_range_from_score(tmp_path):
+    config, manifests, reports = _advisory_reuse_fixture(tmp_path)
+    reports = deepcopy(reports)
+    for index, report in enumerate(reports):
+        report.update(revision="b" * 40, manifest_digest=manifests[index]["digest"])
+    reports[0].update({
+        "status": "not_applicable", "message": "No mutants in range",
+        "score": None, "passed": True, "non_killed": [], "survivors": [],
+        **{state: 0 for state in ("killed", "survived", "timeout", "suspicious", "untested", "skipped")},
+    })
+
+    with (
+        patch("fettle.mutation_test._revision", return_value="b" * 40),
+        patch("fettle.mutation_test._run", return_value=_proc(out="b" * 40 + "\n")),
+    ):
+        result = aggregate_shards(
+            str(tmp_path), reports, ["fettle/"], [], 2, 70,
+            test_mappings=config["test_mappings"], policy_config=config,
+            manifests=manifests, advisory=True,
+        )
+
+    assert result["status"] == "completed"
+    assert result["score"] == reports[1]["score"]
+    assert result["not_applicable_ranges"] == manifests[0]["ranges"]
+
+
+def test_advisory_aggregate_all_zero_mutant_ranges_is_not_applicable(tmp_path):
+    config, manifests, reports = _advisory_reuse_fixture(tmp_path)
+    reports = deepcopy(reports)
+    for index, report in enumerate(reports):
+        report.update(revision="b" * 40, manifest_digest=manifests[index]["digest"])
+        report.update({
+            "status": "not_applicable", "message": "No mutants in range",
+            "score": None, "passed": True, "non_killed": [], "survivors": [],
+            **{state: 0 for state in ("killed", "survived", "timeout", "suspicious", "untested", "skipped")},
+        })
+
+    with (
+        patch("fettle.mutation_test._revision", return_value="b" * 40),
+        patch("fettle.mutation_test._run", return_value=_proc(out="b" * 40 + "\n")),
+    ):
+        result = aggregate_shards(
+            str(tmp_path), reports, ["fettle/"], [], 2, 70,
+            test_mappings=config["test_mappings"], policy_config=config,
+            manifests=manifests, advisory=True,
+        )
+
+    assert result["status"] == "not_applicable"
+    assert result["message"] == "No mutants in selected ranges"
+    assert result["score"] is None
+    assert result["passed"] is True
+    assert result["aggregation_mode"] == "advisory"
+    assert result["qualification_eligible"] is False
+    assert len(result["source_scope_digest"]) == 64
+    assert result["not_applicable_ranges"] == [
+        item for manifest in manifests for item in manifest["ranges"]
+    ]
 
 
 def test_stamped_advisory_reports_reuse_through_selection_and_aggregation(tmp_path):

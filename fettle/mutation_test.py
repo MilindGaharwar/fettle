@@ -3986,24 +3986,39 @@ def _write_selected_partition_manifests(
     output_dir: Path,
     ranges: list[dict],
 ) -> list[Path]:
-    """Write the existing manifest schema over a proven selected range set."""
+    """Pack selected source lines per file using the configured line budget."""
     if not ranges:
         return []
-    count = int(cfg.get("full_shards", 1))
-    if count < 1 or count > 256:
-        raise ValueError("mutation full_shards must be between 1 and 256")
+    default_budget = int(cfg.get("default_chunk_lines", 60))
+    configured_budgets = cfg.get("chunk_lines", {})
+    if default_budget < 1 or not isinstance(configured_budgets, dict):
+        raise ValueError("mutation chunk line budgets must be positive integers")
     revision = _revision(root)
     output_dir.mkdir(parents=True, exist_ok=True)
-    nonempty_count = min(count, len(ranges))
-    shards: list[list[dict]] = [[] for _ in range(nonempty_count)]
-    weights = [0] * nonempty_count
-    for item in sorted(
-        ranges,
-        key=lambda value: (-(value["end"] - value["start"] + 1), value["file"], value["start"]),
-    ):
-        target = min(range(nonempty_count), key=lambda index: (weights[index], index))
-        shards[target].append(item)
-        weights[target] += item["end"] - item["start"] + 1
+    shards: list[list[dict]] = []
+    for file in sorted({item["file"] for item in ranges}):
+        budget = configured_budgets.get(file, default_budget)
+        if not isinstance(budget, int) or isinstance(budget, bool) or budget < 1:
+            raise ValueError("mutation chunk line budgets must be positive integers")
+        shard: list[dict] = []
+        remaining = budget
+        for item in sorted(
+            (value for value in ranges if value["file"] == file),
+            key=lambda value: (value["start"], value["end"]),
+        ):
+            start = item["start"]
+            while start <= item["end"]:
+                end = min(item["end"], start + remaining - 1)
+                shard.append({"file": file, "start": start, "end": end})
+                remaining -= end - start + 1
+                start = end + 1
+                if remaining == 0:
+                    shards.append(shard)
+                    shard = []
+                    remaining = budget
+        if shard:
+            shards.append(shard)
+    count = len(shards)
     paths = []
     for index, shard in enumerate(shards):
         ordered = sorted(shard, key=lambda item: (item["file"], item["start"], item["end"]))
@@ -4011,7 +4026,7 @@ def _write_selected_partition_manifests(
             "schema_version": _PARTITION_SCHEMA_VERSION,
             "revision": revision,
             "shard_index": index,
-            "shard_count": nonempty_count,
+            "shard_count": count,
             "files": sorted({item["file"] for item in ordered}),
             "ranges": ordered,
         }
@@ -4451,7 +4466,7 @@ def prepare_advisory_reuse(
     reused_shards = []
     for index, manifest in enumerate(manifests):
         report = reusable_by_index.get(index)
-        if not isinstance(report, dict) or report.get("status") != "completed":
+        if not isinstance(report, dict) or report.get("status") not in {"completed", "not_applicable"}:
             continue
         original_revision = report.get("revision")
         if (
@@ -4577,7 +4592,7 @@ def prepare_advisory_reuse_candidates(
             except (TypeError, ValueError):
                 continue
             if (
-                report.get("status") != "completed"
+                report.get("status") not in {"completed", "not_applicable"}
                 or report.get("selection") != "shard"
                 or report.get("shard_count") != len(manifests)
                 or report.get("revision") != source_identity["head_sha"]
@@ -5718,7 +5733,7 @@ def select_bounded_shard_attempts(
         ):
             raise ValueError("bounded shard attempt has invalid topology")
         if allow_successful_reuse and isinstance(report.get("reuse_provenance"), dict):
-            if report.get("status") != "completed":
+            if report.get("status") not in {"completed", "not_applicable"}:
                 raise ValueError(f"shard {index} has malformed successful-run reuse")
             if index in reused_by_shard or by_shard[index]:
                 raise ValueError(f"shard {index} has conflicting fresh and reused reports")
@@ -5793,19 +5808,19 @@ def select_bounded_shard_attempts(
             else:
                 raise ValueError(f"shard {index} has no attempt report")
         elif second is None:
-            if first.get("status") != "completed":
+            if first.get("status") not in {"completed", "not_applicable"}:
                 raise ValueError(f"shard {index} has no completed attempt")
             chosen = first
             superseded = None
             reason = "completed_attempt_1"
         else:
-            if first.get("status") == "completed" and second.get("status") == "completed":
+            if first.get("status") in {"completed", "not_applicable"} and second.get("status") in {"completed", "not_applicable"}:
                 raise ValueError(f"shard {index} has two completed reports")
-            if first.get("status") == "completed" and second.get("status") != "completed":
+            if first.get("status") in {"completed", "not_applicable"} and second.get("status") not in {"completed", "not_applicable"}:
                 chosen = first
                 superseded = None
                 reason = "completed_attempt_1_retained_over_non_completed_attempt_2"
-            elif second.get("status") != "completed":
+            elif second.get("status") not in {"completed", "not_applicable"}:
                 raise ValueError(f"shard {index} attempt 2 does not supersede a non-completed attempt 1")
             else:
                 for field in compatibility_fields:
@@ -5866,7 +5881,10 @@ def select_shard_subset_attempts(
         attempts[index].append(report)
     selected = []
     for index in sorted(expected):
-        completed = [report for report in attempts[index] if report.get("status") == "completed"]
+        completed = [
+            report for report in attempts[index]
+            if report.get("status") in {"completed", "not_applicable"}
+        ]
         if not completed:
             raise ValueError(f"shard {index} has no completed attempt")
         canonical = {_canonical_digest(report) for report in completed}
@@ -5897,7 +5915,8 @@ def prepare_shard_replay_matrix(reports: list[dict], shard_count: int) -> dict:
         raise ValueError("initial shard reports have conflicting identity")
     replay = [
         index for index in range(shard_count)
-        if index not in by_index or by_index[index].get("status") != "completed"
+        if index not in by_index
+        or by_index[index].get("status") not in {"completed", "not_applicable"}
     ]
     return {"status": "completed", "passed": True, "matrix": {"shard": replay}, "shard_count": len(replay)}
 
@@ -5990,7 +6009,7 @@ def aggregate_shards(
         preflight_corpus = None
         preflight_digest = None
     for index, report in enumerate(reports):
-        if report.get("status") != "completed":
+        if report.get("status") not in {"completed", "not_applicable"}:
             return _error("tool_error", f"Shard {index} is not completed")
         if report.get("schema_version") != "2" or report.get("selection") != "shard":
             return _error("unknown", f"Shard {index} has unsupported evidence")
@@ -6128,7 +6147,16 @@ def aggregate_shards(
     tested = sorted({path for report in reports for path in report.get("files_tested", [])})
     if tested != expected:
         return _error("unknown", "Shard file scope does not match full mutation scope")
-    expected_lines = {(file, line) for file in expected for line in range(1, len((Path(root) / file).read_text(encoding="utf-8").splitlines()) + 1)}
+    expected_lines = (
+        {
+            (item["file"], line)
+            for manifest in manifests or []
+            for item in manifest["ranges"]
+            for line in range(item["start"], item["end"] + 1)
+        }
+        if advisory else
+        {(file, line) for file in expected for line in range(1, len((Path(root) / file).read_text(encoding="utf-8").splitlines()) + 1)}
+    )
     tested_lines: list[tuple[str, int]] = []
     for report in reports:
         for item in report["line_ranges"]:
@@ -6147,7 +6175,12 @@ def aggregate_shards(
         return _error("unknown", "Shard revision does not match aggregate checkout")
     counts = {state: sum(report[state] for report in reports) for state in _STATES}
     score = compute_score(*(counts[state] for state in _STATES[:5]))
-    if score is None:
+    not_applicable_ranges = [
+        item for report in reports if report["status"] == "not_applicable"
+        for item in report["line_ranges"]
+    ]
+    all_not_applicable = score is None and len(not_applicable_ranges) == len(tested_lines)
+    if score is None and (not advisory or not all_not_applicable):
         return _error("unknown", "Aggregated shards reported zero scored mutants")
     records = [{**item} for report in reports for item in report["non_killed"]]
     fingerprints = [record["fingerprint"] for record in records]
@@ -6221,7 +6254,8 @@ def aggregate_shards(
         }
     return {
         "schema_version": "2",
-        "status": "completed",
+        "status": "not_applicable" if all_not_applicable else "completed",
+        **({"message": "No mutants in selected ranges"} if all_not_applicable else {}),
         "revision": first["revision"],
         "merge_base": None,
         "selection": "all",
@@ -6231,6 +6265,7 @@ def aggregate_shards(
         "test_runner": first["test_runner"],
         "tests_run": sorted({test for report in reports for test in report["tests_run"]}),
         "line_ranges": line_ranges,
+        **({"not_applicable_ranges": not_applicable_ranges} if advisory else {}),
         "shard_count": shard_count,
         **evidence_identity,
         **counts,
@@ -6873,7 +6908,11 @@ def run_mutation_test(root: str, cfg: dict) -> dict:
     policy = evaluate_policy(result, cfg)
     if policy["score"] is None:
         if line_ranges:
-            return {**result, **policy, **evidence_identity, "threshold": threshold, "passed": True, **common}
+            return {
+                **result, **policy, **evidence_identity, "threshold": threshold,
+                "status": "not_applicable", "message": "No mutants in range",
+                "passed": True, **common,
+            }
         evidence = {key: value for key, value in result.items() if key != "status"}
         return _error("unknown", "mutmut reported zero scored mutants", **evidence, **common)
     return {**result, **policy, **evidence_identity, "threshold": threshold, **common}
