@@ -4,13 +4,11 @@ Kept current by the implementing agent in every pull request it opens. It
 tells a reviewer or a new session what waits and in what order. No private
 paths. The format is fixed by the [operating model](../operating-model.md).
 
-Last updated: 2026-12-14, while stopping Q22a after final five-head replay.
+Last updated: 2026-12-13, after Q19 merged and while opening the change-impact
+plan and eval-pilot preparation lanes.
 
 ## Merged recently
 
-- Q20 pull-request shard reuse merged as PR #106 at `6ee45b8`.
-- Release/rehearsal parity merged as PR #107 at `08f61c1`. The one authorised
-  no-publish rehearsal of that exact merged commit is run `49237375114`.
 - Q18 five-pull-request mutation evidence merged through PR #97 at `d8402d4`;
   main tree `71ac56c` exactly matches its reviewed documentation tree. Missing
   changed-function counts and phase timing remain non-pass, so Q22 is blocked.
@@ -42,15 +40,6 @@ Last updated: 2026-12-14, while stopping Q22a after final five-head replay.
 
 ## Active
 
-- Q22a balanced pull-request mutation scope is local on branch
-  `q22a/balanced-pr-scope`. The final C2 clarification dispatches every
-  non-empty selected source-range manifest, packed per file by its configured
-  line budget; prepare never generates mutants. Five-head replay results are:
-  #94 5 files/2,210 lines/39 jobs/2,708 mutants/1.234s prepare; #91 3/646/252/
-  575/0.919s; #88 0/0/0/0/0.207s; #86 21/8,568/196/8,800/2.278s; #85
-  2/383/7/296/0.586s. Focused tests pass 599 with 3 skips; the full suite
-  passes 5,748 with 23 skips. Commit/tree and remaining gates must be recorded
-  after this handover commit; do not push without exact-tree external pass.
 - The change-impact and eval-pilot contracts are on the documentation-only
   branch `docs/change-impact-plan-2026-12-13`, commit `daa9c75`, tree
   `01485f4`. Their two immutable patches applied in order and their five
@@ -110,18 +99,16 @@ Last updated: 2026-12-14, while stopping Q22a after final five-head replay.
 
 ## Blocked
 
-- `fettle completion validate` is non-pass because existing completion records
-  contain stale `scope_digest` values. Diagnose the class and repair it in a
-  separate docs-only PR by regenerating records with the tool, never by editing
-  digests or weakening validation.
+- Q22 remains blocked because Q18 lacks changed-function counts and phase
+  timing accepted by a reviewer.
 - Process defect: the checklist's provisional 30-minute preflight-timeout line
   was not closed before tagging after the `13m05s` hosted measurement. The Q1
   follow-up records this; it does not authorise a timeout change.
 
 ## Next three items
 
-Finish Q22a review gates and exact-tree pre-review. Monitor rehearsal run
-`49237375114` and record its terminal durations without dispatching another.
-Then start OT-F1 from current `main`, reproducing the first-verify `.fettle/`
-dirty-digest defect before implementation; include the docs-only known-issues
-workaround `add .fettle/ to .gitignore`.
+Merge the documentation-only change-impact plan when its required checks are
+green. Restack release/rehearsal parity on merged Q19 and obtain renewed
+exact-tree external review. Then restack Q20 and regenerate its environment and
+failing-first evidence; keep Q22 blocked pending accepted Q18 figures, then
+advance Q21 in queue order.

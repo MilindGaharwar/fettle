@@ -6,6 +6,7 @@ import subprocess
 import sys
 import zipfile
 
+import pytest
 import yaml
 
 
@@ -29,11 +30,54 @@ def _workflow() -> str:
     return WORKFLOW.read_text()
 
 
+def _artifact_scripts(step):
+    run = step.get("run", "")
+    return {
+        token for token in (
+            "artifact-contract/verify_release_wheel.sh",
+            "artifact-contract/verify_installed_governance.sh",
+        ) if token in run
+    }
+
+
+def _assert_public_package_execution_has_candidate_twins(workflow):
+    candidate = workflow["jobs"]["candidate-canary"]
+    public = workflow["jobs"]["public-canary"]
+    assert candidate["container"] == public["container"]
+    candidate_scripts = set().union(*(_artifact_scripts(step) for step in candidate["steps"]))
+    exempt_public_steps = {"Download and verify public PyPI wheel"}
+    execution_tokens = (
+        "artifact-contract/", "pip install", "pipx install", "python -m fettle",
+        "/fettle", "fettle demo", "installed_artifact_canary",
+    )
+    exempt_execution_tokens = (
+        "verify_release_wheel.sh", "verify_installed_governance.sh", "pip install",
+        "pipx install", "python -m fettle", "/fettle", "fettle demo",
+        "installed_artifact_canary",
+    )
+    for step in public["steps"]:
+        if "run" not in step:
+            continue
+        if step.get("name") in exempt_public_steps:
+            assert not any(token in step["run"] for token in exempt_execution_tokens), (
+                f"public retrieval/digest exemption executes package code: {step.get('name')}"
+            )
+            continue
+        if not any(token in step["run"] for token in execution_tokens):
+            continue
+        scripts = _artifact_scripts(step)
+        assert scripts, f"public package execution lacks a transferred script: {step.get('name')}"
+        assert scripts <= candidate_scripts, (
+            f"public package execution lacks a candidate twin: {step.get('name')}"
+        )
+
+
 def test_candidate_host_evidence_gate_precedes_publish():
     workflow = yaml.safe_load(_workflow())
     jobs = workflow["jobs"]
 
-    assert jobs["host-evidence"]["needs"] == "build"
+    assert jobs["candidate-canary"]["needs"] == "build"
+    assert jobs["host-evidence"]["needs"] == "candidate-canary"
     assert jobs["publish"]["needs"] == "host-evidence"
     script = "\n".join(
         step.get("run", "") for step in jobs["host-evidence"]["steps"]
@@ -82,7 +126,8 @@ def test_release_preflight_blocks_build_and_publish():
     assert "head_sha=$TARGET_SHA" in EXACT_CI_SCRIPT.read_text(encoding="utf-8")
     assert "CONCLUSION" in EXACT_CI_SCRIPT.read_text(encoding="utf-8")
     assert "build:\n    needs: preflight" in workflow
-    assert "host-evidence:\n    needs: build" in workflow
+    assert "candidate-canary:\n    needs: build" in workflow
+    assert "host-evidence:\n    needs: candidate-canary" in workflow
     assert "publish:\n    needs: host-evidence" in workflow
     assert "public-canary:\n    needs: publish" in workflow
     assert "release:\n    needs: public-canary" in workflow
@@ -347,10 +392,13 @@ def test_release_smokes_complete_default_install_and_all_compatibility_extra():
     workflow = _workflow()
     build = workflow[workflow.index("  build:"):workflow.index("  publish:")]
     candidate = CANDIDATE_SCRIPT.read_text(encoding="utf-8")
+    normalized_candidate = " ".join(candidate.replace("\\\n", " ").split())
 
     assert "scripts/release_candidate.sh" in build
-    assert '"$RUN_ROOT/smoke/bin/pip" install --quiet "$WHEEL"' in candidate
-    assert '"$RUN_ROOT/smoke/bin/fettle" demo' in candidate
+    assert (
+        'bash artifact-contract/verify_release_wheel.sh "$WHEEL" "$RUN_ROOT/smoke" '
+        "artifact-contract/wheel.sha256"
+    ) in normalized_candidate
     assert "import playwright, pytest, yaml" in candidate
     assert "bindir = Path('$RUN_ROOT/smoke/bin')" in candidate
     assert "('fettle', 'mutmut', 'ruff', 'semgrep')" in candidate
@@ -366,27 +414,190 @@ def test_public_canary_verifies_digest_and_installed_behavior():
 
     assert "pip download" in canary
     assert "sha256sum -c" in canary
-    assert "pipx install \"$PUBLIC_WHEEL\"" in canary
-    assert "fettle.installed_artifact_canary" in canary
-    assert "cd /tmp" in canary
-    assert '--output "$GITHUB_WORKSPACE/artifact-contract/public.json"' in canary
-    assert "fettle.installed_artifact_contract" in canary
-    assert '"$GITHUB_WORKSPACE/artifact-contract/candidate.json" "$GITHUB_WORKSPACE/artifact-contract/public.json"' in canary
+    assert "artifact-contract/verify_installed_governance.sh" in canary
+    assert '"$PUBLIC_WHEEL" public artifact-contract/public.json' in canary
+    assert "pipx install" not in canary
+    assert "fettle.installed_artifact_canary" not in canary
     assert "name: public-artifact-contract" in canary
-    assert "relative_to(Path('/tmp/public-pipx/venvs/finefettle').resolve())" in canary
+    assert "name: candidate-canary-contract" in canary
+    assert "artifact-contract/candidate-canary.json" in canary
     assert "actions/checkout" not in canary
 
 
 def test_public_canary_runs_demo_in_clean_container_with_git():
     workflow = _workflow()
     canary = workflow[workflow.index("  public-canary:"):workflow.index("  release:")]
+    normalized_canary = " ".join(canary.replace("\\\n", " ").split())
 
     assert "container: python:3.11-slim" in canary
     assert "apt-get install --yes --no-install-recommends git" in canary
-    assert "python -m pip install --quiet --no-deps --prefix /tmp/public" in canary
-    assert "package_count={len(packages)}" in canary
-    assert "/tmp/public/bin/fettle demo" in canary
-    assert "demo_exit_code=$DEMO_EXIT" in canary
+    assert (
+        'bash artifact-contract/verify_release_wheel.sh "$PUBLIC_WHEEL" '
+        "/tmp/public-smoke artifact-contract/wheel.sha256"
+    ) in normalized_canary
+    assert "pip install --quiet --no-deps" not in canary
+    assert "package_count={len(packages)}" not in canary
+    assert "demo_exit_code=$DEMO_EXIT" not in canary
+
+
+def test_publish_verifies_downloaded_wheel_before_irreversible_publication():
+    workflow = yaml.safe_load(_workflow())
+    publish = workflow["jobs"]["publish"]
+    steps = publish["steps"]
+    downloads = {
+        step.get("with", {}).get("name"): step.get("with", {}).get("path")
+        for step in steps if step.get("uses", "").startswith("actions/download-artifact@")
+    }
+    verify_index = next(
+        index for index, step in enumerate(steps)
+        if step.get("name") == "Verify transferred candidate wheel digest"
+    )
+    publish_index = next(
+        index for index, step in enumerate(steps)
+        if step.get("uses", "").startswith("pypa/gh-action-pypi-publish@")
+    )
+
+    assert downloads == {"dist": "dist/", "artifact-contract": "artifact-contract/"}
+    assert verify_index < publish_index
+    assert "sha256sum -c -" in steps[verify_index]["run"]
+    assert "verify_release_wheel.sh" not in steps[verify_index]["run"]
+
+
+def test_publish_keeps_oidc_permission_but_never_installs_or_executes_package_code():
+    publish = yaml.safe_load(_workflow())["jobs"]["publish"]
+
+    assert publish["permissions"] == {"id-token": "write"}
+    run_scripts = "\n".join(step.get("run", "") for step in publish["steps"])
+    assert "sha256sum -c -" in run_scripts
+    for forbidden in (
+        "pip install", "pipx install", "python -m fettle", "/fettle", "fettle demo",
+        "verify_release_wheel.sh",
+    ):
+        assert forbidden not in run_scripts
+
+
+def test_rehearsal_verifies_uploaded_candidate_artifacts_after_transfer():
+    workflow = yaml.safe_load(REHEARSAL_WORKFLOW.read_text(encoding="utf-8"))
+    job = workflow["jobs"]["candidate-canary"]
+    steps = job["steps"]
+    downloads = {
+        step.get("with", {}).get("name"): step.get("with", {}).get("path")
+        for step in steps if step.get("uses", "").startswith("actions/download-artifact@")
+    }
+    verify = next(step for step in steps if step.get("name") == "Verify transferred candidate wheel")
+
+    assert job["needs"] == "build"
+    assert downloads == {
+        "rehearsal-dist-${{ inputs.commit }}": "dist/",
+        "rehearsal-artifact-contract-${{ inputs.commit }}": "artifact-contract/",
+    }
+    assert "artifact-contract/verify_release_wheel.sh" in verify["run"]
+    assert "artifact-contract/wheel.sha256" in verify["run"]
+    governance = next(
+        step for step in steps if step.get("name") == "Canary installed governance from candidate wheel"
+    )
+    assert "artifact-contract/verify_installed_governance.sh" in governance["run"]
+    upload = next(
+        step for step in steps
+        if step.get("with", {}).get("name") == "rehearsal-candidate-canary-contract-${{ inputs.commit }}"
+    )
+    assert upload["with"]["path"] == "artifact-contract/candidate-canary.json"
+    assert workflow["jobs"]["host-evidence"]["needs"] == "candidate-canary"
+
+
+def test_candidate_canary_matches_release_container_script_and_step_order():
+    release = yaml.safe_load(_workflow())["jobs"]["candidate-canary"]
+    rehearsal = yaml.safe_load(REHEARSAL_WORKFLOW.read_text(encoding="utf-8"))["jobs"][
+        "candidate-canary"
+    ]
+
+    assert release["container"] == rehearsal["container"] == "python:3.11-slim"
+    assert release.get("permissions") == rehearsal.get("permissions") == {
+        "actions": "read", "contents": "read",
+    }
+    assert [step.get("name", step.get("uses")) for step in release["steps"]] == [
+        step.get("name", step.get("uses")) for step in rehearsal["steps"]
+    ]
+    release_git = next(step for step in release["steps"] if step.get("name") == "Install Git")
+    rehearsal_git = next(step for step in rehearsal["steps"] if step.get("name") == "Install Git")
+    assert release_git["run"] == rehearsal_git["run"]
+    release_verify = next(
+        step for step in release["steps"] if step.get("name") == "Verify transferred candidate wheel"
+    )
+    rehearsal_verify = next(
+        step for step in rehearsal["steps"] if step.get("name") == "Verify transferred candidate wheel"
+    )
+    assert release_verify["run"] == rehearsal_verify["run"]
+
+
+def test_public_package_execution_has_same_container_and_candidate_script_twins():
+    _assert_public_package_execution_has_candidate_twins(yaml.safe_load(_workflow()))
+
+
+def test_unmatched_new_public_package_step_fails_parity_contract():
+    workflow = yaml.safe_load(_workflow())
+    workflow["jobs"]["public-canary"]["steps"].append({
+        "name": "Unmatched public package execution",
+        "run": "python -m fettle --version",
+    })
+
+    with pytest.raises(AssertionError, match="lacks a transferred script"):
+        _assert_public_package_execution_has_candidate_twins(workflow)
+
+
+def test_public_download_digest_exemption_cannot_hide_package_execution():
+    workflow = yaml.safe_load(_workflow())
+    download = next(
+        step for step in workflow["jobs"]["public-canary"]["steps"]
+        if step.get("name") == "Download and verify public PyPI wheel"
+    )
+    download["run"] += "\npython -m fettle --version\n"
+
+    with pytest.raises(AssertionError, match="exemption executes package code"):
+        _assert_public_package_execution_has_candidate_twins(workflow)
+
+
+def test_every_nonpublishing_release_job_and_step_has_rehearsal_counterpart():
+    release = yaml.safe_load(_workflow())["jobs"]
+    rehearsal = yaml.safe_load(REHEARSAL_WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+    publish_only_jobs = {"publish", "public-canary", "release"}
+    publish_only_steps = {
+        ("preflight", "Verify tag matches package version"),
+        ("preflight", "Verify exact commit CI succeeded"),
+        (
+            "build",
+            "actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be",
+        ),
+    }
+
+    def signature(step):
+        if "uses" in step:
+            return ("uses", step["uses"])
+        scripts = tuple(
+            token for token in (
+                "scripts/release_preflight.sh",
+                "scripts/release_candidate.sh",
+                "scripts/validate_candidate_host_evidence.sh",
+                "artifact-contract/verify_release_wheel.sh",
+                "artifact-contract/verify_installed_governance.sh",
+            ) if token in step.get("run", "")
+        )
+        return ("run-script", scripts) if scripts else ("run", step.get("name"))
+
+    for job_name, release_job in release.items():
+        if job_name in publish_only_jobs:
+            continue
+        assert job_name in rehearsal
+        assert release_job.get("container") == rehearsal[job_name].get("container")
+        assert release_job["runs-on"] == rehearsal[job_name]["runs-on"]
+        rehearsal_signatures = [signature(step) for step in rehearsal[job_name]["steps"]]
+        cursor = 0
+        for step in release_job["steps"]:
+            allowlist_key = step.get("uses") if "uses" in step else step.get("name")
+            if (job_name, allowlist_key) in publish_only_steps:
+                continue
+            wanted = signature(step)
+            cursor = rehearsal_signatures.index(wanted, cursor) + 1
 
 
 def test_ci_exposes_one_stable_required_check():

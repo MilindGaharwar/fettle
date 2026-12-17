@@ -90,6 +90,7 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           test "$(git rev-parse HEAD)" = "$HEAD_SHA"
           MERGE_BASE="$(git merge-base "$BASE_SHA" HEAD)"
@@ -111,21 +112,22 @@ jobs:
               scope = json.loads(scope_path.read_text())
               if not (scope["head"]==os.environ["HEAD_SHA"] and scope["merge_base"]==os.environ["MERGE_BASE"]):
                   raise SystemExit(2)
-          identity = {"schema_version":"1","kind":"mutation_pr_advisory_identity","head_sha":os.environ["HEAD_SHA"],"base_sha":os.environ["BASE_SHA"],"merge_base":os.environ["MERGE_BASE"],"scope":"changed","scope_digest":scope["digest"] if scope else None,"shard_count":count,"advisory_exclude":prepared["advisory_exclude"]}
+          identity = {"schema_version":"1","kind":"mutation_pr_advisory_identity","head_sha":os.environ["HEAD_SHA"],"base_sha":os.environ["BASE_SHA"],"merge_base":os.environ["MERGE_BASE"],"pull_request_number":int(os.environ["PULL_REQUEST_NUMBER"]),"scope":"changed","scope_digest":scope["digest"] if scope else None,"shard_count":count,"advisory_exclude":prepared["advisory_exclude"]}
           Path("mutation-pr-identity.json").write_text(json.dumps(identity, indent=2) + "\n")
           PY
           echo "matrix=$(python -c 'import json; print(json.dumps(json.load(open("prepare-changed.json"))["matrix"],separators=(",",":")))')" >> "$GITHUB_OUTPUT"
           echo "shard_count=$(python -c 'import json; print(json.load(open("prepare-changed.json"))["shard_count"])')" >> "$GITHUB_OUTPUT"
-      - name: Find successful advisory sources
+      - name: Find terminal same-PR advisory sources
         id: reuse-source
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh api --paginate --slurp \
-            "repos/$GITHUB_REPOSITORY/actions/workflows/mutation-pr.yml/runs?event=pull_request&status=success&per_page=100" \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/mutation-pr.yml/runs?event=pull_request&status=completed&per_page=100" \
             > mutation-pr-runs.json
           python .github/scripts/mutation_advisory_runs.py candidates \
             --runs mutation-pr-runs.json --current-run-id "$GITHUB_RUN_ID" \
+            --pull-request-number "${{ github.event.pull_request.number }}" \
             --output mutation-pr-reuse-candidates.json
       - name: Download retained advisory candidate
         env:
@@ -158,6 +160,7 @@ jobs:
                 --reuse-scope-record mutation-changed-manifests/mutation-pr-scope.json \
                 --reuse-output mutation-pr-reused-reports \
                 --reuse-candidates-index mutation-pr-reuse-candidates.json \
+                --reuse-pull-request-number "${{ github.event.pull_request.number }}" \
                 --json > advisory-reuse.json
             fi
           fi
@@ -377,6 +380,7 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number }}
           SHARD_COUNT: ${{ needs.changed-prepare.outputs.shard_count }}
           ADMISSION_RESULT: ${{ needs.admission-gate.result }}
           PREPARE_RESULT: ${{ needs.changed-prepare.result }}
@@ -392,13 +396,13 @@ jobs:
           import json, os
           try:
               identity=json.load(open("mutation-pr-source/mutation-pr-identity.json"))
-              valid=(identity.get("head_sha")==os.environ["HEAD_SHA"] and identity.get("base_sha")==os.environ["BASE_SHA"] and identity.get("merge_base")==os.environ["MERGE_BASE"] and identity.get("scope")=="changed" and identity.get("shard_count")==0)
+              valid=(identity.get("head_sha")==os.environ["HEAD_SHA"] and identity.get("base_sha")==os.environ["BASE_SHA"] and identity.get("merge_base")==os.environ["MERGE_BASE"] and identity.get("pull_request_number")==int(os.environ["PULL_REQUEST_NUMBER"]) and identity.get("scope")=="changed" and identity.get("shard_count")==0)
           except (OSError, ValueError, TypeError):
               valid=False
           json.dump({"status":"not_applicable" if valid else "unknown","message":"No mutation-relevant changed scope" if valid else "Changed-scope identity is malformed","revision":os.environ["HEAD_SHA"],"score":None,"passed":valid,"advisory_exclude":identity.get("advisory_exclude",[]) if valid else []},open("mutation-report.json","w"),separators=(",",":"))
           PY
           else
-            if ! python -c 'import json,os,sys; identity=json.load(open("mutation-pr-source/mutation-pr-identity.json")); valid=(identity.get("head_sha")==os.environ["HEAD_SHA"] and identity.get("base_sha")==os.environ["BASE_SHA"] and identity.get("merge_base")==os.environ["MERGE_BASE"] and identity.get("scope")=="changed" and identity.get("shard_count")==int(os.environ["SHARD_COUNT"])); sys.exit(0 if valid else 2)'; then
+            if ! python -c 'import json,os,sys; identity=json.load(open("mutation-pr-source/mutation-pr-identity.json")); valid=(identity.get("head_sha")==os.environ["HEAD_SHA"] and identity.get("base_sha")==os.environ["BASE_SHA"] and identity.get("merge_base")==os.environ["MERGE_BASE"] and identity.get("pull_request_number")==int(os.environ["PULL_REQUEST_NUMBER"]) and identity.get("scope")=="changed" and identity.get("shard_count")==int(os.environ["SHARD_COUNT"])); sys.exit(0 if valid else 2)'; then
               python -c 'import json; json.dump({"status":"unknown","message":"Changed-scope identity is malformed","score":None,"passed":False},open("mutation-report.json","w"),separators=(",",":"))'
             fi
             if [ ! -f mutation-report.json ]; then

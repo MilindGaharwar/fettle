@@ -3,6 +3,7 @@
 import json
 import importlib.metadata
 import os
+import platform
 import re
 from copy import deepcopy
 from pathlib import Path
@@ -14,6 +15,7 @@ from unittest.mock import Mock, patch
 import pytest
 
 from fettle.mutation_test import (
+    _TEST_RUNNER,
     build_mutation_cache_identity,
     build_advisory_reuse_identity,
     build_mutation_report_artifact,
@@ -3181,6 +3183,7 @@ def test_q22_production_and_import_only_test_change_stays_narrow(tmp_path):
     assert by_file["src/c.py"]["ranges"] == [
         {"file": "src/c.py", "start": 1, "end": 2},
     ]
+_PINNED_MUTATION_TOOLS = "mutmut==2.5.1 \\\npytest==9.1.1 \\\n"
 
 
 def _advisory_scope_fixture(tmp_path):
@@ -3189,7 +3192,7 @@ def _advisory_scope_fixture(tmp_path):
     for name in ("mutation_test", "staged_preflight", "product"):
         (tmp_path / f"fettle/{name}.py").write_text(f"{name.upper()} = 1\n")
         (tmp_path / f"tests/test_{name}.py").write_text(f"import fettle.{name}\n")
-    (tmp_path / "requirements-mutation.txt").write_text("mutmut==2.5.1\n")
+    (tmp_path / "requirements-mutation.txt").write_text(_PINNED_MUTATION_TOOLS)
     return {
         "paths": ["fettle/"],
         "exclude": [],
@@ -5237,7 +5240,7 @@ def test_zero_mutants_is_unknown_not_perfect(tmp_path):
 def test_zero_mutant_line_shard_is_not_applicable_for_score(tmp_path):
     engine = {
         "status": "completed", "engine_version": "2.5.1", "run_exit_code": 0, "results_exit_code": 0,
-        "test_runner": "python -m pytest -x --assert=plain {mapped_tests}", "tests_run": ["tests/test_app.py"],
+        "test_runner": _TEST_RUNNER, "tests_run": ["tests/test_app.py"],
         "line_ranges": [{"file": "src/app.py", "start": 1, "end": 1}],
         "killed": 0, "survived": 0, "timeout": 0, "suspicious": 0, "untested": 0, "skipped": 0,
         "survivors": [], "duration_ms": 1,
@@ -5344,7 +5347,7 @@ def _stable_report(**changes):
         "schema_version": "2",
         "status": "completed",
         "engine_version": "2.5.1",
-        "test_runner": "python -m pytest -x --assert=plain {mapped_tests}",
+        "test_runner": _TEST_RUNNER,
         "tests_run": ["tests/test_a.py"],
         "line_ranges": [{"file": "fettle/a.py", "start": 1, "end": 1}],
         "revision": "a" * 40,
@@ -5394,6 +5397,7 @@ def _stable_report(**changes):
 def _shard_report(index, files, **changes):
     report = _stable_report(
         selection="shard",
+        passed=True,
         shard_index=index,
         shard_count=2,
         files_tested=files,
@@ -5428,7 +5432,7 @@ def _advisory_reuse_fixture(tmp_path):
     (tmp_path / "fettle/b.py").write_text("b")
     (tmp_path / "tests/test_a.py").write_text("import fettle.a\n")
     (tmp_path / "tests/test_b.py").write_text("import fettle.b\n")
-    (tmp_path / "requirements-mutation.txt").write_text("mutmut==2.5.1\n")
+    (tmp_path / "requirements-mutation.txt").write_text(_PINNED_MUTATION_TOOLS)
     config = {
         "mode": "advisory",
         "score_target": 70,
@@ -5624,6 +5628,8 @@ def test_advisory_projection_rejects_missing_malformed_or_conflicting_evidence(
 
 def test_advisory_reuse_accepts_exact_inputs_and_records_provenance(tmp_path):
     config, manifests, reports = _advisory_reuse_fixture(tmp_path)
+    for report in reports:
+        report["passed"] = True
 
     with patch("fettle.mutation_test._revision", return_value="b" * 40):
         result = prepare_advisory_reuse(
@@ -5650,6 +5656,8 @@ def test_advisory_reuse_accepts_exact_inputs_and_records_provenance(tmp_path):
 
 def test_advisory_reuse_rejects_duplicate_candidate_reports(tmp_path):
     config, manifests, reports = _advisory_reuse_fixture(tmp_path)
+    for report in reports:
+        report["passed"] = True
 
     with patch("fettle.mutation_test._revision", return_value="b" * 40):
         result = prepare_advisory_reuse(
@@ -5677,6 +5685,31 @@ def test_q22_single_source_reuse_rejects_wrong_scope_digest(tmp_path):
     assert result["reused_shards"] == [1]
     assert result["scope_digest"] == "9" * 64
     assert result["reports"][0]["scope_digest"] == "9" * 64
+
+
+@pytest.mark.parametrize(
+    ("change", "expected_reused"),
+    [
+        (lambda reports: reports[0].update(passed=False), [1]),
+        (lambda reports: reports[0].pop("passed"), [1]),
+        (lambda reports: reports[0].update(status="tool_error", passed=False), [1]),
+    ],
+)
+def test_advisory_reuse_requires_completed_passing_shard(
+    tmp_path, change, expected_reused,
+):
+    config, manifests, reports = _advisory_reuse_fixture(tmp_path)
+    for report in reports:
+        report["passed"] = True
+    change(reports)
+
+    with patch("fettle.mutation_test._revision", return_value="b" * 40):
+        result = prepare_advisory_reuse(
+            str(tmp_path), config, manifests, reports,
+            source_run_id="700", source_run_attempt="1",
+        )
+
+    assert result["reused_shards"] == expected_reused
 
 
 @pytest.mark.parametrize(
@@ -5721,10 +5754,12 @@ def test_advisory_reuse_candidates_prefers_newest_content_match(tmp_path):
     candidates = [
         {
             "run_id": "701", "run_attempt": "1", "run_started_at": "2026-10-02T00:00:00Z",
+            "pull_request_number": None, "run_conclusion": "success",
             "identity": identity, "reports": reports,
         },
         {
             "run_id": "700", "run_attempt": "1", "run_started_at": "2026-10-01T00:00:00Z",
+            "pull_request_number": None, "run_conclusion": "success",
             "identity": identity, "reports": reports,
         },
     ]
@@ -5732,6 +5767,7 @@ def test_advisory_reuse_candidates_prefers_newest_content_match(tmp_path):
     with patch("fettle.mutation_test._revision", return_value="b" * 40):
         result = prepare_advisory_reuse_candidates(
             str(tmp_path), config, manifests, candidates,
+            current_pull_request_number=42,
         )
 
     assert result["reused_shards"] == [0, 1]
@@ -5756,8 +5792,9 @@ def test_q22_advisory_reuse_rejects_source_report_with_wrong_scope_digest(tmp_pa
             str(tmp_path), config, manifests, [{
                 "run_id": "701", "run_attempt": "1",
                 "run_started_at": "2026-10-02T00:00:00Z",
+                "pull_request_number": None, "run_conclusion": "success",
                 "identity": identity, "reports": reports,
-            }], scope_digest="9" * 64,
+            }], scope_digest="9" * 64, current_pull_request_number=42,
         )
 
     assert result["reused_shards"] == [1]
@@ -5765,20 +5802,243 @@ def test_q22_advisory_reuse_rejects_source_report_with_wrong_scope_digest(tmp_pa
     assert result["reports"][0]["scope_digest"] == "9" * 64
 
 
+def test_advisory_reuse_candidates_accepts_passing_shard_from_failed_same_pr_run(tmp_path):
+    config, manifests, reports = _advisory_reuse_fixture(tmp_path)
+    for report in reports:
+        report.update(run_id="700", run_attempt="1", fresh_execution=True)
+    reports[1].update(status="tool_error", passed=False)
+    identity = {
+        "kind": "mutation_pr_advisory_identity", "scope": "changed",
+        "head_sha": "a" * 40, "base_sha": "b" * 40,
+        "merge_base": "b" * 40, "shard_count": 2, "pull_request_number": 42,
+    }
+
+    with patch("fettle.mutation_test._revision", return_value="b" * 40):
+        result = prepare_advisory_reuse_candidates(
+            str(tmp_path), config, manifests, [{
+                "run_id": "700", "run_attempt": "1",
+                "run_started_at": "2026-10-01T00:00:00Z",
+                "pull_request_number": 42, "run_conclusion": "failure",
+                "identity": identity, "reports": reports,
+            }], current_pull_request_number=42,
+        )
+
+    assert result["reused_shards"] == [0]
+    assert result["matrix"] == {"shard": [1]}
+    assert result["reports"][0]["reuse_provenance"]["source_run_id"] == "700"
+
+
+def test_advisory_reuse_candidates_preserves_successful_cross_pull_request_reuse(tmp_path):
+    config, manifests, reports = _advisory_reuse_fixture(tmp_path)
+    identity = {
+        "kind": "mutation_pr_advisory_identity", "scope": "changed",
+        "head_sha": "a" * 40, "base_sha": "b" * 40,
+        "merge_base": "b" * 40, "shard_count": 2, "pull_request_number": 41,
+    }
+
+    with patch("fettle.mutation_test._revision", return_value="b" * 40):
+        result = prepare_advisory_reuse_candidates(
+            str(tmp_path), config, manifests, [{
+                "run_id": "700", "run_attempt": "1",
+                "run_started_at": "2026-10-01T00:00:00Z",
+                "pull_request_number": 41, "run_conclusion": "success",
+                "identity": identity, "reports": reports,
+            }], current_pull_request_number=42,
+        )
+
+    assert result["reused_shards"] == [0, 1]
+    assert result["matrix"] == {"shard": []}
+
+
+def test_advisory_reuse_candidates_rejects_failed_other_pull_request(tmp_path):
+    config, manifests, reports = _advisory_reuse_fixture(tmp_path)
+    for report in reports:
+        report.update(run_id="700", run_attempt="1", fresh_execution=True)
+    identity = {
+        "kind": "mutation_pr_advisory_identity", "scope": "changed",
+        "head_sha": "a" * 40, "base_sha": "b" * 40,
+        "merge_base": "b" * 40, "shard_count": 2, "pull_request_number": 41,
+    }
+
+    with patch("fettle.mutation_test._revision", return_value="b" * 40):
+        result = prepare_advisory_reuse_candidates(
+            str(tmp_path), config, manifests, [{
+                "run_id": "700", "run_attempt": "1",
+                "run_started_at": "2026-10-01T00:00:00Z",
+                "pull_request_number": 41, "run_conclusion": "failure",
+                "identity": identity, "reports": reports,
+            }], current_pull_request_number=42,
+        )
+
+    assert result["reused_shards"] == []
+    assert result["matrix"] == {"shard": [0, 1]}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda report: report.update(run_id="701"),
+        lambda report: report.update(run_attempt="2"),
+        lambda report: report.update(fresh_execution=False),
+    ],
+)
+def test_advisory_reuse_candidates_rejects_unbound_failed_run_raw_report(tmp_path, change):
+    config, manifests, reports = _advisory_reuse_fixture(tmp_path)
+    for report in reports:
+        report.update(run_id="700", run_attempt="1", fresh_execution=True)
+    change(reports[0])
+    identity = {
+        "kind": "mutation_pr_advisory_identity", "scope": "changed",
+        "head_sha": "a" * 40, "base_sha": "b" * 40,
+        "merge_base": "b" * 40, "shard_count": 2, "pull_request_number": 42,
+    }
+
+    with patch("fettle.mutation_test._revision", return_value="b" * 40):
+        result = prepare_advisory_reuse_candidates(
+            str(tmp_path), config, manifests, [{
+                "run_id": "700", "run_attempt": "1",
+                "run_started_at": "2026-10-01T00:00:00Z",
+                "pull_request_number": 42, "run_conclusion": "failure",
+                "identity": identity, "reports": reports,
+            }], current_pull_request_number=42,
+        )
+
+    assert result["reused_shards"] == [1]
+    assert result["matrix"] == {"shard": [0]}
+
+
+@pytest.mark.parametrize("provenance", [None, {}, "malformed"])
+def test_advisory_reuse_candidates_rejects_provenance_field_from_failed_run(
+    tmp_path, provenance,
+):
+    config, manifests, reports = _advisory_reuse_fixture(tmp_path)
+    for report in reports:
+        report.update(
+            run_id="700", run_attempt="1", fresh_execution=True,
+            reuse_provenance=provenance,
+        )
+    identity = {
+        "kind": "mutation_pr_advisory_identity", "scope": "changed",
+        "head_sha": "a" * 40, "base_sha": "b" * 40,
+        "merge_base": "b" * 40, "shard_count": 2, "pull_request_number": 42,
+    }
+
+    with patch("fettle.mutation_test._revision", return_value="b" * 40):
+        result = prepare_advisory_reuse_candidates(
+            str(tmp_path), config, manifests, [{
+                "run_id": "700", "run_attempt": "1",
+                "run_started_at": "2026-10-02T00:00:00Z",
+                "pull_request_number": 42, "run_conclusion": "failure",
+                "identity": identity, "reports": reports,
+            }], current_pull_request_number=42,
+        )
+
+    assert result["reused_shards"] == []
+    assert result["matrix"] == {"shard": [0, 1]}
+
+
+def test_advisory_reuse_candidates_rejects_chained_report_from_failed_run(tmp_path):
+    config, manifests, reports = _advisory_reuse_fixture(tmp_path)
+    source_identity = {
+        "kind": "mutation_pr_advisory_identity", "scope": "changed",
+        "head_sha": "a" * 40, "base_sha": "b" * 40,
+        "merge_base": "b" * 40, "shard_count": 2, "pull_request_number": 41,
+    }
+    with patch("fettle.mutation_test._revision", return_value="b" * 40):
+        chained = prepare_advisory_reuse_candidates(
+            str(tmp_path), config, manifests, [{
+                "run_id": "699", "run_attempt": "1",
+                "run_started_at": "2026-10-01T00:00:00Z",
+                "pull_request_number": 41, "run_conclusion": "success",
+                "identity": source_identity, "reports": reports,
+            }], current_pull_request_number=42,
+        )["reports"]
+    failed_identity = {
+        **source_identity, "head_sha": "b" * 40, "pull_request_number": 42,
+    }
+
+    with patch("fettle.mutation_test._revision", return_value="c" * 40):
+        result = prepare_advisory_reuse_candidates(
+            str(tmp_path), config, manifests, [{
+                "run_id": "700", "run_attempt": "1",
+                "run_started_at": "2026-10-02T00:00:00Z",
+                "pull_request_number": 42, "run_conclusion": "failure",
+                "identity": failed_identity, "reports": chained,
+            }], current_pull_request_number=42,
+        )
+
+    assert result["reused_shards"] == []
+    assert result["matrix"] == {"shard": [0, 1]}
+
+
+def test_advisory_reuse_candidates_binds_conclusion_to_each_sorted_candidate(tmp_path):
+    config, manifests, reports = _advisory_reuse_fixture(tmp_path)
+    identity = {
+        "kind": "mutation_pr_advisory_identity", "scope": "changed",
+        "head_sha": "a" * 40, "base_sha": "b" * 40,
+        "merge_base": "b" * 40, "shard_count": 2, "pull_request_number": 42,
+    }
+    reports[0].update(run_id="wrong", run_attempt="1", fresh_execution=True)
+
+    with patch("fettle.mutation_test._revision", return_value="b" * 40):
+        result = prepare_advisory_reuse_candidates(
+            str(tmp_path), config, manifests, [
+                {
+                    "run_id": "700", "run_attempt": "1",
+                    "run_started_at": "2026-10-02T00:00:00Z",
+                    "pull_request_number": 42, "run_conclusion": "failure",
+                    "identity": identity, "reports": reports,
+                },
+                {
+                    "run_id": "699", "run_attempt": "1",
+                    "run_started_at": "2026-10-01T00:00:00Z",
+                    "pull_request_number": None, "run_conclusion": "success",
+                    "identity": {**identity, "pull_request_number": 41}, "reports": [],
+                },
+            ], current_pull_request_number=42,
+        )
+
+    assert result["reused_shards"] == []
+    assert result["matrix"] == {"shard": [0, 1]}
+
+
+def test_advisory_reuse_candidates_rejects_malformed_extra_report(tmp_path):
+    config, manifests, reports = _advisory_reuse_fixture(tmp_path)
+    identity = {
+        "kind": "mutation_pr_advisory_identity", "scope": "changed",
+        "head_sha": "a" * 40, "base_sha": "b" * 40,
+        "merge_base": "b" * 40, "shard_count": 2,
+    }
+
+    with patch("fettle.mutation_test._revision", return_value="b" * 40):
+        result = prepare_advisory_reuse_candidates(
+            str(tmp_path), config, manifests, [{
+                "run_id": "700", "run_attempt": "1",
+                "run_started_at": "2026-10-01T00:00:00Z",
+                "pull_request_number": None, "run_conclusion": "success",
+                "identity": identity, "reports": [*reports, {"shard_index": "0"}],
+            }], current_pull_request_number=42,
+        )
+
+    assert result["reused_shards"] == []
+    assert result["matrix"] == {"shard": [0, 1]}
+
+
 def test_advisory_reuse_candidates_chain_carries_original_provenance(tmp_path):
     config, manifests, reports = _advisory_reuse_fixture(tmp_path)
     identity_a = {
         "kind": "mutation_pr_advisory_identity", "scope": "changed",
         "head_sha": "a" * 40, "base_sha": "0" * 40,
-        "merge_base": "0" * 40, "shard_count": 2,
+        "merge_base": "0" * 40, "shard_count": 2, "pull_request_number": 42,
     }
     with patch("fettle.mutation_test._revision", return_value="b" * 40):
         reused_a = prepare_advisory_reuse_candidates(
             str(tmp_path), config, manifests, [{
                 "run_id": "700", "run_attempt": "1",
                 "run_started_at": "2026-10-01T00:00:00Z",
+                "pull_request_number": 42, "run_conclusion": "success",
                 "identity": identity_a, "reports": reports,
-            }],
+            }], current_pull_request_number=42,
         )["reports"]
 
     identity_b = {**identity_a, "head_sha": "b" * 40}
@@ -5793,8 +6053,9 @@ def test_advisory_reuse_candidates_chain_carries_original_provenance(tmp_path):
             str(tmp_path), config, manifests_b, [{
                 "run_id": "701", "run_attempt": "1",
                 "run_started_at": "2026-10-02T00:00:00Z",
+                "pull_request_number": 42, "run_conclusion": "success",
                 "identity": identity_b, "reports": reused_a,
-            }],
+            }], current_pull_request_number=42,
         )["reports"]
 
     assert [report["reuse_provenance"] for report in reused_b] == [
@@ -5819,15 +6080,16 @@ def test_advisory_reuse_candidates_skip_chained_report_that_does_not_bind(tmp_pa
     identity_a = {
         "kind": "mutation_pr_advisory_identity", "scope": "changed",
         "head_sha": "a" * 40, "base_sha": "0" * 40,
-        "merge_base": "0" * 40, "shard_count": 2,
+        "merge_base": "0" * 40, "shard_count": 2, "pull_request_number": 42,
     }
     with patch("fettle.mutation_test._revision", return_value="b" * 40):
         reused_a = prepare_advisory_reuse_candidates(
             str(tmp_path), config, manifests, [{
                 "run_id": "700", "run_attempt": "1",
                 "run_started_at": "2026-10-01T00:00:00Z",
+                "pull_request_number": 42, "run_conclusion": "success",
                 "identity": identity_a, "reports": reports,
-            }],
+            }], current_pull_request_number=42,
         )["reports"]
     reused_a[0]["duration_ms"] += 1
     identity_b = {**identity_a, "head_sha": "b" * 40}
@@ -5844,14 +6106,16 @@ def test_advisory_reuse_candidates_skip_chained_report_that_does_not_bind(tmp_pa
                 {
                     "run_id": "701", "run_attempt": "1",
                     "run_started_at": "2026-10-02T00:00:00Z",
+                    "pull_request_number": 42, "run_conclusion": "success",
                     "identity": identity_b, "reports": reused_a,
                 },
                 {
                     "run_id": "700", "run_attempt": "1",
                     "run_started_at": "2026-10-01T00:00:00Z",
+                    "pull_request_number": 42, "run_conclusion": "success",
                     "identity": identity_a, "reports": reports,
                 },
-            ],
+            ], current_pull_request_number=42,
         )
 
     selected = next(report for report in result["reports"] if report["shard_index"] == 0)
@@ -5905,7 +6169,12 @@ def test_advisory_aggregate_rejects_rehashed_chained_provenance(tmp_path):
         (lambda root, config, manifests: manifests[0]["ranges"][0].update(end=2), "manifest_digest"),
         (lambda root, config, manifests: (root / "fettle/a.py").write_text("changed"), "source_digests"),
         (lambda root, config, manifests: (root / "tests/test_a.py").write_text("changed"), "mapped_test_digests"),
-        (lambda root, config, manifests: (root / "requirements-mutation.txt").write_text("changed"), "requirements_mutation_digest"),
+        (
+            lambda root, config, manifests: (root / "requirements-mutation.txt").write_text(
+                _PINNED_MUTATION_TOOLS + "# changed bytes\n"
+            ),
+            "requirements_mutation_digest",
+        ),
         (lambda root, config, manifests: config.update(score_target=71), "policy_digest"),
     ],
 )
@@ -5916,18 +6185,101 @@ def test_advisory_reuse_candidates_names_each_digest_mismatch(
     identity = {
         "kind": "mutation_pr_advisory_identity", "scope": "changed",
         "head_sha": "a" * 40, "base_sha": "b" * 40,
-        "merge_base": "b" * 40, "shard_count": 2,
+        "merge_base": "b" * 40, "shard_count": 2, "pull_request_number": 42,
     }
     change(tmp_path, config, manifests)
 
     with patch("fettle.mutation_test._revision", return_value="b" * 40):
         result = prepare_advisory_reuse_candidates(str(tmp_path), config, manifests, [{
             "run_id": "700", "run_attempt": "1", "run_started_at": "2026-10-01T00:00:00Z",
+            "pull_request_number": 42, "run_conclusion": "success",
             "identity": identity, "reports": reports,
-        }])
+        }], current_pull_request_number=42)
 
     reason = next(item for item in result["reexecution_reasons"] if item["shard_index"] == 0)
     assert expected_field in reason["differing_digests"]
+
+
+def test_advisory_reuse_candidates_names_tool_version_mismatch(tmp_path):
+    config, manifests, reports = _advisory_reuse_fixture(tmp_path)
+    identity = {
+        "kind": "mutation_pr_advisory_identity", "scope": "changed",
+        "head_sha": "a" * 40, "base_sha": "b" * 40,
+        "merge_base": "b" * 40, "shard_count": 2, "pull_request_number": 42,
+    }
+    reports[0]["advisory_reuse_identity"]["tool_versions_digest"] = "0" * 64
+
+    with patch("fettle.mutation_test._revision", return_value="b" * 40):
+        result = prepare_advisory_reuse_candidates(str(tmp_path), config, manifests, [{
+            "run_id": "700", "run_attempt": "1", "run_started_at": "2026-10-01T00:00:00Z",
+            "pull_request_number": 42, "run_conclusion": "success",
+            "identity": identity, "reports": reports,
+        }], current_pull_request_number=42)
+
+    reason = next(item for item in result["reexecution_reasons"] if item["shard_index"] == 0)
+    assert "tool_versions_digest" in reason["differing_digests"]
+
+
+def test_advisory_reuse_identity_uses_digest_bound_pins_not_installed_metadata(tmp_path):
+    config, manifests, _reports = _advisory_reuse_fixture(tmp_path)
+    (tmp_path / "requirements-mutation.txt").write_text(
+        "mutmut==2.5.1 \\\n    --hash=sha256:" + "a" * 64 + "\n"
+        "pytest==9.1.1 \\\n    --hash=sha256:" + "b" * 64 + "\n"
+    )
+
+    with patch("fettle.mutation_test.importlib.metadata.version", side_effect=AssertionError):
+        identity = build_advisory_reuse_identity(str(tmp_path), manifests[0], config)
+
+    assert identity["tool_versions_digest"] == _canonical_digest({
+        "python": platform.python_version(),
+        "mutmut": "2.5.1", "pytest": "9.1.1",
+        "test_runner": _TEST_RUNNER,
+    })
+
+
+@pytest.mark.parametrize(
+    "requirements",
+    [
+        "mutmut==2.5.1 \\\n",  # missing pytest
+        "mutmut==2.5.1 \\\nmutmut==2.5.1 \\\npytest==9.1.1 \\\n",  # duplicate
+        "mutmut>=2.5.1\npytest==9.1.1 \\\n",  # unpinned
+    ],
+)
+def test_advisory_reuse_identity_rejects_incomplete_duplicate_or_unpinned_tools(
+    tmp_path, requirements,
+):
+    config, manifests, _reports = _advisory_reuse_fixture(tmp_path)
+    (tmp_path / "requirements-mutation.txt").write_text(requirements)
+
+    with pytest.raises(ValueError, match="pinned .*versions|pinned mutmut version"):
+        build_advisory_reuse_identity(str(tmp_path), manifests[0], config)
+
+
+def test_advisory_reuse_candidates_reexecutes_pre_tool_identity(tmp_path):
+    config, manifests, reports = _advisory_reuse_fixture(tmp_path)
+    identity = {
+        "kind": "mutation_pr_advisory_identity", "scope": "changed",
+        "head_sha": "a" * 40, "base_sha": "b" * 40,
+        "merge_base": "b" * 40, "shard_count": 2,
+    }
+    legacy = deepcopy(reports[0]["advisory_reuse_identity"])
+    legacy.pop("tool_versions_digest")
+    legacy["digest"] = _canonical_digest({
+        key: value for key, value in legacy.items()
+        if key not in {"schema_version", "digest"}
+    })
+    reports[0]["advisory_reuse_identity"] = legacy
+
+    with patch("fettle.mutation_test._revision", return_value="b" * 40):
+        result = prepare_advisory_reuse_candidates(str(tmp_path), config, manifests, [{
+            "run_id": "700", "run_attempt": "1", "run_started_at": "2026-10-01T00:00:00Z",
+            "pull_request_number": None, "run_conclusion": "success",
+            "identity": identity, "reports": reports,
+        }], current_pull_request_number=42)
+
+    assert result["reused_shards"] == [1]
+    reason = next(item for item in result["reexecution_reasons"] if item["shard_index"] == 0)
+    assert "tool_versions_digest" in reason["differing_digests"]
 
 
 def test_advisory_aggregate_retains_reuse_provenance_and_stays_ineligible(tmp_path):
