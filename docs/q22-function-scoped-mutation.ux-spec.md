@@ -265,4 +265,3 @@ interval advances the accepted head so it is not repeated forever.
    exclusions, 21,300-second engine timeout, 360-minute worker timeout,
    max-parallel 20, projection ratio, and existing scheduled preflight behavior.
    Scheduled debt jobs are additive and separately named.
-

@@ -96,4 +96,3 @@ against exact source/diff and the contract is returned for review.
 Q22a is not ready for pre-review until all automated gates and the five-head
 differential table pass. Code remains local until exact-tree external pre-review
 passes. Q22b and its authorized manual run remain separate.
-
