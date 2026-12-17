@@ -1,6 +1,6 @@
 # Q22a balanced pull-request scope evidence
 
-Date: 2026-12-17  
+Date: 2026-12-17
 Restacked implementation commit: `e5967c4486c9b4f6b8b79662ca141088e7480264`
 
 ## Acceptance contract
