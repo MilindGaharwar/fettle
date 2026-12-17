@@ -1,7 +1,7 @@
 # Q22a balanced pull-request scope evidence
 
 Date: 2026-12-17
-Restacked implementation commit: `e5967c4486c9b4f6b8b79662ca141088e7480264`
+Candidate commit and tree: recorded after the final evidence-only update below.
 
 ## Acceptance contract
 
@@ -123,3 +123,24 @@ boundaries. The retained generation totals are #94 `2,708`, #91 `575`, #88
   killed/survived outcomes or hosted worker duration.
 - The author is not the independent verifier. Exact-tree pre-review and the
   reviewer's reproduction of this table remain required before push.
+
+## Repair adversarial review
+
+An independent second reader inspected the complete working diff and reproduced
+the five prepare topologies as `39`, `252`, `0`, `196`, and `7` jobs with the
+same file and selected-line counts shown above. Its first pass found that
+malformed projection-ledger variants could still authorize dispatch. The
+repaired validator now rejects unknown fields, empty module evidence, non-string
+run and revision identities, conflicting source-run attempts, malformed or zero
+line denominators, and observation totals that differ from their module totals
+by more than the measured rounding allowance of 0.1 seconds. Within that
+allowance, configured-topology admission uses the larger value, so rounding can
+never lower projected cost. A final read-only replay found no remaining defect
+in those cases.
+
+The same reader found no defect in the two globally indexed waves, sequential
+20-worker cap, wave-two eligibility after wave-one failure or skip, 513-job
+pre-output rejection, exact 85% threshold, configured-topology index P95, scope
+identity checks, or the frozen 21,300-second engine budget. Hosted scheduling,
+the retained generation totals, and the final exact committed tree remain for
+the independent pre-reviewer; adviser review is not that approval.

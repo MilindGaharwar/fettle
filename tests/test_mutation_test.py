@@ -2817,6 +2817,50 @@ def test_q22_changed_manifests_pack_selected_lines_to_configured_per_file_budget
     ]
 
 
+@pytest.mark.parametrize(("line_count", "expected_count"), [(256, 256), (257, 257), (512, 512)])
+def test_q22_selected_manifest_capacity_includes_two_bounded_matrices(
+    tmp_path, line_count, expected_count,
+):
+    base = _version_scope_repository(tmp_path)
+    source = "\n".join(f"VALUE_{index} = {index}" for index in range(line_count)) + "\n"
+    (tmp_path / "fettle/product.py").write_text(source)
+    _commit_fixture_head(tmp_path, "large selected scope")
+    output = tmp_path / "manifests"
+
+    paths, _changed = write_changed_partition_manifests(
+        str(tmp_path),
+        {"paths": ["fettle/"], "exclude": [], "default_chunk_lines": 1, "full_shards": 256},
+        output,
+        base,
+    )
+
+    assert len(paths) == expected_count
+    assert [load_partition_manifest(path)["shard_index"] for path in paths] == list(
+        range(expected_count)
+    )
+
+
+def test_q22_selected_manifest_capacity_fails_before_writing_job_513(tmp_path):
+    base = _version_scope_repository(tmp_path)
+    source = "\n".join(f"VALUE_{index} = {index}" for index in range(513)) + "\n"
+    (tmp_path / "fettle/product.py").write_text(source)
+    _commit_fixture_head(tmp_path, "over capacity selected scope")
+    output = tmp_path / "manifests"
+
+    with pytest.raises(
+        ValueError,
+        match="Q22 selected scope requires 513 jobs; maximum bounded capacity is 512",
+    ):
+        write_changed_partition_manifests(
+            str(tmp_path),
+            {"paths": ["fettle/"], "exclude": [], "default_chunk_lines": 1, "full_shards": 256},
+            output,
+            base,
+        )
+
+    assert not output.exists()
+
+
 def test_q22_changed_manifests_write_digest_bound_scope_record(tmp_path):
     base = _q22_scope_repository(
         tmp_path,
@@ -5488,13 +5532,15 @@ def _projection_ledger(manifests, durations=(100.0, 110.0, 120.0)):
                 "observations": [
                     {
                         "source_run_id": source["run_id"],
+                        "source_run_attempt": source["attempt"],
                         "revision": source["revision"],
                         "engine_seconds": duration + manifest["shard_index"],
                         "modules": [
                             {
                                 "file": manifest["files"][0],
-                                "engine_seconds": duration,
+                                "engine_seconds": duration + manifest["shard_index"],
                                 "mutants": 10,
+                                "line_count": 30,
                             }
                         ],
                     }
@@ -5523,7 +5569,7 @@ def test_advisory_projection_admits_only_selected_shards_with_target_runner_p95(
             "shard_index": 1,
             "module": "fettle/b.py",
             "p95_engine_seconds": 121.0,
-            "seconds_per_mutant": 12.0,
+            "seconds_per_mutant": 12.1,
             "source_run_id": "702",
             "observation_count": 3,
         }
@@ -5531,16 +5577,130 @@ def test_advisory_projection_admits_only_selected_shards_with_target_runner_p95(
     assert result["qualification_eligible"] is False
 
 
-def test_q22_advisory_projection_rejects_wrong_scope_identity(tmp_path):
-    _config, manifests, _reports = _advisory_reuse_fixture(tmp_path)
+@pytest.mark.parametrize("shard_count", [39, 252, 196, 7])
+def test_q22_selected_projection_admits_c6_topologies_with_checked_in_ledger(shard_count):
+    ledger = json.loads(
+        (Path(__file__).parents[1] / ".github/mutation-observed-ledger.json").read_text()
+    )
+    manifests = [
+        {
+            "shard_index": index,
+            "shard_count": shard_count,
+            "ranges": [{"file": "fettle/quality_scan.py", "start": index + 1, "end": index + 1}],
+        }
+        for index in range(shard_count)
+    ]
 
-    with pytest.raises(ValueError, match="scope digest differs"):
+    result = evaluate_advisory_projection(
+        manifests,
+        {"shard": list(range(shard_count))},
+        ledger,
+        engine_budget_seconds=21300,
+        partition_strategy="selected_ranges",
+    )
+
+    assert result["passed"] is True
+    assert result["dispatch_shards"] == list(range(shard_count))
+
+
+@pytest.mark.parametrize("file", ["fettle/new_module.py", "fettle/renamed_module.py"])
+def test_q22_selected_projection_uses_ledger_wide_rate_for_unseen_paths(file):
+    ledger = json.loads(
+        (Path(__file__).parents[1] / ".github/mutation-observed-ledger.json").read_text()
+    )
+    manifests = [{
+        "shard_index": 0,
+        "shard_count": 1,
+        "ranges": [{"file": file, "start": 1, "end": 10}],
+    }]
+
+    result = evaluate_advisory_projection(
+        manifests,
+        {"shard": [0]},
+        ledger,
+        engine_budget_seconds=21300,
+        partition_strategy="selected_ranges",
+    )
+
+    assert result["passed"] is True
+    assert result["projections"][0]["files"][0]["rate_source"] == "ledger_wide_fallback"
+    expected_rate = max(
+        module["engine_seconds"] / module["line_count"]
+        for shard in ledger["shards"]
+        for observation in shard["observations"]
+        for module in observation["modules"]
+    )
+    assert result["projections"][0]["files"][0]["seconds_per_line"] == round(
+        expected_rate, 6
+    )
+
+
+@pytest.mark.parametrize(("selected_lines", "passed"), [(100, True), (101, False)])
+def test_q22_selected_projection_applies_exact_85_percent_boundary(
+    selected_lines, passed,
+):
+    ledger_manifests = [
+        {"shard_index": index, "files": ["fettle/measured.py"]}
+        for index in range(256)
+    ]
+    ledger = _projection_ledger(ledger_manifests, durations=(51.0, 51.0, 51.0))
+    for shard in ledger["shards"]:
+        for observation in shard["observations"]:
+            observation["engine_seconds"] = 51.0
+            observation["modules"][0]["engine_seconds"] = 51.0
+    manifests = [{
+        "shard_index": 0,
+        "shard_count": 1,
+        "ranges": [{"file": "fettle/measured.py", "start": 1, "end": selected_lines}],
+    }]
+
+    result = evaluate_advisory_projection(
+        manifests,
+        {"shard": [0]},
+        ledger,
+        engine_budget_seconds=200,
+        partition_strategy="selected_ranges",
+    )
+
+    assert result["passed"] is passed
+    assert result["projections"][0]["estimated_engine_seconds"] == 1.7 * selected_lines
+    assert bool(result["blockers"]) is not passed
+
+
+@pytest.mark.parametrize("line_count", [None, 0, -1, True, float("nan")])
+def test_q22_selected_projection_rejects_malformed_line_denominator(line_count):
+    ledger_manifests = [
+        {"shard_index": index, "files": ["fettle/measured.py"]}
+        for index in range(256)
+    ]
+    ledger = _projection_ledger(ledger_manifests)
+    ledger["shards"][0]["observations"][0]["modules"][0]["line_count"] = line_count
+    manifests = [{
+        "shard_index": 0,
+        "shard_count": 1,
+        "ranges": [{"file": "fettle/measured.py", "start": 1, "end": 1}],
+    }]
+
+    with pytest.raises(ValueError, match="module observation is malformed"):
         evaluate_advisory_projection(
             manifests,
-            {"shard": [1], "scope_digest": "9" * 64},
+            {"shard": [0]},
+            ledger,
+            engine_budget_seconds=200,
+            partition_strategy="selected_ranges",
+        )
+
+
+def test_q22_advisory_projection_rejects_malformed_scope_identity(tmp_path):
+    _config, manifests, _reports = _advisory_reuse_fixture(tmp_path)
+
+    with pytest.raises(ValueError, match="scope digest is malformed"):
+        evaluate_advisory_projection(
+            manifests,
+            {"shard": [1]},
             _projection_ledger(manifests),
             engine_budget_seconds=200,
-            scope_digest="8" * 64,
+            scope_digest="not-a-digest",
         )
 
 
@@ -5563,8 +5723,9 @@ def test_advisory_projection_blocks_above_85_percent_and_names_bottleneck(tmp_pa
     _config, manifests, _reports = _advisory_reuse_fixture(tmp_path)
     ledger = _projection_ledger(manifests, durations=(160.0, 180.0, 190.0))
     ledger["shards"][0]["observations"][2]["modules"].append(
-        {"file": "fettle/slow.py", "engine_seconds": 90.0, "mutants": 3}
+        {"file": "fettle/slow.py", "engine_seconds": 90.0, "mutants": 3, "line_count": 30}
     )
+    ledger["shards"][0]["observations"][2]["engine_seconds"] += 90.0
 
     result = evaluate_advisory_projection(
         manifests, {"shard": [0]}, ledger, engine_budget_seconds=200
@@ -5575,7 +5736,7 @@ def test_advisory_projection_blocks_above_85_percent_and_names_bottleneck(tmp_pa
         {
             "shard_index": 0,
             "module": "fettle/slow.py",
-            "p95_engine_seconds": 190.0,
+                "p95_engine_seconds": 280.0,
             "seconds_per_mutant": 30.0,
             "source_run_id": "702",
             "observation_count": 3,
@@ -5596,10 +5757,48 @@ def test_advisory_projection_admits_exactly_at_85_percent(tmp_path):
     assert result["admission_threshold_seconds"] == 170.0
 
 
+def test_configured_projection_uses_module_sum_when_rounding_exceeds_reported_total(tmp_path):
+    _config, manifests, _reports = _advisory_reuse_fixture(tmp_path)
+    ledger = _projection_ledger(manifests, durations=(150.0, 160.0, 170.0))
+    observation = ledger["shards"][0]["observations"][2]
+    observation["engine_seconds"] = 170.0
+    observation["modules"][0]["engine_seconds"] = 170.1
+
+    result = evaluate_advisory_projection(
+        manifests, {"shard": [0]}, ledger, engine_budget_seconds=200
+    )
+
+    assert result["passed"] is False
+    assert result["projections"][0]["p95_engine_seconds"] == 170.1
+
+
 @pytest.mark.parametrize(
     "mutate,match",
     [
+        (lambda ledger: ledger.update(unexpected=True), "identity is malformed"),
+        (
+            lambda ledger: (
+                ledger["source_runs"][0].update(run_id=39946934259),
+                ledger["shards"][0]["observations"][0].update(
+                    source_run_id=39946934259
+                ),
+            ),
+            "source provenance is malformed",
+        ),
+        (
+            lambda ledger: (
+                ledger["source_runs"][0].update(revision=1111111111111111111111111111111111111111),
+                ledger["shards"][0]["observations"][0].update(
+                    revision=1111111111111111111111111111111111111111
+                ),
+            ),
+            "source provenance is malformed",
+        ),
         (lambda ledger: ledger["source_runs"].pop(), "insufficient distinct"),
+        (
+            lambda ledger: ledger["source_runs"][0].update(attempt=999),
+            "observation is malformed",
+        ),
         (
             lambda ledger: ledger["shards"][0]["observations"].__setitem__(
                 1, deepcopy(ledger["shards"][0]["observations"][0])
@@ -5609,6 +5808,22 @@ def test_advisory_projection_admits_exactly_at_85_percent(tmp_path):
         (
             lambda ledger: ledger["shards"][0]["observations"][0].pop("modules"),
             "malformed",
+        ),
+        (
+            lambda ledger: ledger["shards"][0]["observations"][0].update(
+                engine_seconds=0, modules=[]
+            ),
+            "observation is malformed",
+        ),
+        (
+            lambda ledger: ledger["shards"][0]["observations"][0].update(unexpected=True),
+            "observation is malformed",
+        ),
+        (
+            lambda ledger: ledger["shards"][0]["observations"][0].update(
+                engine_seconds=0
+            ),
+            "totals conflict",
         ),
         (lambda ledger: ledger["shards"].pop(), "incomplete"),
     ],
@@ -5797,9 +6012,9 @@ def test_q22_advisory_reuse_rejects_source_report_with_wrong_scope_digest(tmp_pa
             }], scope_digest="9" * 64, current_pull_request_number=42,
         )
 
-    assert result["reused_shards"] == [1]
+    assert result["reused_shards"] == []
     assert result["scope_digest"] == "9" * 64
-    assert result["reports"][0]["scope_digest"] == "9" * 64
+    assert result["reports"] == []
 
 
 def test_advisory_reuse_candidates_accepts_passing_shard_from_failed_same_pr_run(tmp_path):

@@ -1935,13 +1935,23 @@ def test_pr_advisory_retains_and_summarizes_applied_exclusions():
 
 
 def test_pr_mutation_workflow_executes_one_bounded_attempt_per_full_scope_shard():
-    workflow = (Path(PLUGIN_DIR) / ".github/workflows/mutation-pr.yml").read_text()
+    workflow_path = Path(PLUGIN_DIR) / ".github/workflows/mutation-pr.yml"
+    workflow = workflow_path.read_text()
+    parsed = yaml.safe_load(workflow)
+    prepare = parsed["jobs"]["changed-prepare"]
+    first = parsed["jobs"]["changed-shard-first"]
+    second = parsed["jobs"]["changed-shard-second"]
 
     assert "--prepare-changed-manifests mutation-changed-manifests" in workflow
     assert '"scope":"changed"' in workflow
-    assert "fromJSON(needs.changed-prepare.outputs.matrix)" in workflow
-    assert "max-parallel: 20" in workflow
-    assert "timeout-minutes: 360" in workflow
+    assert prepare["outputs"]["matrix_first"] == "${{ steps.projection.outputs.matrix_first }}"
+    assert prepare["outputs"]["matrix_second"] == "${{ steps.projection.outputs.matrix_second }}"
+    assert first["strategy"]["matrix"] == "${{ fromJSON(needs.changed-prepare.outputs.matrix_first) }}"
+    assert second["strategy"]["matrix"] == "${{ fromJSON(needs.changed-prepare.outputs.matrix_second) }}"
+    for shard in (first, second):
+        assert shard["strategy"]["max-parallel"] == 20
+        assert shard["timeout-minutes"] == 360
+        assert shard["steps"] == first["steps"]
     assert "--timeout 21300" in workflow
     assert "--manifest-scope mutation-pr-source/mutation-changed-manifests" in workflow
     assert (
@@ -1960,23 +1970,31 @@ def test_pr_mutation_workflow_executes_one_bounded_attempt_per_full_scope_shard(
     assert '"scope_digest":scope["digest"]' in workflow
     assert 'scope["head"]==os.environ["HEAD_SHA"]' in workflow
     assert 'scope["merge_base"]==os.environ["MERGE_BASE"]' in workflow
-    assert "needs: [admission-gate, changed-prepare]" in workflow
-    assert "fail-fast: false" in workflow
+    assert first["needs"] == ["admission-gate", "changed-prepare"]
+    assert second["needs"] == ["admission-gate", "changed-prepare", "changed-shard-first"]
+    assert second["if"].startswith("always() &&")
+    assert first["strategy"]["fail-fast"] is False
+    assert second["strategy"]["fail-fast"] is False
     assert "--resume-manifest" not in workflow
     assert "mutation-pr-shard-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}" in workflow
+    assert parsed["jobs"]["aggregate"]["needs"] == [
+        "admission-gate", "changed-prepare", "changed-shard-first", "changed-shard-second",
+    ]
 
 
 def test_pr_advisory_retries_manifest_download_and_report_upload_fail_closed():
     parsed = yaml.safe_load(
         (Path(PLUGIN_DIR) / ".github/workflows/mutation-pr.yml").read_text()
     )
-    shard = parsed["jobs"]["changed-shard"]
+    first = parsed["jobs"]["changed-shard-first"]
+    second = parsed["jobs"]["changed-shard-second"]
+    assert first["steps"] == second["steps"]
     downloads = [
-        step for step in shard["steps"]
+        step for step in first["steps"]
         if str(step.get("name", "")).startswith("Download advisory manifests")
     ]
     uploads = [
-        step for step in shard["steps"]
+        step for step in first["steps"]
         if str(step.get("name", "")).startswith("Retain shard report")
     ]
 
@@ -1993,7 +2011,7 @@ def test_pr_advisory_retries_manifest_download_and_report_upload_fail_closed():
     )
     assert [step.get("continue-on-error") for step in downloads] == [True, True, None]
     assert [step.get("continue-on-error") for step in uploads] == [True, True, None]
-    assert {step["run"] for step in shard["steps"] if step.get("name", "").startswith("Back off")} == {
+    assert {step["run"] for step in first["steps"] if step.get("name", "").startswith("Back off")} == {
         "sleep 30", "sleep 60",
     }
     assert all(step["with"]["path"] == "mutation-pr-upload" for step in uploads)
@@ -2005,17 +2023,22 @@ def test_pr_advisory_fanout_needs_real_bounded_admission_gate():
     )
     gate = parsed["jobs"]["admission-gate"]
     prepare = parsed["jobs"]["changed-prepare"]
-    shard = parsed["jobs"]["changed-shard"]
+    first = parsed["jobs"]["changed-shard-first"]
+    second = parsed["jobs"]["changed-shard-second"]
     aggregate = parsed["jobs"]["aggregate"]
 
-    assert gate["runs-on"] == shard["runs-on"] == "ubuntu-latest"
+    assert gate["runs-on"] == first["runs-on"] == second["runs-on"] == "ubuntu-latest"
     assert gate["timeout-minutes"] == 10
     assert prepare["needs"] == "admission-gate"
-    assert shard["needs"] == ["admission-gate", "changed-prepare"]
-    assert aggregate["needs"] == ["admission-gate", "changed-prepare", "changed-shard"]
+    assert first["needs"] == ["admission-gate", "changed-prepare"]
+    assert second["needs"] == ["admission-gate", "changed-prepare", "changed-shard-first"]
+    assert second["if"].startswith("always() &&")
+    assert aggregate["needs"] == [
+        "admission-gate", "changed-prepare", "changed-shard-first", "changed-shard-second",
+    ]
     install = next(step["run"] for step in gate["steps"] if step.get("name") == "Install pinned mutation tools")
     shard_install = next(
-        step["run"] for step in shard["steps"] if step.get("name") == "Install pinned mutation tools"
+        step["run"] for step in first["steps"] if step.get("name") == "Install pinned mutation tools"
     )
     assert install == shard_install
     assert "uv venv --python 3.12.13" in install
@@ -2025,7 +2048,7 @@ def test_pr_advisory_fanout_needs_real_bounded_admission_gate():
         if step.get("uses", "").startswith("actions/setup-python@")
     )
     shard_setup = next(
-        step["with"]["python-version"] for step in shard["steps"]
+        step["with"]["python-version"] for step in first["steps"]
         if step.get("uses", "").startswith("actions/setup-python@")
     )
     assert prepare_setup == shard_setup == "3.12.13"
@@ -2061,7 +2084,8 @@ def test_pr_advisory_reuse_is_digest_bound_and_advisory_only():
         (Path(PLUGIN_DIR) / ".github/workflows/mutation-pr.yml").read_text()
     )
     prepare = parsed["jobs"]["changed-prepare"]
-    shard = parsed["jobs"]["changed-shard"]
+    first = parsed["jobs"]["changed-shard-first"]
+    second = parsed["jobs"]["changed-shard-second"]
     aggregate = parsed["jobs"]["aggregate"]
     source = next(
         step for step in prepare["steps"]
@@ -2084,9 +2108,11 @@ def test_pr_advisory_reuse_is_digest_bound_and_advisory_only():
     assert "--prepare-advisory-reuse" in reuse["run"]
     assert "--reuse-candidates-index" in reuse["run"]
     assert "--reuse-pull-request-number" in reuse["run"]
-    assert prepare["outputs"]["matrix"] == "${{ steps.projection.outputs.matrix }}"
+    assert prepare["outputs"]["matrix_first"] == "${{ steps.projection.outputs.matrix_first }}"
+    assert prepare["outputs"]["matrix_second"] == "${{ steps.projection.outputs.matrix_second }}"
     assert prepare["outputs"]["reused_shards"] == "${{ steps.reuse.outputs.reused_shards }}"
-    assert "matrix != '{\"shard\":[]}'" in shard["if"]
+    assert "matrix_first != '{\"shard\":[]}'" in first["if"]
+    assert "matrix_second != '{\"shard\":[]}'" in second["if"]
     aggregate_source = "\n".join(
         step.get("run", "") for step in aggregate["steps"]
     )
@@ -2299,17 +2325,21 @@ def test_pr_advisory_projection_blocks_dispatch_before_matrix_fanout():
         (Path(PLUGIN_DIR) / ".github/workflows/mutation-pr.yml").read_text()
     )
     prepare = parsed["jobs"]["changed-prepare"]
-    shard = parsed["jobs"]["changed-shard"]
+    first = parsed["jobs"]["changed-shard-first"]
+    second = parsed["jobs"]["changed-shard-second"]
     projection = next(
         step for step in prepare["steps"]
         if step.get("name") == "Enforce observed P95 engine budget"
     )
 
-    assert prepare["outputs"]["matrix"] == "${{ steps.projection.outputs.matrix }}"
+    assert prepare["outputs"]["matrix_first"] == "${{ steps.projection.outputs.matrix_first }}"
+    assert prepare["outputs"]["matrix_second"] == "${{ steps.projection.outputs.matrix_second }}"
     assert "--advisory-projection-matrix advisory-reuse.json" in projection["run"]
     assert "--engine-budget-seconds 21300" in projection["run"]
-    assert 'matrix={"shard":[]}' in projection["run"]
-    assert "fromJSON(needs.changed-prepare.outputs.matrix)" in shard["strategy"]["matrix"]
+    assert 'matrix_first={"shard":[]}' in projection["run"]
+    assert 'matrix_second={"shard":[]}' in projection["run"]
+    assert "fromJSON(needs.changed-prepare.outputs.matrix_first)" in first["strategy"]["matrix"]
+    assert "fromJSON(needs.changed-prepare.outputs.matrix_second)" in second["strategy"]["matrix"]
     assert "mutation-projection.json" in next(
         step["with"]["path"] for step in prepare["steps"]
         if step.get("name") == "Retain advisory-scope manifests"
@@ -2370,7 +2400,7 @@ def test_changed_mutation_workflow_aggregates_fail_closed_retained_evidence():
     )
     assert f"mkdir -p mutation-pr-upload/{lineage_path.rsplit('/', 1)[0]}" in workflow
     assert f"mv mutation-report.json.tmp mutation-pr-upload/{lineage_path}" in workflow
-    assert workflow.count("path: mutation-pr-upload") == 3
+    assert workflow.count("path: mutation-pr-upload") == 6
     assert "find mutation-pr-raw-reports -type f -name mutation-report.json -print" in workflow
     assert "--select-bounded-attempts mutation-pr-raw-reports" in workflow
     assert "--allow-successful-reuse" in workflow

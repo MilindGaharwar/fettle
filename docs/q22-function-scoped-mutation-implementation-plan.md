@@ -46,6 +46,7 @@ be repaired after a narrow cache has already omitted candidates.
 | Whole-file fallback per affected file | Prevents false negatives | Less saving on malformed or deletion-heavy diffs; reason is retained |
 | Separate digest-bound scope record | Preserves exact seven-field manifest loader while binding selection semantics | Prepare, execute, reuse, projection, and aggregate must all validate the same scope digest |
 | Preserve projection and runtime limits | No hidden timeout, runner, topology, or concurrency change | If narrow observations are incompatible, widen to today's topology or non-pass; never bypass projection |
+| Two bounded dispatch matrices | Every selected job through 512 runs despite GitHub's 256-job matrix limit | Duplicate worker orchestration; structural tests require identical contracts and globally indexed artifacts, and preparation fails closed above 512 |
 | Scheduled ledger advances only on complete evidence | No debt gaps | Failed schedules repeat wider work rather than silently advancing |
 
 ## Work packages
@@ -65,7 +66,9 @@ be repaired after a narrow cache has already omitted candidates.
 4. **Manifest integration.** Keep the exact seven-field manifest schema; bind
    each manifest to the separate scope digest through prepare/execute/aggregate
    evidence, validate supplied ranges rather than recomputing whole-file
-   chunks, and reject tampering. Retain existing runner, policy, timeout,
+   chunks, and reject tampering. Split globally indexed jobs across two bounded
+   256-job matrices, retain maximum parallelism 20 in each, and fail preparation
+   explicitly above 512 jobs. Retain existing runner, policy, timeout,
    exclusion, reuse, and projection behavior. Update `docs/behavior-map.md` in
    this implementation commit.
 5. **Replay and review evidence.** Compare all five Q18 heads side by side with

@@ -3877,13 +3877,15 @@ def load_mutation_pr_scope(path: Path, manifests: list[dict], *, root: str) -> d
         raise ValueError(f"cannot parse Q22 mutation scope record {path}: {exc}") from exc
     required = {
         "schema_version", "kind", "base", "head", "merge_base", "files", "deleted",
-        "source_digests", "diff_digest", "policy_digest", "manifest_digests", "digest",
+        "source_digests", "diff_digest", "policy_digest", "partition_strategy",
+        "manifest_digests", "digest",
     }
     if (
         not isinstance(value, dict)
         or set(value) != required
         or value.get("schema_version") != "1"
         or value.get("kind") != "mutation_pr_scope"
+        or value.get("partition_strategy") not in {"selected_ranges", "configured_topology"}
     ):
         raise ValueError("Q22 mutation scope record has an unsupported schema")
     payload = {key: value[key] for key in required - {"digest"}}
@@ -3994,7 +3996,6 @@ def _write_selected_partition_manifests(
     if default_budget < 1 or not isinstance(configured_budgets, dict):
         raise ValueError("mutation chunk line budgets must be positive integers")
     revision = _revision(root)
-    output_dir.mkdir(parents=True, exist_ok=True)
     shards: list[list[dict]] = []
     for file in sorted({item["file"] for item in ranges}):
         budget = configured_budgets.get(file, default_budget)
@@ -4019,6 +4020,11 @@ def _write_selected_partition_manifests(
         if shard:
             shards.append(shard)
     count = len(shards)
+    if count > 512:
+        raise ValueError(
+            f"Q22 selected scope requires {count} jobs; maximum bounded capacity is 512"
+        )
+    output_dir.mkdir(parents=True, exist_ok=True)
     paths = []
     for index, shard in enumerate(shards):
         ordered = sorted(shard, key=lambda item: (item["file"], item["start"], item["end"]))
@@ -4047,6 +4053,8 @@ def _write_mutation_pr_scope(
     merge_base: str,
     scope: dict,
     manifests: list[Path],
+    *,
+    partition_strategy: str,
 ) -> dict:
     """Bind selected ranges and unchanged manifests without changing their schema."""
     files = sorted({
@@ -4093,6 +4101,7 @@ def _write_mutation_pr_scope(
             "chunk_lines": cfg.get("chunk_lines", {}),
             "test_mappings": cfg.get("test_mappings", {}),
         }),
+        "partition_strategy": partition_strategy,
         "manifest_digests": [manifest["digest"] for manifest in loaded_manifests],
     }
     record = {**payload, "digest": _canonical_digest(payload)}
@@ -4135,7 +4144,10 @@ def _write_full_mutation_pr_scope(
     scope = _whole_configured_mutation_scope(root, cfg, excluded, reason)
     scope["deleted"] = deleted
     try:
-        _write_mutation_pr_scope(root, cfg, output_dir, base, merge_base, scope, manifests)
+        _write_mutation_pr_scope(
+            root, cfg, output_dir, base, merge_base, scope, manifests,
+            partition_strategy="configured_topology",
+        )
     except ValueError as exc:
         if str(exc) != "Cannot retain changed mutation scope diff":
             raise
@@ -4308,6 +4320,7 @@ def write_changed_partition_manifests(
         )
         _write_mutation_pr_scope(
             root, cfg, output_dir, base, selection["merge_base"], scope, manifests,
+            partition_strategy="selected_ranges",
         )
         return manifests, sorted(set(files) | set(mapped_files))
     if selection.get("pyproject_changed") or selection["deleted"]:
@@ -4334,6 +4347,7 @@ def write_changed_partition_manifests(
     manifests = _write_selected_partition_manifests(root, cfg, output_dir, ranges)
     _write_mutation_pr_scope(
         root, cfg, output_dir, base, selection["merge_base"], scope, manifests,
+        partition_strategy="selected_ranges",
     )
     return manifests, files
 
@@ -4594,7 +4608,7 @@ def prepare_advisory_reuse_candidates(
             or identity.get("shard_count") != len(manifests)
             or (
                 scope_digest is not None
-                and not re.fullmatch(r"[0-9a-f]{64}", str(identity.get("scope_digest", "")))
+                and identity.get("scope_digest") != scope_digest
             )
             or not re.fullmatch(r"[1-9][0-9]*", run_id)
             or not re.fullmatch(r"[1-9][0-9]*", attempt)
@@ -4653,7 +4667,7 @@ def prepare_advisory_reuse_candidates(
                 or report.get("revision") != source_identity["head_sha"]
                 or (
                     scope_digest is not None
-                    and report.get("scope_digest") != source_identity["scope_digest"]
+                    and report.get("scope_digest") != scope_digest
                 )
                 or report.get("advisory_reuse_identity") != current_identity
             ):
@@ -4717,8 +4731,13 @@ def evaluate_advisory_projection(
     *,
     engine_budget_seconds: int,
     scope_digest: str | None = None,
+    partition_strategy: str = "configured_topology",
 ) -> dict:
-    """Block advisory dispatch when target-runner P95 exceeds its safe budget."""
+    """Block advisory dispatch when its target-runner estimate exceeds the safe budget."""
+    ledger_fields = {
+        "schema_version", "kind", "runner", "engine", "shard_count", "p95_method",
+        "minimum_observations", "source_runs", "shards",
+    }
     if (
         not isinstance(engine_budget_seconds, int)
         or isinstance(engine_budget_seconds, bool)
@@ -4729,8 +4748,6 @@ def evaluate_advisory_projection(
     if scope_digest is not None:
         if not re.fullmatch(r"[0-9a-f]{64}", scope_digest):
             raise ValueError("advisory projection scope digest is malformed")
-        if not isinstance(matrix, dict) or matrix.get("scope_digest") != scope_digest:
-            raise ValueError("advisory projection scope digest differs from dispatch scope")
     indexes = matrix.get("shard") if isinstance(matrix, dict) else None
     if (
         not isinstance(indexes, list)
@@ -4751,12 +4768,22 @@ def evaluate_advisory_projection(
     source_runs = ledger.get("source_runs")
     shards = ledger.get("shards")
     minimum = ledger.get("minimum_observations")
+    ledger_shard_count = ledger.get("shard_count")
     if (
-        ledger.get("schema_version") != "1"
+        set(ledger) != ledger_fields
+        or ledger.get("schema_version") != "1"
         or ledger.get("kind") != "mutation_target_runner_observed_ledger"
         or ledger.get("runner") != "ubuntu-latest"
         or ledger.get("engine") != f"mutmut {MUTMUT_VERSION}"
-        or ledger.get("shard_count") != shard_count
+        or not isinstance(ledger_shard_count, int)
+        or isinstance(ledger_shard_count, bool)
+        or ledger_shard_count < 1
+        or (
+            partition_strategy == "selected_ranges" and ledger_shard_count != 256
+        )
+        or (
+            partition_strategy == "configured_topology" and ledger_shard_count != shard_count
+        )
         or ledger.get("p95_method") != "nearest_rank"
         or not isinstance(minimum, int)
         or isinstance(minimum, bool)
@@ -4770,32 +4797,41 @@ def evaluate_advisory_projection(
         if (
             not isinstance(source, dict)
             or set(source) != {"run_id", "attempt", "revision"}
-            or not re.fullmatch(r"[1-9][0-9]*", str(source.get("run_id", "")))
+            or not isinstance(source.get("run_id"), str)
+            or not re.fullmatch(r"[1-9][0-9]*", source["run_id"])
             or not isinstance(source.get("attempt"), int)
             or isinstance(source.get("attempt"), bool)
             or source["attempt"] < 1
-            or not re.fullmatch(r"[0-9a-f]{40}", str(source.get("revision", "")))
+            or not isinstance(source.get("revision"), str)
+            or not re.fullmatch(r"[0-9a-f]{40}", source["revision"])
         ):
             raise ValueError("target-runner ledger source provenance is malformed")
         run_ids.append(source["run_id"])
     if len(run_ids) < minimum or len(run_ids) != len(set(run_ids)):
         raise ValueError("target-runner ledger has insufficient distinct source runs")
-    source_revisions = {
-        source["run_id"]: source["revision"] for source in source_runs
+    source_identities = {
+        source["run_id"]: (source["attempt"], source["revision"])
+        for source in source_runs
     }
     by_index = {}
     for shard in shards:
         index = shard.get("shard_index") if isinstance(shard, dict) else None
-        if not isinstance(index, int) or isinstance(index, bool) or index in by_index:
+        if (
+            not isinstance(shard, dict)
+            or set(shard) != {"shard_index", "observations"}
+            or not isinstance(index, int)
+            or isinstance(index, bool)
+            or index in by_index
+        ):
             raise ValueError("target-runner ledger shard indexes are malformed or duplicated")
         by_index[index] = shard
-    if sorted(by_index) != list(range(shard_count)):
+    if sorted(by_index) != list(range(ledger_shard_count)):
         raise ValueError("target-runner ledger shard observations are incomplete")
 
-    projections = []
-    blockers = []
-    for index in indexes:
-        shard = by_index.get(index)
+    validated_by_index = {}
+    file_rates: dict[str, float] = {}
+    global_rate = 0.0
+    for index, shard in by_index.items():
         observations = shard.get("observations") if isinstance(shard, dict) else None
         if not isinstance(observations, list) or len(observations) < minimum:
             raise ValueError(f"shard {index} has insufficient target-runner observations")
@@ -4806,22 +4842,32 @@ def evaluate_advisory_projection(
             seconds = observation.get("engine_seconds") if isinstance(observation, dict) else None
             if (
                 not isinstance(observation, dict)
-                or not re.fullmatch(r"[1-9][0-9]*", str(observation.get("source_run_id", "")))
+                or set(observation)
+                != {"source_run_id", "source_run_attempt", "revision", "engine_seconds", "modules"}
+                or not isinstance(observation.get("source_run_id"), str)
+                or not re.fullmatch(r"[1-9][0-9]*", observation["source_run_id"])
                 or observation.get("source_run_id") not in run_ids
-                or not re.fullmatch(r"[0-9a-f]{40}", str(observation.get("revision", "")))
-                or observation.get("revision")
-                != source_revisions.get(observation.get("source_run_id"))
+                or not isinstance(observation.get("source_run_attempt"), int)
+                or isinstance(observation.get("source_run_attempt"), bool)
+                or not isinstance(observation.get("revision"), str)
+                or not re.fullmatch(r"[0-9a-f]{40}", observation["revision"])
+                or (
+                    observation.get("source_run_attempt"), observation.get("revision")
+                ) != source_identities.get(observation.get("source_run_id"))
                 or not isinstance(seconds, (int, float))
                 or isinstance(seconds, bool)
                 or seconds < 0
+                or not math.isfinite(float(seconds))
                 or not isinstance(modules, list)
+                or not modules
             ):
                 raise ValueError(f"shard {index} target-runner observation is malformed")
             valid_modules = []
+            observed_files = []
             for module in modules:
                 if (
                     not isinstance(module, dict)
-                    or set(module) != {"file", "engine_seconds", "mutants"}
+                    or set(module) != {"file", "engine_seconds", "mutants", "line_count"}
                     or not isinstance(module.get("file"), str)
                     or not module["file"]
                     or not isinstance(module.get("engine_seconds"), (int, float))
@@ -4830,35 +4876,99 @@ def evaluate_advisory_projection(
                     or not isinstance(module.get("mutants"), int)
                     or isinstance(module.get("mutants"), bool)
                     or module["mutants"] < 0
+                    or not isinstance(module.get("line_count"), int)
+                    or isinstance(module.get("line_count"), bool)
+                    or module["line_count"] < 1
+                    or not math.isfinite(float(module["engine_seconds"]))
                 ):
                     raise ValueError(f"shard {index} target-runner module observation is malformed")
                 valid_modules.append(module)
+                observed_files.append(module["file"])
+                rate = module["engine_seconds"] / module["line_count"]
+                file_rates[module["file"]] = max(file_rates.get(module["file"], 0.0), rate)
+                global_rate = max(global_rate, rate)
+            if len(observed_files) != len(set(observed_files)):
+                raise ValueError(f"shard {index} target-runner module observations are duplicated")
+            if not math.isclose(
+                float(seconds),
+                sum(float(module["engine_seconds"]) for module in valid_modules),
+                rel_tol=0.0,
+                abs_tol=0.1,
+            ):
+                raise ValueError(f"shard {index} target-runner observation totals conflict")
             observed_runs.append(observation["source_run_id"])
-            validated.append({**observation, "modules": valid_modules})
+            validated.append({
+                **observation,
+                "engine_seconds": max(
+                    float(seconds),
+                    sum(float(module["engine_seconds"]) for module in valid_modules),
+                ),
+                "modules": valid_modules,
+            })
         if len(observed_runs) != len(set(observed_runs)):
             raise ValueError(f"shard {index} target-runner observations are duplicated")
-        ordered = sorted(validated, key=lambda observation: observation["engine_seconds"])
-        p95_observation = ordered[math.ceil(0.95 * len(ordered)) - 1]
-        modules = [module for module in p95_observation["modules"] if module["mutants"] > 0]
-        if not modules:
-            raise ValueError(f"shard {index} P95 observation has no measured mutants")
-        bottleneck = max(
-            modules,
-            key=lambda module: module["engine_seconds"] / module["mutants"],
-        )
-        projection = {
-            "shard_index": index,
-            "module": bottleneck["file"],
-            "p95_engine_seconds": p95_observation["engine_seconds"],
-            "seconds_per_mutant": round(
-                bottleneck["engine_seconds"] / bottleneck["mutants"], 6
-            ),
-            "source_run_id": p95_observation["source_run_id"],
-            "observation_count": len(validated),
-        }
-        projections.append(projection)
-        if projection["p95_engine_seconds"] > threshold:
-            blockers.append(projection)
+        validated_by_index[index] = validated
+
+    if global_rate <= 0 or not math.isfinite(global_rate):
+        raise ValueError("target-runner ledger has no valid per-line observations")
+
+    projections = []
+    blockers = []
+    if partition_strategy == "selected_ranges":
+        for index in indexes:
+            selected_lines: dict[str, int] = {}
+            for item in manifests[index]["ranges"]:
+                selected_lines[item["file"]] = (
+                    selected_lines.get(item["file"], 0) + item["end"] - item["start"] + 1
+                )
+            files = []
+            estimated_seconds = 0.0
+            for file, line_count in sorted(selected_lines.items()):
+                known = file in file_rates
+                rate = file_rates.get(file, global_rate)
+                estimated_seconds += line_count * rate
+                files.append({
+                    "file": file,
+                    "selected_lines": line_count,
+                    "seconds_per_line": round(rate, 6),
+                    "rate_source": "file" if known else "ledger_wide_fallback",
+                })
+            projection = {
+                "shard_index": index,
+                "projection_method": "worst_observed_seconds_per_line",
+                "estimated_engine_seconds": round(estimated_seconds, 6),
+                "files": files,
+            }
+            projections.append(projection)
+            if estimated_seconds > threshold:
+                blockers.append(projection)
+    elif partition_strategy == "configured_topology":
+        for index in indexes:
+            validated = validated_by_index[index]
+            ordered = sorted(validated, key=lambda observation: observation["engine_seconds"])
+            p95_observation = ordered[math.ceil(0.95 * len(ordered)) - 1]
+            modules = [module for module in p95_observation["modules"] if module["mutants"] > 0]
+            if not modules:
+                raise ValueError(f"shard {index} P95 observation has no measured mutants")
+            bottleneck = max(
+                modules,
+                key=lambda module: module["engine_seconds"] / module["mutants"],
+            )
+            projection = {
+                "shard_index": index,
+                "module": bottleneck["file"],
+                "p95_engine_seconds": p95_observation["engine_seconds"],
+                "seconds_per_mutant": round(
+                    bottleneck["engine_seconds"] / bottleneck["mutants"], 6
+                ),
+                "source_run_id": p95_observation["source_run_id"],
+                "observation_count": len(validated),
+            }
+            projections.append(projection)
+            if projection["p95_engine_seconds"] > threshold:
+                blockers.append(projection)
+    else:
+        raise ValueError("advisory partition strategy is malformed")
     return {
         "schema_version": "1",
         "kind": "mutation_advisory_projection_decision",
@@ -4873,9 +4983,9 @@ def evaluate_advisory_projection(
         "projections": projections,
         "blockers": blockers,
         "message": (
-            "Target-runner P95 projection is within the advisory engine budget"
+            "Target-runner projection is within the advisory engine budget"
             if not blockers
-            else "Target-runner P95 projection exceeds 85% of the advisory engine budget"
+            else "Target-runner projection exceeds 85% of the advisory engine budget"
         ),
     }
 
@@ -7270,6 +7380,11 @@ def main() -> int:
             )
             if mutation_pr_scope["head"] != _revision(args.root):
                 raise ValueError("Q22 advisory projection scope head is stale")
+            if (
+                not isinstance(selection, dict)
+                or selection.get("scope_digest") != mutation_pr_scope["digest"]
+            ):
+                raise ValueError("advisory projection scope digest differs from dispatch scope")
             ledger = json.loads(
                 Path(args.advisory_projection_ledger).read_text(encoding="utf-8")
             )
@@ -7279,6 +7394,7 @@ def main() -> int:
                 ledger,
                 engine_budget_seconds=args.engine_budget_seconds or 0,
                 scope_digest=mutation_pr_scope["digest"],
+                partition_strategy=mutation_pr_scope["partition_strategy"],
             )
         except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
             report = _error("unknown", f"Cannot evaluate advisory projection: {exc}")
@@ -7350,6 +7466,7 @@ def main() -> int:
                     reports,
                     source_run_id=args.reuse_source_run_id or "",
                     source_run_attempt=args.reuse_source_run_attempt or "",
+                    scope_digest=mutation_pr_scope["digest"],
                 )
             output = Path(args.reuse_output)
             output.mkdir(parents=True, exist_ok=True)

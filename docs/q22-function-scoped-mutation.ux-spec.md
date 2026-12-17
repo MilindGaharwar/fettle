@@ -138,6 +138,12 @@ Q22 scope, ranges are ordered per file and packed into jobs of at most that
 file's `[mutation].chunk_lines` value, or `default_chunk_lines` when no
 per-file value exists. A range may be split at the budget boundary, no empty
 manifest is emitted, and each selected physical line appears exactly once.
+GitHub's 256-job matrix limit is an orchestration boundary, not a selection
+limit: jobs 0 through 255 dispatch in the first matrix and jobs 256 through
+511 dispatch in a second matrix. Each matrix retains `max-parallel: 20`, the
+same worker contract, and globally indexed manifest and artifact identities.
+More than 512 selected jobs fails preparation explicitly before either matrix;
+it never truncates, widens silently, or claims complete dispatch.
 The existing 256-manifest topology remains unchanged for whole-configured
 rule-e fallback and full runs. A worker that generates no mutants records
 `not_applicable`, `score: null`, and `No mutants in range`; this is a
@@ -216,6 +222,21 @@ When scope is prepared
 Then preparation returns non-pass and does not claim narrowed or whole-file
 success.
 
+### Scenario: large narrow scope crosses the matrix boundary
+
+Given changed definitions produce 257 non-empty selected-range jobs
+When pull-request mutation scope is prepared and dispatched
+Then jobs 0 through 255 run in the first matrix, job 256 runs in the second,
+both matrices retain maximum parallelism 20, and aggregation requires all 257
+globally indexed reports.
+
+### Scenario: selected scope exceeds the bounded wave capacity
+
+Given changed definitions produce 513 non-empty selected-range jobs
+When pull-request mutation scope is prepared
+Then preparation fails before fanout with an explicit 512-job capacity message
+and no selected manifest is reported as dispatched.
+
 ### Scenario: scheduled catch-up reports debt
 
 Given two production files changed since the last accepted scheduled run
@@ -263,5 +284,6 @@ interval advances the accepted head so it is not repeated forever.
    owns the run-on-main proof.
 6. Structural tests freeze the PR runner, mutmut version, score fields,
    exclusions, 21,300-second engine timeout, 360-minute worker timeout,
-   max-parallel 20, projection ratio, and existing scheduled preflight behavior.
-   Scheduled debt jobs are additive and separately named.
+   max-parallel 20 in both bounded matrices, the 512-job fail-closed ceiling,
+   projection ratio, and existing scheduled preflight behavior. Scheduled debt
+   jobs are additive and separately named.
