@@ -3081,7 +3081,7 @@ def _q22_test_mapping_repository(tmp_path: Path) -> str:
     ).stdout.strip()
 
 
-def test_q22_import_only_test_change_does_not_widen_scope(tmp_path):
+def test_q22_import_only_test_change_keeps_old_and_new_mapped_files(tmp_path):
     base = _q22_test_mapping_repository(tmp_path)
     (tmp_path / "tests/test_owner.py").write_text("from src.b import value\n")
     subprocess.run(["git", "commit", "-qam", "remap test"], cwd=tmp_path, check=True)
@@ -3092,12 +3092,16 @@ def test_q22_import_only_test_change_does_not_widen_scope(tmp_path):
         output, base,
     )
 
-    assert paths == []
-    assert changed == []
-    assert not (output / "mutation-pr-scope.json").exists()
+    manifests = [load_partition_manifest(path) for path in paths]
+    scope = load_mutation_pr_scope(
+        output / "mutation-pr-scope.json", manifests, root=str(tmp_path),
+    )
+    assert changed == ["src/a.py", "src/b.py"]
+    assert {entry["file"] for entry in scope["files"]} == {"src/a.py", "src/b.py"}
+    assert {entry["mode"] for entry in scope["files"]} == {"mapped_test_whole_file"}
 
 
-def test_q22_purely_added_test_does_not_widen_scope(tmp_path):
+def test_q22_purely_added_test_keeps_head_mapped_file_scope(tmp_path):
     base = _q22_test_mapping_repository(tmp_path)
     (tmp_path / "tests/test_added.py").write_text(
         "from src.b import value\n\ndef test_added():\n    assert value() == 2\n",
@@ -3110,8 +3114,24 @@ def test_q22_purely_added_test_does_not_widen_scope(tmp_path):
         tmp_path / "manifests", base,
     )
 
-    assert paths == []
-    assert changed == []
+    assert changed == ["src/b.py"]
+    assert len(paths) == 1
+    assert load_partition_manifest(paths[0])["files"] == ["src/b.py"]
+
+
+def test_q22_deleted_test_keeps_base_mapped_file_scope(tmp_path):
+    base = _q22_test_mapping_repository(tmp_path)
+    (tmp_path / "tests/test_owner.py").unlink()
+    subprocess.run(["git", "commit", "-qam", "delete test"], cwd=tmp_path, check=True)
+
+    paths, changed = write_changed_partition_manifests(
+        str(tmp_path), {"paths": ["src/"], "exclude": [], "full_shards": 256},
+        tmp_path / "manifests", base,
+    )
+
+    assert changed == ["src/a.py"]
+    assert len(paths) == 1
+    assert load_partition_manifest(paths[0])["files"] == ["src/a.py"]
 
 
 def test_q22_added_assertion_to_existing_test_widens_mapped_file(tmp_path):
@@ -3139,7 +3159,7 @@ def test_q22_added_assertion_to_existing_test_widens_mapped_file(tmp_path):
     assert load_partition_manifest(paths[0])["files"] == ["src/a.py"]
 
 
-def test_q22_unparseable_changed_test_does_not_widen_configured_scope(tmp_path):
+def test_q22_unparseable_changed_test_uses_configured_scope(tmp_path):
     base = _q22_test_mapping_repository(tmp_path)
     (tmp_path / "tests/test_owner.py").write_text("from src.a import (\n")
     subprocess.run(["git", "commit", "-qam", "break test"], cwd=tmp_path, check=True)
@@ -3150,12 +3170,71 @@ def test_q22_unparseable_changed_test_does_not_widen_configured_scope(tmp_path):
         output, base,
     )
 
-    assert paths == []
+    assert len(paths) == 2
     assert changed == []
-    assert not (output / "mutation-pr-scope.json").exists()
+    assert {
+        file for path in paths for file in load_partition_manifest(path)["files"]
+    } == {"src/a.py", "src/b.py"}
 
 
-def test_q22_shared_test_support_records_main_run_note_without_widening(tmp_path):
+def test_q22_removed_mapping_keeps_base_mapped_file_scope(tmp_path):
+    base = _q22_test_mapping_repository(tmp_path)
+    (tmp_path / "tests/test_owner.py").write_text("def test_value():\n    assert True\n")
+    subprocess.run(["git", "commit", "-qam", "remove mapping"], cwd=tmp_path, check=True)
+
+    paths, changed = write_changed_partition_manifests(
+        str(tmp_path), {"paths": ["src/"], "exclude": [], "full_shards": 2},
+        tmp_path / "manifests", base,
+    )
+
+    assert len(paths) == 1
+    assert changed == ["src/a.py"]
+    assert load_partition_manifest(paths[0])["files"] == ["src/a.py"]
+
+
+def test_q22_test_unmapped_on_both_sides_uses_configured_scope(tmp_path):
+    base = _q22_test_mapping_repository(tmp_path)
+    (tmp_path / "tests/test_owner.py").write_text("def test_value():\n    assert True\n")
+    subprocess.run(["git", "commit", "-qam", "unmap test"], cwd=tmp_path, check=True)
+    base = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=tmp_path, check=True,
+        capture_output=True, text=True,
+    ).stdout.strip()
+    (tmp_path / "tests/test_owner.py").write_text("def test_value():\n    assert 1 == 1\n")
+    subprocess.run(["git", "commit", "-qam", "change unmapped test"], cwd=tmp_path, check=True)
+
+    paths, changed = write_changed_partition_manifests(
+        str(tmp_path), {"paths": ["src/"], "exclude": [], "full_shards": 2},
+        tmp_path / "manifests", base,
+    )
+
+    assert len(paths) == 2
+    assert changed == []
+
+
+def test_q22_uncertain_test_mapping_rejects_empty_configured_scope(tmp_path):
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "config", "user.email", "test@example.invalid"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=tmp_path, check=True)
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/test_owner.py").write_text("def test_value():\n    assert True\n")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "base"], cwd=tmp_path, check=True)
+    base = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=tmp_path, check=True,
+        capture_output=True, text=True,
+    ).stdout.strip()
+    (tmp_path / "tests/test_owner.py").write_text("def test_value():\n    assert 1 == 1\n")
+    subprocess.run(["git", "commit", "-qam", "change test"], cwd=tmp_path, check=True)
+
+    with pytest.raises(ValueError, match="configured mutation scope is empty"):
+        write_changed_partition_manifests(
+            str(tmp_path), {"paths": ["src/"], "exclude": [], "full_shards": 2},
+            tmp_path / "manifests", base,
+        )
+
+
+def test_q22_shared_test_support_uses_configured_scope(tmp_path):
     base = _q22_test_mapping_repository(tmp_path)
     (tmp_path / "tests/conftest.py").write_text("VALUE = 1\n")
     subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
@@ -3163,15 +3242,55 @@ def test_q22_shared_test_support_records_main_run_note_without_widening(tmp_path
     output = tmp_path / "manifests"
 
     paths, changed = write_changed_partition_manifests(
-        str(tmp_path), {"paths": ["src/"], "exclude": [], "full_shards": 256},
+        str(tmp_path), {"paths": ["src/"], "exclude": [], "full_shards": 2},
         output, base,
     )
 
-    assert paths == []
+    assert len(paths) == 2
     assert changed == []
-    assert json.loads((output / "mutation-pr-notes.json").read_text()) == {
-        "notes": ["shared test support changed; checked by the run on main"],
-    }
+    assert not (output / "mutation-pr-notes.json").exists()
+
+
+def test_q22_malformed_base_test_uses_configured_scope(tmp_path):
+    base = _q22_test_mapping_repository(tmp_path)
+    (tmp_path / "tests/test_owner.py").write_text("from src.a import (\n")
+    subprocess.run(["git", "commit", "-qam", "malformed base"], cwd=tmp_path, check=True)
+    base = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=tmp_path, check=True,
+        capture_output=True, text=True,
+    ).stdout.strip()
+    (tmp_path / "tests/test_owner.py").write_text("from src.b import value\n")
+    subprocess.run(["git", "commit", "-qam", "repair and remap"], cwd=tmp_path, check=True)
+
+    paths, changed = write_changed_partition_manifests(
+        str(tmp_path), {"paths": ["src/"], "exclude": [], "full_shards": 2},
+        tmp_path / "manifests", base,
+    )
+
+    assert len(paths) == 2
+    assert changed == []
+
+
+def test_q22_renamed_test_keeps_base_and_head_mapped_files(tmp_path):
+    base = _q22_test_mapping_repository(tmp_path)
+    subprocess.run(
+        ["git", "mv", "tests/test_owner.py", "tests/test_renamed.py"],
+        cwd=tmp_path, check=True,
+    )
+    (tmp_path / "tests/test_renamed.py").write_text("from src.b import value\n")
+    subprocess.run(["git", "commit", "-qam", "rename and remap"], cwd=tmp_path, check=True)
+
+    paths, changed = write_changed_partition_manifests(
+        str(tmp_path), {"paths": ["src/"], "exclude": [], "full_shards": 2},
+        tmp_path / "manifests", base,
+    )
+
+    manifests = [load_partition_manifest(path) for path in paths]
+    scope = load_mutation_pr_scope(
+        tmp_path / "manifests/mutation-pr-scope.json", manifests, root=str(tmp_path),
+    )
+    assert changed == ["src/a.py", "src/b.py"]
+    assert {entry["file"] for entry in scope["files"]} == {"src/a.py", "src/b.py"}
 
 
 def test_q22_mapping_configuration_change_uses_main_equivalent_scope(tmp_path):
@@ -3193,7 +3312,7 @@ def test_q22_mapping_configuration_change_uses_main_equivalent_scope(tmp_path):
     } == {"src/a.py", "src/b.py"}
 
 
-def test_q22_production_and_import_only_test_change_stays_narrow(tmp_path):
+def test_q22_production_and_import_only_test_change_keeps_mapped_files_whole(tmp_path):
     base = _q22_test_mapping_repository(tmp_path)
     (tmp_path / "src/c.py").write_text(
         "def changed():\n    return 1\n\ndef untouched():\n    return 2\n",
@@ -3221,8 +3340,10 @@ def test_q22_production_and_import_only_test_change_stays_narrow(tmp_path):
         output / "mutation-pr-scope.json", manifests, root=str(tmp_path),
     )
     by_file = {entry["file"]: entry for entry in scope["files"]}
-    assert changed == ["src/c.py"]
-    assert set(by_file) == {"src/c.py"}
+    assert changed == ["src/a.py", "src/b.py", "src/c.py"]
+    assert set(by_file) == {"src/a.py", "src/b.py", "src/c.py"}
+    assert by_file["src/a.py"]["mode"] == "mapped_test_whole_file"
+    assert by_file["src/b.py"]["mode"] == "mapped_test_whole_file"
     assert by_file["src/c.py"]["mode"] == "changed_definitions"
     assert by_file["src/c.py"]["ranges"] == [
         {"file": "src/c.py", "start": 1, "end": 2},

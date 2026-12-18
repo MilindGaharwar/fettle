@@ -25,17 +25,23 @@ The C6 labels are deterministic and may be combined within one pull request:
 
 - **a — changed definitions:** complete changed function/class ranges plus
   exact changed module-level lines.
-- **b — changed existing tests:** whole-file scope for source files mapped by
-  modified or deleted existing test behavior.
+- **b — changed tests:** whole-file scope for the union of production files
+  mapped by each changed test's base and head imports or explicit mapping.
 - **c — conservative source fallback:** whole-file scope for only an affected
   production file when source correspondence is unsafe or ambiguous.
-- **d — shared-support deferral:** no PR widening for shared test support; the
-  retained note assigns catch-up to the run on `main`.
+- **d — uncertain test mapping:** malformed, shared-support, or unmapped test
+  evidence fails closed to the whole configured scope; it is never deferred.
 - **e — whole configured fallback:** today's configured PR scope and existing
   256-shard writer for a mutation mapping configuration change or another
   scope-wide trigger.
 
-## C6 replay
+## Superseded C6 replay
+
+> **Returned evidence:** the 2026-12-18 internal review proved that this table
+> omitted mapped scope for several kinds of changed test file. Its prepare
+> topologies and candidate mutant totals describe the rejected selector and are
+> not acceptance evidence for the repaired tree. The replacement replay is
+> recorded below after the repair is frozen.
 
 `Main mutants` are the retained aggregate terminal-outcome counts in
 [`mutation-run-cost.md`](../2026-12-11/mutation-run-cost.md). Candidate mutant counts were
@@ -116,8 +122,63 @@ The generation replay must use a fresh mutmut state for each per-file selected
 range union, retain the canonical mutant list, and remain bounded by the frozen
 1,800-second enumeration deadline. The canonical result is the union of those
 per-file lists; do not add per-job counts because a mutant can span split job
-boundaries. The retained generation totals are #94 `2,708`, #91 `575`, #88
-`0`, #86 `8,800`, and #85 `296`.
+boundaries. The superseded generation totals were #94 `2,708`, #91 `575`, #88
+`0`, #86 `8,800`, and #85 `296`. They must not be used for repaired-tree
+acceptance.
+
+## Repaired C6 replay
+
+The repaired selector was replayed against the same exact base/head pairs.
+The complete portable record is
+[`q22a_repaired_replay_evidence.json`](../../../tests/fixtures/q22a_repaired_replay_evidence.json)
+(SHA-256 `0cd9ee2e22352467f153b5506e14d903b9ae765b454b0b49852d6783c4494d80`).
+It retains exact commit and tree identities, scope digests, topology, runtime
+lock, canonical fingerprint sets for fresh generations, and provider provenance
+where repaired scope is the full configured corpus.
+
+| PR | Tests modified | Repaired files | Range lines | Jobs | Canonical mutants | Evidence path |
+|---|---|---:|---:|---:|---:|---|
+| #94 | Yes, including shared support | 204 | 47,324 | 256 | 44,597 | `changed_test_mapping_uncertain`; retained full configured corpus from run `48684504448`, attempt 1 |
+| #91 | Yes | 5 | 1,797 | 273 | 1,933 | fresh Python 3.12.13 / mutmut 2.5.1 canonical generation, 223.146 s |
+| #88 | No | 0 | 0 | 0 | 0 | exact successful zero scope |
+| #86 | Yes, including shared support | 202 | 46,680 | 256 | 44,025 | `changed_test_mapping_uncertain`; retained full configured corpus from run `47984436362`, attempt 2 |
+| #85 | Yes | 11 | 5,124 | 90 | 5,336 | fresh complete Python 3.12.13 / mutmut 2.5.1 canonical generation, 1,447.401 s |
+
+Only #88 has no changed tests under the repaired classification, and its
+required inequality is `0 <= 44,025`. The other four rows keep or conservatively
+widen changed-test scope and therefore make no savings claim. #91 generated and
+canonicalized 1,933 mutants with no collision. #85 freshly generated and
+canonicalized 5,336 mutants across all eleven selected modules with no
+collision. Each module started from an empty native cache; the complete replay
+finished within the frozen 1,800-second head deadline. Earlier timed-out and
+partial #85 attempts remain non-passes and contribute no count or fingerprint
+to the portable acceptance record.
+
+The fixture validator recalculates each fingerprint-list digest and rejects a
+single corrupted fingerprint. The requirements lock SHA-256 for both fresh
+generations is
+`c00bd24f7b87c160202ad3b3b2f14f7521ea4e88582d032a7805a584f69e9d46`.
+
+## Repair verification
+
+- Focused mutation, workflow, and history suites: `667 passed, 3 skipped`.
+- Full repository suite with required historical objects: `5,828 passed, 23
+  skipped`. The same result was reproduced with an empty `HOME`, isolated state,
+  and explicit existing `RUSTUP_HOME`/`CARGO_HOME`; without those explicit Rust
+  toolchain locations, two unrelated Rust hook tests fail because the rustup
+  shim has no configured toolchain.
+- Ruff, actionlint, `git diff --check`, and `fettle check --changed` passed.
+- Strict completion validation passed. A Python 3.12 wheel built and installed
+  in a fresh virtual environment; `fettle --help` and `python -m fettle --help`
+  both exited zero from an empty directory and empty home, and
+  `fettle.mutation_test` resolved from wheel `site-packages`.
+- The change reads no new file outside the repository at runtime, writes no new
+  user file, and adds no absolute path, account, region, model, or installer
+  identity. Historical generation scratch files remain local evidence only;
+  the bounded, secret-free fixture is the portable record.
+- Not verified locally: hosted Ubuntu scheduling, artifact transfer, and the
+  protected pull-request checks. They remain required after exact-tree review
+  and push. The author does not claim independent verification.
 
 ## Evidence boundaries
 
@@ -147,6 +208,17 @@ pre-output rejection, exact 85% threshold, configured-topology index P95, scope
 identity checks, or the frozen 21,300-second engine budget. Hosted scheduling,
 the retained generation totals, and the final exact committed tree remain for
 the independent pre-reviewer; adviser review is not that approval.
+
+After the returned changed-test repair, a no-stake adversarial read rejected an
+initial #85 detail-only continuation because that recovery path is not defined
+for Q22 replay evidence. The objection was reproduced and accepted. A later
+fresh run started every selected module from an empty native cache, generated
+and canonicalized all 5,336 mutants without collisions, and completed in
+1,447.401 seconds under the frozen 1,800-second head deadline. The earlier
+timeout, partial 2,917-module count, and continuation contribute no acceptance
+evidence. The reader's other replay-availability concern was stale: all ten
+exact base/head commits are present, and the portable fixture test now verifies
+their tree identities. This adversarial read is not independent approval.
 
 ## Projection-ledger derivation
 
@@ -187,6 +259,12 @@ No existing test was deleted. These existing assertions changed against main:
 | Projection fixture rate | `seconds_per_mutant == 12.0` | `12.1` | Module duration now includes the shard index and reconciles exactly with the observation total. |
 | Projection blocker | `p95_engine_seconds == 190.0` | `280.0` | The added slow module's 90 seconds must also be present in the authoritative observation total; the old fixture was internally contradictory. |
 | Wrong-scope reuse | Reused shard 1 and retained its supplied scope digest | No reused shards and no reports | Q22a reuse requires exact current scope identity; a mismatched digest must force execution. |
+| `test_q22_import_only_test_change_does_not_widen_scope` | No manifests, no mapped files, and no scope record | Renamed; old and new imported production files both receive mapped whole-file scope | The delivery line requires a changed test to keep today's scope for every file it maps to. |
+| `test_q22_purely_added_test_does_not_widen_scope` | No manifests and no mapped files | Renamed; the head-side mapped production file receives whole-file scope | Added tests have only a head-side mapping but still own production scope. |
+| `test_q22_unparseable_changed_test_does_not_widen_configured_scope` | No manifests, no mapped files, and no scope record | Renamed; mapping uncertainty uses the configured topology | Malformed mapping evidence must fail closed rather than silently produce zero scope. |
+| `test_q22_shared_test_support_records_main_run_note_without_widening` | No manifests plus a deferred-main note | Renamed; shared test support uses the configured topology and emits no deferral note | Q22a cannot defer the changed-test scope contract to Q22b's scheduled run. |
+| `test_q22_production_and_import_only_test_change_stays_narrow` | Only the changed production definition was selected | Renamed; mapped old/new files are whole-file scope and the unrelated production edit remains definition-scoped | A simultaneous production edit cannot suppress changed-test ownership. |
+| `test_real_code_change_job_count_uses_selected_line_budget` | Three selected-definition jobs and only `fettle/mutation_test.py` | Renamed; 131 jobs cover 7,703 whole-file lines across four mapped files, with every job capped at 60 lines | The retained real commit changes both source and its mapped test; the old assertion encoded the returned omission. |
 
 The first workflow group includes the two shard-count protections requested by
 review: configured fallback still exercises one 256-shard topology, while

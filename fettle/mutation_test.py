@@ -691,70 +691,6 @@ def _modules_imported_by_test(source: str, filename: str) -> set[str]:
     return modules
 
 
-def _test_definition_intervals(tree: ast.AST) -> list[dict]:
-    """Return test/fixture definitions that can widen mapped production scope."""
-    fixtures = {
-        node.name
-        for node in ast.walk(tree)
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-        and any(
-            isinstance(decorator, ast.Name) and decorator.id == "fixture"
-            or isinstance(decorator, ast.Attribute) and decorator.attr == "fixture"
-            for decorator in node.decorator_list
-        )
-    }
-    return [
-        item for item in _definition_intervals(tree)
-        if item["qualname"].split(".")[-1].startswith("test_")
-        or item["qualname"].split(".")[-1] in fixtures
-    ]
-
-
-def _changed_test_affects_existing_behavior(
-    root: str, merge_base: str, test: str, deleted: bool,
-) -> bool:
-    """Prove that a test change modifies/deletes existing test behavior."""
-    base_source = _git_blob_utf8(root, merge_base, test)
-    if base_source is None:
-        return False
-    try:
-        base_tree = ast.parse(base_source, filename=test)
-        base_definitions = _test_definition_intervals(base_tree)
-    except SyntaxError:
-        return False
-    if deleted:
-        return bool(base_definitions or any(isinstance(node, ast.Assert) for node in ast.walk(base_tree)))
-    head_path = Path(root) / test
-    try:
-        head_source = head_path.read_text(encoding="utf-8")
-        head_tree = ast.parse(head_source, filename=test)
-        head_definitions = _test_definition_intervals(head_tree)
-        diff = _run(["git", "diff", "--unified=0", merge_base, "HEAD", "--", test], root, 10)
-    except (OSError, UnicodeError, SyntaxError, subprocess.TimeoutExpired):
-        return False
-    if diff.returncode:
-        return False
-    base_identities = {(item["kind"], item["qualname"]) for item in base_definitions}
-    base_assertions = {
-        line
-        for node in ast.walk(base_tree) if isinstance(node, ast.Assert)
-        for line in range(node.lineno, node.end_lineno + 1)
-    }
-    for old_lines, new_lines in _zero_context_hunks(diff.stdout):
-        if old_lines & base_assertions or any(
-            old_lines & set(range(item["start"], item["end"] + 1))
-            for item in base_definitions
-        ):
-            return True
-        if any(
-            new_lines & set(range(item["start"], item["end"] + 1))
-            and (item["kind"], item["qualname"]) in base_identities
-            for item in head_definitions
-        ):
-            return True
-    return False
-
-
 def _changed_test_mutation_scope(
     root: str,
     merge_base: str,
@@ -762,8 +698,8 @@ def _changed_test_mutation_scope(
     changed_tests: list[str],
     deleted_tests: list[str],
     excluded: list[str],
-) -> tuple[dict, list[str]]:
-    """Widen mapped files only for modified/deleted existing test behavior."""
+) -> tuple[dict | None, list[str]]:
+    """Keep whole-file scope for every safely mapped changed test, else widen."""
     production = [
         file for file in _get_all_py_files(root, cfg.get("paths", ["src/"]))
         if not any(file.startswith(item) for item in excluded)
@@ -777,14 +713,8 @@ def _changed_test_mutation_scope(
             module = module.removesuffix(".__init__")
         module_files[module] = file
     for test in changed_tests:
-        if not (
-            Path(test).parent == Path("tests")
-            and Path(test).name.startswith("test_")
-            and _changed_test_affects_existing_behavior(
-                root, merge_base, test, test in deleted_tests,
-            )
-        ):
-            continue
+        if Path(test).parent != Path("tests") or not Path(test).name.startswith("test_"):
+            return None, []
         sources: list[str] = []
         base_source = _git_blob_utf8(root, merge_base, test)
         head_path = Path(root) / test
@@ -800,18 +730,26 @@ def _changed_test_mutation_scope(
             sources.append(base_source)
         if head_source is not None:
             sources.append(head_source)
+        if not sources:
+            return None, []
+        explicit_mapped: set[str] = {
+            file for file, tests in explicit.items()
+            if test in tests and file in production
+        }
+        test_mapped = set(explicit_mapped)
         for source in sources:
             try:
                 modules = _modules_imported_by_test(source, test)
             except SyntaxError:
-                continue
-            for module, file in module_files.items():
-                if module in modules or any(name.startswith(module + ".") for name in modules):
-                    mapped.add(file)
-        mapped.update(
-            file for file, tests in explicit.items()
-            if test in tests and file in production
-        )
+                return None, []
+            source_mapped = {
+                file for module, file in module_files.items()
+                if module in modules or any(name.startswith(module + ".") for name in modules)
+            }
+            test_mapped.update(source_mapped)
+        if not test_mapped:
+            return None, []
+        mapped.update(test_mapped)
     if not mapped:
         return {"status": "completed", "files": [], "deleted": []}, []
     entries = []
@@ -4140,8 +4078,10 @@ def _write_full_mutation_pr_scope(
     deleted: list[str],
     reason: str,
 ) -> list[Path]:
-    manifests = write_partition_manifests(root, {**cfg, "exclude": excluded}, output_dir)
     scope = _whole_configured_mutation_scope(root, cfg, excluded, reason)
+    if not scope["files"]:
+        raise ValueError("Cannot fail closed: configured mutation scope is empty")
+    manifests = write_partition_manifests(root, {**cfg, "exclude": excluded}, output_dir)
     scope["deleted"] = deleted
     try:
         _write_mutation_pr_scope(
@@ -4265,12 +4205,6 @@ def write_changed_partition_manifests(
         path for path in selection["files"]
         if not any(path.startswith(item) for item in excluded)
     ]
-    report_notes = []
-    if selection.get("shared_test_support_changed"):
-        report_notes.append("shared test support changed; checked by the run on main")
-    if report_notes:
-        output_dir.mkdir(parents=True, exist_ok=True)
-        _write_json_atomic(output_dir / "mutation-pr-notes.json", {"notes": report_notes})
     raw_files = selection["files"]
     version_only_candidate = (
         selection.get("pyproject_modified", False)
@@ -4300,6 +4234,11 @@ def write_changed_partition_manifests(
             root, selection["merge_base"], cfg, selection["changed_tests"],
             selection.get("deleted_tests", []), excluded,
         )
+        if test_scope is None:
+            return _write_full_mutation_pr_scope(
+                root, cfg, output_dir, base, selection["merge_base"], excluded,
+                selection["deleted"], "changed_test_mapping_uncertain",
+            ), files
         production_scope = _select_changed_mutation_scope(
             root, selection["merge_base"], files,
         )

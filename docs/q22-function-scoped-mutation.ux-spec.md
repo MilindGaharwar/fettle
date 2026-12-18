@@ -195,18 +195,26 @@ Given an existing test function, fixture, or assertion changes and maps to two p
 When scope is prepared
 Then both production files retain today's whole-file ranges.
 
-### Scenario: purely added tests remain narrow
+### Scenario: added tests preserve mapped source scope
 
 Given a new test function or new test file is added without changing existing tests
 When scope is prepared
-Then no production file is added to the pull-request mutation scope.
+Then every production file mapped by the head-side test retains today's
+whole-file ranges.
 
-### Scenario: shared test support is deferred visibly
+### Scenario: uncertain shared test support fails closed
 
 Given `conftest.py`, an imported test helper, or test configuration changes
 When scope is prepared
-Then the pull-request scope is not widened and the report says
-`shared test support changed; checked by the run on main`.
+Then the pull-request run uses the whole configured scope rather than deferring
+the changed-test obligation to a later run on `main`.
+
+### Scenario: missing or malformed test mapping fails closed
+
+Given a changed test is malformed or maps to no production file on either side
+When scope is prepared
+Then the pull-request run uses the whole configured scope, and an empty
+configured scope returns a non-pass instead of silent zero scope.
 
 ### Scenario: ambiguity widens instead of hiding work
 
