@@ -2133,6 +2133,95 @@ def _q22_commit_head(tmp_path: Path, source: str) -> None:
     subprocess.run(["git", "commit", "-qm", "head"], cwd=tmp_path, check=True)
 
 
+def test_q22_added_file_selects_only_its_definitions_and_module_lines(tmp_path):
+    base = _q22_scope_repository(tmp_path, "def unchanged():\n    return 1\n")
+    (tmp_path / "src/new.py").write_text(
+        "FLAG = True\n\ndef added():\n    return 2\n",
+    )
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "add production file"], cwd=tmp_path, check=True)
+
+    result = _select_changed_mutation_scope(str(tmp_path), base, ["src/new.py"])
+
+    assert result == {
+        "status": "completed",
+        "files": [{
+            "file": "src/new.py",
+            "mode": "changed_definitions",
+            "ranges": [
+                {"file": "src/new.py", "start": 1, "end": 1},
+                {"file": "src/new.py", "start": 3, "end": 4},
+            ],
+            "import_time_ranges": [
+                {"file": "src/new.py", "start": 3, "end": 4},
+                {"file": "src/new.py", "start": 1, "end": 1},
+            ],
+            "fallback_reason": None,
+        }],
+        "deleted": [],
+    }
+
+
+@pytest.mark.parametrize("is_added", [False, None])
+def test_q22_unproved_missing_base_blob_still_falls_back(tmp_path, is_added):
+    base = _q22_scope_repository(tmp_path, "def value():\n    return 1\n")
+
+    with (
+        patch("fettle.mutation_test._git_blob_utf8", return_value=None),
+        patch(
+            "fettle.mutation_test._git_path_is_added",
+            return_value=is_added,
+        ),
+    ):
+        result = _select_changed_mutation_scope(str(tmp_path), base, ["src/app.py"])
+
+    assert result["files"][0]["mode"] == "whole_file_fallback"
+    assert result["files"][0]["fallback_reason"] == "missing_base_blob"
+
+
+def test_q22_added_file_prepare_does_not_widen_unchanged_sibling(tmp_path):
+    base = _q22_scope_repository(tmp_path, "def unchanged():\n    return 1\n")
+    (tmp_path / "src/new.py").write_text(
+        "FLAG = True\n\ndef added():\n    return 2\n",
+    )
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "add production file"], cwd=tmp_path, check=True)
+    output = tmp_path / "manifests"
+
+    paths, changed = write_changed_partition_manifests(
+        str(tmp_path),
+        {
+            "paths": ["src/"], "exclude": [], "advisory_exclude": [],
+            "default_chunk_lines": 60, "full_shards": 2,
+        },
+        output,
+        base,
+    )
+    scope = load_mutation_pr_scope(
+        output / "mutation-pr-scope.json",
+        [load_partition_manifest(path) for path in paths],
+        root=str(tmp_path),
+    )
+
+    assert changed == ["src/new.py"]
+    assert scope["partition_strategy"] == "selected_ranges"
+    assert [entry["file"] for entry in scope["files"]] == ["src/new.py"]
+    assert scope["files"][0]["fallback_reason"] is None
+
+
+def test_q22_renamed_file_is_not_mistaken_for_pure_addition(tmp_path):
+    base = _q22_scope_repository(tmp_path, "def value():\n    return 1\n")
+    subprocess.run(
+        ["git", "mv", "src/app.py", "src/renamed.py"], cwd=tmp_path, check=True,
+    )
+    subprocess.run(["git", "commit", "-qm", "rename production file"], cwd=tmp_path, check=True)
+
+    result = _select_changed_mutation_scope(str(tmp_path), base, ["src/renamed.py"])
+
+    assert result["files"][0]["mode"] == "whole_file_fallback"
+    assert result["files"][0]["fallback_reason"] == "missing_base_blob"
+
+
 def test_q22_replacement_selects_only_uniquely_paired_definition(tmp_path):
     base = _q22_scope_repository(
         tmp_path,

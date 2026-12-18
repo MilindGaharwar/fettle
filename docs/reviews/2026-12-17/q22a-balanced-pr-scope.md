@@ -161,8 +161,9 @@ generations is
 
 ## Repair verification
 
-- Focused mutation, workflow, and history suites: `667 passed, 3 skipped`.
-- Full repository suite with required historical objects: `5,828 passed, 23
+- Focused mutation, workflow, documentation, and history suites after the
+  added-file repair: `680 passed, 3 skipped`.
+- Full repository suite with required historical objects: `5,834 passed, 23
   skipped`. The same result was reproduced with an empty `HOME`, isolated state,
   and explicit existing `RUSTUP_HOME`/`CARGO_HOME`; without those explicit Rust
   toolchain locations, two unrelated Rust hook tests fail because the rustup
@@ -220,6 +221,18 @@ evidence. The reader's other replay-availability concern was stale: all ten
 exact base/head commits are present, and the portable fixture test now verifies
 their tree identities. This adversarial read is not independent approval.
 
+The exact-tree review of candidate `801b785` returned one additional defect:
+a newly added production file had no base blob, so preparation mistook the
+proven addition for uncertain history and widened every configured file. The
+repair now requires Git's exact `A` status for that path before entering the
+existing pure-addition selector, retaining only the new file's changed
+definitions and module statements. A rename, copy, other status, failed Git
+query, timeout, unreadable blob, or invalid revision still keeps the
+`missing_base_blob` whole-file fallback. Selector and prepare-level regressions
+prove that adding `src/new.py` no longer adds an unchanged `src/app.py` to the
+scope, while a renamed destination cannot masquerade as an addition. The
+returned review remains reviewer-owned and unchanged.
+
 ## Projection-ledger derivation
 
 The checked-in ledger has 256 shards and three observations per shard. Its
@@ -265,6 +278,11 @@ No existing test was deleted. These existing assertions changed against main:
 | `test_q22_shared_test_support_records_main_run_note_without_widening` | No manifests plus a deferred-main note | Renamed; shared test support uses the configured topology and emits no deferral note | Q22a cannot defer the changed-test scope contract to Q22b's scheduled run. |
 | `test_q22_production_and_import_only_test_change_stays_narrow` | Only the changed production definition was selected | Renamed; mapped old/new files are whole-file scope and the unrelated production edit remains definition-scoped | A simultaneous production edit cannot suppress changed-test ownership. |
 | `test_real_code_change_job_count_uses_selected_line_budget` | Three selected-definition jobs and only `fettle/mutation_test.py` | Renamed; 131 jobs cover 7,703 whole-file lines across four mapped files, with every job capped at 60 lines | The retained real commit changes both source and its mapped test; the old assertion encoded the returned omission. |
+
+The added-file return repair adds three regression cases without editing an
+existing assertion: exact pure-addition ranges, prepare-level exclusion of an
+unchanged configured sibling, a renamed destination, and fail-closed handling
+when exact addition status is false or cannot be proved.
 
 The first workflow group includes the two shard-count protections requested by
 review: configured fallback still exercises one 256-shard topology, while

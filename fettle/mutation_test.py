@@ -103,6 +103,40 @@ def _git_blob_utf8(root: str, revision: str, path: str) -> str | None:
         return None
 
 
+def _git_path_is_added(root: str, revision: str, path: str) -> bool | None:
+    """Return whether Git reports an exact addition, or None when unprovable."""
+    try:
+        result = subprocess.run(
+            ["git", "diff", "--name-status", "-z", "-M", revision, "HEAD", "--"],
+            cwd=root,
+            env=_ENV,
+            capture_output=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode:
+        return None
+    fields = result.stdout.split(b"\0")
+    index = 0
+    while index < len(fields) and fields[index]:
+        status = fields[index].decode("ascii", errors="replace")
+        index += 1
+        if status.startswith(("R", "C")):
+            if index + 1 >= len(fields):
+                return None
+            changed_path = fields[index + 1]
+            index += 2
+        else:
+            if index >= len(fields):
+                return None
+            changed_path = fields[index]
+            index += 1
+        if changed_path.decode("utf-8", errors="surrogateescape") == path:
+            return status == "A"
+    return False
+
+
 _SOURCE_IGNORES = {
     ".fettle", ".git", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".tox", ".venv",
     "__pycache__", "build", "dist", "node_modules", "venv",
@@ -786,8 +820,10 @@ def _select_changed_mutation_scope(root: str, merge_base: str, files: list[str])
             continue
         base_source = _git_blob_utf8(root, merge_base, file)
         if base_source is None:
-            selected.append(_whole_file_scope(file, head_source, "missing_base_blob"))
-            continue
+            if _git_path_is_added(root, merge_base, file) is not True:
+                selected.append(_whole_file_scope(file, head_source, "missing_base_blob"))
+                continue
+            base_source = ""
         try:
             head_tree = ast.parse(head_source, filename=file)
             head_definitions = _definition_intervals(head_tree)
