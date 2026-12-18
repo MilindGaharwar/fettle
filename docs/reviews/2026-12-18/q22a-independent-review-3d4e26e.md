@@ -75,9 +75,10 @@ environments.
    pre-output failure at 513, and sequential second-wave dependency. These
    passing controls do not cure Finding 1.
 
-4. **The five exact historical topologies and retained generation record are
-   internally credible but cannot override the copied-file defect.** All ten
-   exact base/head objects were fetched into scratch state. The portable fixture
+4. **The retained five-history record validates internally, but my attempted
+   candidate topology replay was invalid and does not independently reproduce
+   the five rows.** All ten exact base/head objects were fetched into scratch
+   state. The portable fixture
    SHA-256 is
    `0cd9ee2e22352467f153b5506e14d903b9ae765b454b0b49852d6783c4494d80`.
    It records, in PR order #94/#91/#88/#86/#85, files
@@ -85,10 +86,19 @@ environments.
    `256/273/0/256/90`, and generated/canonical counts
    `44597/1933/0/44025/5336`, all with zero collisions. The complete #91 and
    #85 fingerprint arrays independently re-hash to their retained digests; a
-   one-fingerprint corruption test fails. Exact tree-identity tests pass. I did
-   not spend a new full mutation run after the concrete selection defect was
-   reproduced; retained provider-only generations for #94 and #86 were not
-   independently regenerated and therefore are not claimed as fresh evidence.
+   one-fingerprint corruption test fails. Exact tree-identity tests pass.
+
+   A delayed replay command used one clone both as the candidate import path and
+   as the historical checkout. Each historical `git checkout` therefore replaced
+   the candidate module before execution, despite `PYTHONPATH`, and produced
+   contradictory rows (`204/0/202/202/200` files and
+   `256/0/256/256/256` jobs for #94/#91/#88/#86/#85). Those values do not test
+   this candidate and are retained as invalid evidence, not reconciled into a
+   pass. I did not rerun the expensive replay after the concrete copied-file
+   defect was established. Retained provider-only generations for #94 and #86
+   were not independently regenerated. The five candidate topologies and all
+   five generations therefore remain incomplete independent evidence, which is
+   an additional reason a pass cannot be issued.
 
 5. **Packaging, portability, and changed assertions do not add another return
    finding.** A wheel built from the archived candidate, installed in a new
@@ -106,8 +116,10 @@ environments.
    action scheduling, artifact transfer, and protected checks were not run.
    The first broad run without an explicit virtual-environment `PATH` had 36
    workflow-shell failures because those tests launch `python`; rerunning with
-   the workflow-equivalent Python-bearing path passed as reported above. No
-   hosted success or fresh provider generation is inferred from local tests.
+   the workflow-equivalent Python-bearing path passed as reported above. The
+   delayed historical replay's import-boundary error is also retained as a
+   non-pass rather than treated as candidate evidence. No hosted success or
+   fresh provider generation is inferred from local tests.
    Q22b's scheduled catch-up is outside Q22a. Candidate identity was preserved
    separately as commit `3d4e26e5092f47968b0d30d7fb0ef69b29f75f2c`, tree
    `1a243a8c1f7334f515474e2d0ed139b6b28fc818`.
