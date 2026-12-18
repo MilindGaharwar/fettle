@@ -14,7 +14,10 @@ per file up to that file's configured `chunk_lines` or `default_chunk_lines`.
 It does not enumerate mutants during prepare. The existing 256-shard topology
 remains reserved for rule e and full runs. A zero-mutant worker is operationally
 successful and scoreless: `status: not_applicable`, `score: null`, and
-`No mutants in range`.
+`No mutants in range`. That classification requires the sum of `killed`,
+`survived`, `timeout`, `suspicious`, `untested`, and `skipped` to be zero. A
+scoreless result with any mutant outcome remains `completed` and retains its
+counts and policy reasons.
 
 ## Applied rules
 
@@ -144,3 +147,48 @@ pre-output rejection, exact 85% threshold, configured-topology index P95, scope
 identity checks, or the frozen 21,300-second engine budget. Hosted scheduling,
 the retained generation totals, and the final exact committed tree remain for
 the independent pre-reviewer; adviser review is not that approval.
+
+## Projection-ledger derivation
+
+The checked-in ledger has 256 shards and three observations per shard. Its
+authoritative denominator source is
+`tests/fixtures/mutation_observed_ledger_derivation.json`, extracted from each
+retained run's exact
+`mutation-pr-source/mutation-changed-manifests/partition-*.json` files. Each
+source record binds the provider run ID and attempt, revision, retained ZIP
+SHA-256, manifest-set SHA-256, and all ordered shard ranges:
+
+| Run | Attempt | Revision | Retained ZIP SHA-256 | Manifest-set SHA-256 |
+|---|---:|---|---|---|
+| `39946934259` | 1 | `4a8ebaad8806f8cf8efc755b657d530a6edc414e` | `1041adc192a89b8327a934eefda16e5c8a28b1768039d272b5e69ba478b4a712` | `ab9af7a2708c29cf728a4779cd6a3372c423487186ad8f7f5ccb1879ff368f19` |
+| `40050518426` | 1 | `e1b15462683644675d121dbb412b6a00ca93b2ee` | `de0052f107b6cad75810cc86402674482c4b33ef7dbfbe866405faa5c7f056a7` | `d01291ba47eab24064c94b1990f926816d69e77db617fe9b47ee0718cd69b51a` |
+| `40146257143` | 2 | `9791109626b7c2009f5d333cb23c33234f3ffb54` | `6aeab6013dd38bfe611726bcedd37c347edf72d7487894c19bd6080780bf7314` | `d01291ba47eab24064c94b1990f926816d69e77db617fe9b47ee0718cd69b51a` |
+
+Every observation's `source_run_attempt` is the provider workflow attempt in
+that source record, not a derived retry counter. Every module `line_count` is
+the cardinality of that module's unique selected physical source lines in the
+matching shard manifest: inclusive range lengths after proving the ranges do
+not overlap. It is not file LOC, mutant count, or a configured chunk size.
+`test_checked_in_projection_ledger_line_counts_match_retained_manifest_ranges`
+recomputes all 2,196 module values and binds every observation's attempt and
+revision to the same source record.
+
+## Changed-test inventory
+
+No existing test was deleted. These existing assertions changed against main:
+
+| Test or assertion group | Old assertion | New assertion | Task-bound reason |
+|---|---|---|---|
+| Two-wave workflow assertions in `tests/test_ci.py` | One `changed-shard` matrix, one dependency edge, one empty matrix, and three upload-path occurrences | Separate first/second matrices, wave two depends on wave one and uses `always()`, both keep `max-parallel: 20`, aggregate depends on both, and six upload-path occurrences | Q22a permits 512 selected-range jobs as two sequential global waves without increasing concurrency. Parsing YAML proves the actual graph rather than matching one text occurrence. |
+| `test_synthetic_code_change_shard_count_is_unchanged_by_version_classifier` | `len(paths) == 3` | Renamed for selected-line budgeting; `len(paths) == 255` and every job contains one selected line | Selected Q22a scope uses per-file line-budget packing, not the configured full-run shard count. |
+| `test_synthetic_module_only_literal_version_change_keeps_full_scope` | `len(paths) == 256` | `len(paths) == 1` | The file still has whole-file scope, but selected-range packing emits one one-line job; only rule-e fallback retains 256 shards. |
+| Advisory aggregate CLI diagnostic | Message contains `--aggregate-scope` | Message requires `--aggregate-scope and --aggregate-scope-record` | Scope identity is now mandatory evidence for advisory aggregation. |
+| `test_zero_mutant_line_shard_is_completed_for_aggregate_coverage` | `status == "completed"` | Renamed; `status == "not_applicable"` and exact `No mutants in range` message, only for six zero counters | Empty selected ranges are successful but have no score denominator. B-1 adds the inverse cases so timeout, suspicious, untested, and skipped evidence cannot use this path. |
+| Projection fixture rate | `seconds_per_mutant == 12.0` | `12.1` | Module duration now includes the shard index and reconciles exactly with the observation total. |
+| Projection blocker | `p95_engine_seconds == 190.0` | `280.0` | The added slow module's 90 seconds must also be present in the authoritative observation total; the old fixture was internally contradictory. |
+| Wrong-scope reuse | Reused shard 1 and retained its supplied scope digest | No reused shards and no reports | Q22a reuse requires exact current scope identity; a mismatched digest must force execution. |
+
+The first workflow group includes the two shard-count protections requested by
+review: configured fallback still exercises one 256-shard topology, while
+selected source uses its own bounded first/second matrices. New tests cover
+256, 257, 512, and pre-output rejection at 513 selected jobs.

@@ -5311,6 +5311,58 @@ def test_zero_mutant_line_shard_is_not_applicable_for_score(tmp_path):
     assert result["passed"] is True
 
 
+@pytest.mark.parametrize(
+    ("state", "expected_passed", "reason"),
+    [
+        ("timeout", True, "timeout outcome budget is uncalibrated (4 observed)"),
+        ("suspicious", True, "suspicious outcome budget is uncalibrated (4 observed)"),
+        ("untested", True, "untested budget exceeded: 4 > 0"),
+        ("skipped", False, "required skipped outcomes are incomplete: 4 observed"),
+    ],
+)
+def test_line_shard_with_only_undecided_mutants_is_completed(
+    tmp_path, state, expected_passed, reason,
+):
+    engine = {
+        "status": "completed", "engine_version": "2.5.1", "run_exit_code": 0,
+        "results_exit_code": 0, "test_runner": _TEST_RUNNER,
+        "tests_run": ["tests/test_app.py"],
+        "line_ranges": [{"file": "src/app.py", "start": 1, "end": 1}],
+        **{outcome: 4 if outcome == state else 0 for outcome in (
+            "killed", "survived", "timeout", "suspicious", "untested", "skipped",
+        )},
+        "non_killed": [], "survivors": [], "duration_ms": 1,
+    }
+    selection = {
+        "status": "completed", "merge_base": None,
+        "files": ["src/app.py"], "deleted": [],
+    }
+    with (
+        patch("fettle.mutation_test._has_mutmut", return_value=True),
+        patch("fettle.mutation_test._get_all_py_files", return_value=selection["files"]),
+        patch("fettle.mutation_test._shard_ranges", return_value=engine["line_ranges"]),
+        patch("fettle.mutation_test._mapped_tests", return_value={
+            "src/app.py": engine["tests_run"],
+        }),
+        patch("fettle.mutation_test._run_mutmut", return_value=engine),
+        patch("fettle.mutation_test._run", return_value=_proc(out="a" * 40)),
+        patch("pathlib.Path.read_bytes", return_value=b"source"),
+        patch("pathlib.Path.read_text", return_value="x = 1\n"),
+    ):
+        result = run_mutation_test(
+            str(tmp_path),
+            {"paths": ["src/"], "all": True, "shard_index": 0, "shard_count": 1},
+        )
+
+    assert result["status"] == "completed"
+    assert "message" not in result
+    assert result[state] == 4
+    assert result["score"] is None
+    assert result["passed"] is expected_passed
+    assert reason in result["reasons"]
+    assert "no decided mutants were reported" in result["reasons"]
+
+
 def test_no_files_is_distinct_from_missing_tool(tmp_path):
     with patch("fettle.mutation_test._has_mutmut", return_value=False):
         assert run_mutation_test(str(tmp_path), {})["status"] == "tool_error"
@@ -5601,6 +5653,47 @@ def test_q22_selected_projection_admits_c6_topologies_with_checked_in_ledger(sha
 
     assert result["passed"] is True
     assert result["dispatch_shards"] == list(range(shard_count))
+
+
+def test_checked_in_projection_ledger_line_counts_match_retained_manifest_ranges():
+    root = Path(__file__).parents[1]
+    ledger = json.loads((root / ".github/mutation-observed-ledger.json").read_text())
+    derivation = json.loads(
+        (root / "tests/fixtures/mutation_observed_ledger_derivation.json").read_text()
+    )
+    source_runs = {item["run_id"]: item for item in ledger["source_runs"]}
+    derived_runs = {item["run_id"]: item for item in derivation["source_runs"]}
+
+    assert set(derived_runs) == set(source_runs)
+    for run_id, source in source_runs.items():
+        derived = derived_runs[run_id]
+        assert {key: derived[key] for key in ("run_id", "attempt", "revision")} == source
+        manifest_source = [
+            {"shard_index": item["shard_index"], "ranges": item["ranges"]}
+            for item in derived["manifests"]
+        ]
+        assert _canonical_digest(manifest_source) == derived["manifest_set_sha256"]
+        manifests = {item["shard_index"]: item["ranges"] for item in manifest_source}
+        assert set(manifests) == set(range(ledger["shard_count"]))
+
+        observations = {
+            shard["shard_index"]: next(
+                item for item in shard["observations"] if item["source_run_id"] == run_id
+            )
+            for shard in ledger["shards"]
+        }
+        for shard_index, observation in observations.items():
+            assert observation["source_run_attempt"] == source["attempt"]
+            assert observation["revision"] == source["revision"]
+            ranges = manifests[shard_index]
+            for module in observation["modules"]:
+                selected_lines = [
+                    line
+                    for item in ranges if item["file"] == module["file"]
+                    for line in range(item["start"], item["end"] + 1)
+                ]
+                assert len(selected_lines) == len(set(selected_lines))
+                assert module["line_count"] == len(set(selected_lines))
 
 
 @pytest.mark.parametrize("file", ["fettle/new_module.py", "fettle/renamed_module.py"])
@@ -6577,6 +6670,111 @@ def test_advisory_aggregate_all_zero_mutant_ranges_is_not_applicable(tmp_path):
     assert result["not_applicable_ranges"] == [
         item for manifest in manifests for item in manifest["ranges"]
     ]
+
+
+def test_advisory_aggregate_multiline_empty_range_is_not_applicable(tmp_path):
+    config, manifests, reports = _advisory_reuse_fixture(tmp_path)
+    manifests = deepcopy(manifests[:1])
+    reports = deepcopy(reports[:1])
+    manifests[0]["shard_count"] = 1
+    manifests[0]["ranges"][0]["end"] = 20
+    manifests[0]["digest"] = _canonical_digest({
+        key: value for key, value in manifests[0].items() if key != "digest"
+    })
+    reports[0].update({
+        "status": "not_applicable", "message": "No mutants in range",
+        "revision": "b" * 40, "shard_count": 1,
+        "line_ranges": manifests[0]["ranges"],
+        "manifest_digest": manifests[0]["digest"],
+        "score": None, "passed": True, "non_killed": [], "survivors": [],
+        **{state: 0 for state in (
+            "killed", "survived", "timeout", "suspicious", "untested", "skipped",
+        )},
+    })
+
+    with (
+        patch("fettle.mutation_test._revision", return_value="b" * 40),
+        patch("fettle.mutation_test._run", return_value=_proc(out="b" * 40 + "\n")),
+        patch("fettle.mutation_test._get_all_py_files", return_value=["fettle/a.py"]),
+    ):
+        result = aggregate_shards(
+            str(tmp_path), reports, ["fettle/"], [], 1, 70,
+            test_mappings=config["test_mappings"], policy_config=config,
+            manifests=manifests, advisory=True,
+        )
+
+    assert result["status"] == "not_applicable"
+    assert result["message"] == "No mutants in selected ranges"
+    assert result["not_applicable_ranges"] == manifests[0]["ranges"]
+
+
+def test_advisory_aggregate_keeps_all_timeout_range_distinct_from_empty_range(tmp_path):
+    config, manifests, reports = _advisory_reuse_fixture(tmp_path)
+    reports = deepcopy(reports)
+    for index, report in enumerate(reports):
+        report.update(revision="b" * 40, manifest_digest=manifests[index]["digest"])
+    reports[0].update({
+        "status": "not_applicable", "message": "No mutants in range",
+        "score": None, "passed": True, "non_killed": [], "survivors": [],
+        **{state: 0 for state in (
+            "killed", "survived", "timeout", "suspicious", "untested", "skipped",
+        )},
+    })
+    reports[1].update({
+        "status": "completed", "score": None, "passed": True,
+        "non_killed": [
+            {
+                **deepcopy(reports[1]["non_killed"][0]),
+                "fingerprint": hex(index + 1)[2:] * 64,
+                "engine_id": str(index + 1),
+                "state": "timeout",
+            }
+            for index in range(4)
+        ],
+        "survivors": [], "killed": 0, "survived": 0,
+        "timeout": 4, "suspicious": 0, "untested": 0, "skipped": 0,
+    })
+
+    with (
+        patch("fettle.mutation_test._revision", return_value="b" * 40),
+        patch("fettle.mutation_test._run", return_value=_proc(out="b" * 40 + "\n")),
+    ):
+        result = aggregate_shards(
+            str(tmp_path), reports, ["fettle/"], [], 2, 70,
+            test_mappings=config["test_mappings"], policy_config=config,
+            manifests=manifests, advisory=True,
+        )
+
+    assert result["status"] == "completed"
+    assert result["timeout"] == 4
+    assert result["score"] is None
+    assert result["not_applicable_ranges"] == manifests[0]["ranges"]
+    assert "timeout outcome budget is uncalibrated (4 observed)" in result["reasons"]
+    assert "no decided mutants were reported" in result["reasons"]
+
+
+def test_advisory_aggregate_rejects_not_applicable_shard_with_mutant_outcomes(tmp_path):
+    config, manifests, reports = _advisory_reuse_fixture(tmp_path)
+    reports = deepcopy(reports)
+    for index, report in enumerate(reports):
+        report.update(revision="b" * 40, manifest_digest=manifests[index]["digest"])
+    reports[0].update({
+        "status": "not_applicable", "message": "No mutants in range",
+        "killed": 0, "survived": 0, "timeout": 1,
+        "suspicious": 0, "untested": 0, "skipped": 0,
+        "non_killed": [{**reports[0]["non_killed"][0], "state": "timeout"}],
+        "survivors": [],
+    })
+
+    with patch("fettle.mutation_test._revision", return_value="b" * 40):
+        result = aggregate_shards(
+            str(tmp_path), reports, ["fettle/"], [], 2, 70,
+            test_mappings=config["test_mappings"], policy_config=config,
+            manifests=manifests, advisory=True,
+        )
+
+    assert result["status"] == "unknown"
+    assert result["message"] == "Shard 0 is not applicable but reports mutant outcomes"
 
 
 def test_stamped_advisory_reports_reuse_through_selection_and_aggregation(tmp_path):

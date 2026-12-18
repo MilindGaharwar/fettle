@@ -6294,6 +6294,8 @@ def aggregate_shards(
         counts = [report.get(state) for state in _STATES]
         if any(not isinstance(count, int) or isinstance(count, bool) or count < 0 for count in counts):
             return _error("unknown", f"Shard {index} has invalid outcomes")
+        if report["status"] == "not_applicable" and sum(counts) != 0:
+            return _error("unknown", f"Shard {index} is not applicable but reports mutant outcomes")
         ranges = report.get("line_ranges")
         if not isinstance(ranges, list) or not ranges:
             return _error("unknown", f"Shard {index} has no source ranges")
@@ -6348,8 +6350,9 @@ def aggregate_shards(
         item for report in reports if report["status"] == "not_applicable"
         for item in report["line_ranges"]
     ]
-    all_not_applicable = score is None and len(not_applicable_ranges) == len(tested_lines)
-    if score is None and (not advisory or not all_not_applicable):
+    outcome_count = sum(counts.values())
+    all_not_applicable = score is None and outcome_count == 0
+    if score is None and not advisory:
         return _error("unknown", "Aggregated shards reported zero scored mutants")
     records = [{**item} for report in reports for item in report["non_killed"]]
     fingerprints = [record["fingerprint"] for record in records]
@@ -7076,14 +7079,16 @@ def run_mutation_test(root: str, cfg: dict) -> dict:
     result["cache_reused"] = cache_reused
     policy = evaluate_policy(result, cfg)
     if policy["score"] is None:
-        if line_ranges:
+        outcome_count = sum(result[state] for state in _STATES)
+        if line_ranges and outcome_count == 0:
             return {
                 **result, **policy, **evidence_identity, "threshold": threshold,
                 "status": "not_applicable", "message": "No mutants in range",
                 "passed": True, **common,
             }
-        evidence = {key: value for key, value in result.items() if key != "status"}
-        return _error("unknown", "mutmut reported zero scored mutants", **evidence, **common)
+        if not line_ranges:
+            evidence = {key: value for key, value in result.items() if key != "status"}
+            return _error("unknown", "mutmut reported zero scored mutants", **evidence, **common)
     return {**result, **policy, **evidence_identity, "threshold": threshold, **common}
 
 
