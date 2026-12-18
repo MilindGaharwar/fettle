@@ -40,6 +40,7 @@ from fettle.mutation_test import (
     aggregate_capacity_validation_shards,
     _get_all_py_files,
     _get_changed_py_files,
+    _git_path_is_added,
     _select_changed_mutation_scope,
     _find_replacement,
     _parse_result_ids,
@@ -2165,9 +2166,10 @@ def test_q22_added_file_selects_only_its_definitions_and_module_lines(tmp_path):
 @pytest.mark.parametrize("is_added", [False, None])
 def test_q22_unproved_missing_base_blob_still_falls_back(tmp_path, is_added):
     base = _q22_scope_repository(tmp_path, "def value():\n    return 1\n")
+    head_source = (tmp_path / "src/app.py").read_text()
 
     with (
-        patch("fettle.mutation_test._git_blob_utf8", return_value=None),
+        patch("fettle.mutation_test._git_blob_utf8", side_effect=[head_source, None]),
         patch(
             "fettle.mutation_test._git_path_is_added",
             return_value=is_added,
@@ -2220,6 +2222,156 @@ def test_q22_renamed_file_is_not_mistaken_for_pure_addition(tmp_path):
 
     assert result["files"][0]["mode"] == "whole_file_fallback"
     assert result["files"][0]["fallback_reason"] == "missing_base_blob"
+
+
+@pytest.mark.parametrize("edit_copy", [False, True])
+def test_q22_copied_file_is_not_mistaken_for_pure_addition(tmp_path, edit_copy):
+    source = (
+        "VALUE = 1\n\ndef value():\n    first = 1\n    second = 2\n"
+        "    third = 3\n    fourth = 4\n    return first + second + third + fourth\n"
+    )
+    base = _q22_scope_repository(tmp_path, source)
+    copied = source.replace("fourth = 4", "fourth = 5") if edit_copy else source
+    (tmp_path / "src/copied.py").write_text(copied)
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "copy production file"], cwd=tmp_path, check=True)
+
+    result = _select_changed_mutation_scope(str(tmp_path), base, ["src/copied.py"])
+
+    assert result["files"][0]["mode"] == "whole_file_fallback"
+    assert result["files"][0]["fallback_reason"] == "missing_base_blob"
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        b":000000 100644 " + b"0" * 40 + b" " + b"1" * 40 + b" A\0src/new.py",
+        b":100644 100644 " + b"1" * 40 + b" " + b"2" * 40 + b" C100\0src/app.py\0",
+        b":000000 100644 " + b"0" * 40 + b" " + b"1" * 40 + b" X\0src/new.py\0",
+        (
+            b":000000 100644 " + b"0" * 40 + b" " + b"1" * 40
+            + b" A\0src/new.py\0:000000 100644 " + b"0" * 40 + b" "
+            + b"2" * 40 + b" A\0src/new.py\0"
+        ),
+    ],
+)
+def test_q22_added_path_requires_one_complete_unambiguous_git_record(tmp_path, output):
+    with patch(
+        "fettle.mutation_test.subprocess.run",
+        return_value=subprocess.CompletedProcess([], 0, stdout=output, stderr=b""),
+    ):
+        result = _git_path_is_added(str(tmp_path), "a" * 40, "src/new.py")
+
+    assert result is None
+
+
+def test_q22_copy_detection_is_global_and_config_independent(tmp_path):
+    added = (
+        b":000000 100644 " + b"0" * 40 + b" " + b"1" * 40
+        + b" A\0src/new.py\0"
+    )
+    with patch(
+        "fettle.mutation_test.subprocess.run",
+        return_value=subprocess.CompletedProcess([], 0, stdout=added, stderr=b""),
+    ) as run:
+        assert _git_path_is_added(str(tmp_path), "a" * 40, "src/new.py") is True
+
+    assert run.call_args.args[0] == [
+        "git", "--no-replace-objects", "diff-tree", "-r", "--raw", "-z", "--no-abbrev",
+        "-C50%", "--find-copies-harder", "-l0", "a" * 40, "HEAD", "--",
+    ]
+
+
+@pytest.mark.parametrize("mode", [b"120000", b"160000"])
+def test_q22_added_path_requires_regular_file_mode(tmp_path, mode):
+    added = (
+        b":000000 " + mode + b" " + b"0" * 40 + b" " + b"1" * 40
+        + b" A\0src/new.py\0"
+    )
+    with patch(
+        "fettle.mutation_test.subprocess.run",
+        return_value=subprocess.CompletedProcess([], 0, stdout=added, stderr=b""),
+    ):
+        assert _git_path_is_added(str(tmp_path), "a" * 40, "src/new.py") is False
+
+
+def test_q22_copy_source_outside_target_directory_is_detected(tmp_path):
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(
+        ["git", "config", "user.email", "test@example.invalid"],
+        cwd=tmp_path, check=True,
+    )
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=tmp_path, check=True)
+    (tmp_path / "support").mkdir()
+    (tmp_path / "src").mkdir()
+    source = "VALUE = 1\n\ndef value():\n    return VALUE\n"
+    (tmp_path / "support/template.py").write_text(source)
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "base"], cwd=tmp_path, check=True)
+    base = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=tmp_path, check=True,
+        capture_output=True, text=True,
+    ).stdout.strip()
+    (tmp_path / "src/copied.py").write_text(source)
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "copy across directories"], cwd=tmp_path, check=True)
+
+    assert _git_path_is_added(str(tmp_path), base, "src/copied.py") is False
+
+
+@pytest.mark.parametrize(
+    "side_effect",
+    [
+        subprocess.CompletedProcess([], 128, stdout=b"A\0src/new.py\0", stderr=b"bad"),
+        subprocess.CompletedProcess([], 0, stdout=b"", stderr=b"rename limit reached"),
+        subprocess.TimeoutExpired([], 10),
+        OSError("git unavailable"),
+    ],
+)
+def test_q22_added_path_git_failure_is_unprovable(tmp_path, side_effect):
+    kwargs = (
+        {"return_value": side_effect}
+        if isinstance(side_effect, subprocess.CompletedProcess)
+        else {"side_effect": side_effect}
+    )
+    with patch("fettle.mutation_test.subprocess.run", **kwargs):
+        result = _git_path_is_added(str(tmp_path), "a" * 40, "src/new.py")
+
+    assert result is None
+
+
+def test_q22_dirty_worktree_head_mismatch_widens_file(tmp_path):
+    base = _q22_scope_repository(tmp_path, "def value():\n    return 1\n")
+    _q22_commit_head(tmp_path, "def value():\n    return 2\n")
+    (tmp_path / "src/app.py").write_text("def value():\n    return 3\n")
+
+    result = _select_changed_mutation_scope(str(tmp_path), base, ["src/app.py"])
+
+    assert result["files"][0]["mode"] == "whole_file_fallback"
+    assert result["files"][0]["fallback_reason"] == "head_worktree_mismatch"
+
+
+def test_q22_replacement_object_cannot_validate_different_worktree_blob(tmp_path):
+    base = _q22_scope_repository(tmp_path, "def old():\n    return 1\n")
+    (tmp_path / "src/new.py").write_text("def unique():\n    return 9\n")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "add unique file"], cwd=tmp_path, check=True)
+    new_blob = subprocess.run(
+        ["git", "rev-parse", "HEAD:src/new.py"], cwd=tmp_path, check=True,
+        capture_output=True, text=True,
+    ).stdout.strip()
+    old_blob = subprocess.run(
+        ["git", "rev-parse", "HEAD:src/app.py"], cwd=tmp_path, check=True,
+        capture_output=True, text=True,
+    ).stdout.strip()
+    subprocess.run(["git", "replace", new_blob, old_blob], cwd=tmp_path, check=True)
+    (tmp_path / "src/new.py").unlink()
+    subprocess.run(["git", "checkout", "--", "src/new.py"], cwd=tmp_path, check=True)
+
+    result = _select_changed_mutation_scope(str(tmp_path), base, ["src/new.py"])
+
+    assert result["files"][0]["mode"] == "whole_file_fallback"
+    assert result["files"][0]["fallback_reason"] == "head_worktree_mismatch"
 
 
 def test_q22_replacement_selects_only_uniquely_paired_definition(tmp_path):
@@ -2811,6 +2963,7 @@ def test_changed_manifests_keep_configured_topology_for_content_reuse(tmp_path, 
     (tmp_path / "tests/test_a.py").write_text("import src.a\n")
     (tmp_path / "tests/test_b.py").write_text("import src.b\n")
     monkeypatch.setattr("fettle.mutation_test._revision", lambda root: "a" * 40)
+    monkeypatch.setattr("fettle.mutation_test._git_commit_oid", lambda *args: "a" * 40)
     monkeypatch.setattr("fettle.mutation_test._get_changed_py_files", lambda *args: {
         "status": "completed", "merge_base": "b" * 40,
         "files": ["src/a.py", "src/b.py"], "deleted": [],
@@ -3459,6 +3612,7 @@ def _advisory_scope_fixture(tmp_path):
 def test_changed_manifests_engine_only_change_uses_zero_scope(tmp_path, monkeypatch):
     config = _advisory_scope_fixture(tmp_path)
     monkeypatch.setattr("fettle.mutation_test._revision", lambda root: "a" * 40)
+    monkeypatch.setattr("fettle.mutation_test._git_commit_oid", lambda *args: "a" * 40)
     monkeypatch.setattr("fettle.mutation_test._get_changed_py_files", lambda *args: {
         "status": "completed", "merge_base": "b" * 40,
         "files": ["fettle/mutation_test.py", "fettle/staged_preflight.py"], "deleted": [],
@@ -3479,6 +3633,7 @@ def test_changed_manifests_consequential_or_unreadable_pyproject_uses_full_scope
     config = _advisory_scope_fixture(tmp_path)
     config["full_shards"] = 1
     monkeypatch.setattr("fettle.mutation_test._revision", lambda root: "a" * 40)
+    monkeypatch.setattr("fettle.mutation_test._git_commit_oid", lambda *args: "a" * 40)
     monkeypatch.setattr("fettle.mutation_test._get_changed_py_files", lambda *args: {
         "status": "completed", "merge_base": "b" * 40,
         "files": [], "deleted": [], "pyproject_changed": True,
@@ -3583,6 +3738,7 @@ def test_changed_manifests_mixed_change_omits_advisory_exclusions(tmp_path, monk
     config = _advisory_scope_fixture(tmp_path)
     config["full_shards"] = 1
     monkeypatch.setattr("fettle.mutation_test._revision", lambda root: "a" * 40)
+    monkeypatch.setattr("fettle.mutation_test._git_commit_oid", lambda *args: "a" * 40)
     monkeypatch.setattr("fettle.mutation_test._get_changed_py_files", lambda *args: {
         "status": "completed", "merge_base": "b" * 40,
         "files": ["fettle/mutation_test.py", "fettle/product.py"], "deleted": [],
@@ -3618,6 +3774,7 @@ def test_empty_advisory_exclude_preserves_changed_scope(tmp_path, monkeypatch):
     config = _advisory_scope_fixture(tmp_path)
     config["advisory_exclude"] = []
     monkeypatch.setattr("fettle.mutation_test._revision", lambda root: "a" * 40)
+    monkeypatch.setattr("fettle.mutation_test._git_commit_oid", lambda *args: "a" * 40)
     monkeypatch.setattr("fettle.mutation_test._get_changed_py_files", lambda *args: {
         "status": "completed", "merge_base": "b" * 40,
         "files": ["fettle/mutation_test.py"], "deleted": [],
@@ -3644,6 +3801,7 @@ def test_reduced_advisory_scope_flows_through_reuse_projection_selection_and_agg
         "test_mappings": {"fettle/product.py": ["tests/test_product.py"]},
     }
     monkeypatch.setattr("fettle.mutation_test._revision", lambda root: "b" * 40)
+    monkeypatch.setattr("fettle.mutation_test._git_commit_oid", lambda *args: "b" * 40)
     monkeypatch.setattr("fettle.mutation_test._get_changed_py_files", lambda *args: {
         "status": "completed", "merge_base": "a" * 40,
         "files": ["fettle/mutation_test.py", "fettle/product.py"], "deleted": [],

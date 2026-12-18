@@ -162,8 +162,8 @@ generations is
 ## Repair verification
 
 - Focused mutation, workflow, documentation, and history suites after the
-  added-file repair: `680 passed, 3 skipped`.
-- Full repository suite with required historical objects: `5,834 passed, 23
+  copy-safe added-file repair: `696 passed, 3 skipped`.
+- Full repository suite with required historical objects: `5,850 passed, 23
   skipped`. The same result was reproduced with an empty `HOME`, isolated state,
   and explicit existing `RUSTUP_HOME`/`CARGO_HOME`; without those explicit Rust
   toolchain locations, two unrelated Rust hook tests fail because the rustup
@@ -283,6 +283,27 @@ The added-file return repair adds three regression cases without editing an
 existing assertion: exact pure-addition ranges, prepare-level exclusion of an
 unchanged configured sibling, a renamed destination, and fail-closed handling
 when exact addition status is false or cannot be proved.
+
+The next exact-tree review found that `-M` alone reported a retained-source copy
+as `A`. Under the owner's additional-attempt authorization, the classifier now
+uses whole-tree `diff-tree --raw -z -C50% --find-copies-harder -l0` with no
+pathspec. It strictly validates the complete byte stream, modes, object IDs,
+status arity, scores, and unique destinations; only a regular-file
+`000000 -> 100644/100755` `A` record with zero old object ID can authorize
+pure-addition narrowing. Exact and edited copies, cross-directory copies,
+renames, non-regular modes, malformed or duplicate records, Git diagnostics,
+timeouts, and errors remain conservative.
+
+Fable's advisory attack identified a separate tree/worktree boundary. The
+selector now resolves immutable base and HEAD commits, ignores replacement
+objects consistently, compares every worktree source with the exact HEAD blob,
+and promotes any mismatch to configured full scope. A real replacement-ref
+regression proves that checkout may otherwise materialize substituted blob
+content while copy classification inspects the original tree. The advice was
+treated as a hypothesis: real Git probes and regressions, not the adviser
+response, provide the evidence. Fable is not an independent reviewer. Git copy
+similarity remains heuristic below the explicit 50% threshold; such provenance
+cannot be proven from endpoint trees, and this repair does not claim otherwise.
 
 The first workflow group includes the two shard-count protections requested by
 review: configured fallback still exercises one 256-shard topology, while

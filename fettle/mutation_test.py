@@ -90,7 +90,7 @@ def _git_blob_utf8(root: str, revision: str, path: str) -> str | None:
     """Read one Git blob as strict UTF-8 without newline translation."""
     try:
         result = subprocess.run(
-            ["git", "show", f"{revision}:{path}"],
+            ["git", "--no-replace-objects", "show", f"{revision}:{path}"],
             cwd=root,
             env=_ENV,
             capture_output=True,
@@ -103,11 +103,39 @@ def _git_blob_utf8(root: str, revision: str, path: str) -> str | None:
         return None
 
 
-def _git_path_is_added(root: str, revision: str, path: str) -> bool | None:
+def _git_commit_oid(root: str, revision: str) -> str | None:
+    """Resolve one immutable commit identity without accepting ambiguous output."""
+    try:
+        result = subprocess.run(
+            [
+                "git", "--no-replace-objects", "rev-parse", "--verify",
+                "--end-of-options", f"{revision}^{{commit}}",
+            ],
+            cwd=root,
+            env=_ENV,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    oid = result.stdout.strip()
+    if result.returncode or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", oid):
+        return None
+    return oid
+
+
+def _git_path_is_added(
+    root: str, revision: str, path: str, head_revision: str = "HEAD",
+) -> bool | None:
     """Return whether Git reports an exact addition, or None when unprovable."""
     try:
         result = subprocess.run(
-            ["git", "diff", "--name-status", "-z", "-M", revision, "HEAD", "--"],
+            [
+                "git", "--no-replace-objects", "diff-tree", "-r", "--raw", "-z",
+                "--no-abbrev", "-C50%", "--find-copies-harder", "-l0",
+                revision, head_revision, "--",
+            ],
             cwd=root,
             env=_ENV,
             capture_output=True,
@@ -115,26 +143,64 @@ def _git_path_is_added(root: str, revision: str, path: str) -> bool | None:
         )
     except (OSError, subprocess.SubprocessError):
         return None
-    if result.returncode:
+    if result.returncode or result.stderr:
+        return None
+    if result.stdout and not result.stdout.endswith(b"\0"):
         return None
     fields = result.stdout.split(b"\0")
     index = 0
+    records: dict[bytes, tuple[str, bytes, bytes, bytes, bytes]] = {}
     while index < len(fields) and fields[index]:
-        status = fields[index].decode("ascii", errors="replace")
+        try:
+            header = fields[index].decode("ascii")
+        except UnicodeDecodeError:
+            return None
+        parts = header.split(" ")
+        if len(parts) != 5 or not parts[0].startswith(":"):
+            return None
+        old_mode = parts[0][1:].encode()
+        new_mode, old_oid, new_oid = (part.encode() for part in parts[1:4])
+        status = parts[4]
+        if (
+            len(old_mode) != 6 or len(new_mode) != 6
+            or any(byte not in b"01234567" for byte in old_mode + new_mode)
+            or len(old_oid) not in {40, 64} or len(new_oid) != len(old_oid)
+            or any(byte not in b"0123456789abcdef" for byte in old_oid + new_oid)
+        ):
+            return None
         index += 1
+        if status.startswith(("R", "C")) and (
+            len(status) != 4 or not status[1:].isdigit() or int(status[1:]) > 100
+        ):
+            return None
         if status.startswith(("R", "C")):
-            if index + 1 >= len(fields):
+            if index + 1 >= len(fields) or not fields[index] or not fields[index + 1]:
                 return None
             changed_path = fields[index + 1]
             index += 2
-        else:
-            if index >= len(fields):
+        elif status in {"A", "D", "M", "T"}:
+            if index >= len(fields) or not fields[index]:
                 return None
             changed_path = fields[index]
             index += 1
-        if changed_path.decode("utf-8", errors="surrogateescape") == path:
-            return status == "A"
-    return False
+        else:
+            return None
+        if changed_path in records:
+            return None
+        records[changed_path] = (status, old_mode, new_mode, old_oid, new_oid)
+    if any(fields[index:]):
+        return None
+    record = records.get(path.encode("utf-8", errors="surrogateescape"))
+    if record is None:
+        return False
+    status, old_mode, new_mode, old_oid, new_oid = record
+    if status != "A":
+        return False
+    if old_mode != b"000000" or new_mode not in {b"100644", b"100755"}:
+        return False
+    if set(old_oid) != {ord("0")} or set(new_oid) == {ord("0")}:
+        return None
+    return True
 
 
 _SOURCE_IGNORES = {
@@ -800,6 +866,10 @@ def _select_changed_mutation_scope(root: str, merge_base: str, files: list[str])
     selected: list[dict] = []
     deleted: list[str] = []
     root_path = Path(root).resolve()
+    base_revision = _git_commit_oid(root, merge_base)
+    head_revision = _git_commit_oid(root, "HEAD")
+    if base_revision is None or head_revision is None:
+        return _error("unknown", "Cannot resolve immutable revisions for mutation scope")
     for file in sorted(set(files)):
         try:
             canonical = _canonical_path(file)
@@ -818,9 +888,12 @@ def _select_changed_mutation_scope(root: str, merge_base: str, files: list[str])
         except (OSError, UnicodeError):
             selected.append(_whole_file_scope(file, "", "unreadable_head"))
             continue
-        base_source = _git_blob_utf8(root, merge_base, file)
+        if _git_blob_utf8(root, head_revision, file) != head_source:
+            selected.append(_whole_file_scope(file, head_source, "head_worktree_mismatch"))
+            continue
+        base_source = _git_blob_utf8(root, base_revision, file)
         if base_source is None:
-            if _git_path_is_added(root, merge_base, file) is not True:
+            if _git_path_is_added(root, base_revision, file, head_revision) is not True:
                 selected.append(_whole_file_scope(file, head_source, "missing_base_blob"))
                 continue
             base_source = ""
@@ -838,7 +911,10 @@ def _select_changed_mutation_scope(root: str, merge_base: str, files: list[str])
             continue
         try:
             diff = _run(
-                ["git", "diff", "--unified=0", merge_base, "HEAD", "--", file],
+                [
+                    "git", "--no-replace-objects", "diff", "--unified=0",
+                    base_revision, head_revision, "--", file,
+                ],
                 root,
                 10,
             )
@@ -4310,7 +4386,10 @@ def write_changed_partition_manifests(
     if scope["status"] != "completed":
         raise ValueError(scope.get("message", "Cannot select changed mutation ranges"))
     if any(
-        entry["fallback_reason"] in {"missing_base_blob", "diff_unavailable", "unreadable_head"}
+        entry["fallback_reason"] in {
+            "missing_base_blob", "diff_unavailable", "unreadable_head",
+            "head_worktree_mismatch",
+        }
         for entry in scope["files"]
     ):
         reason = next(entry["fallback_reason"] for entry in scope["files"] if entry["fallback_reason"])
