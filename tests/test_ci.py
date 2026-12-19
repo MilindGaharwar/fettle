@@ -2478,7 +2478,9 @@ def test_pr_advisory_real_entry_points_bind_manifests_and_fail_closed(tmp_path):
 
     aggregate_command = [
         *command, "--aggregate", "reports", "--aggregate-advisory",
-        "--aggregate-scope", "manifests", "--base", base,
+        "--aggregate-scope", "manifests",
+        "--aggregate-scope-record", "manifests/mutation-pr-scope.json",
+        "--base", base,
         "--shard-count", "2", "--json",
     ]
     success = subprocess.run(
