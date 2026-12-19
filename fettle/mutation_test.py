@@ -4163,10 +4163,9 @@ def evaluate_advisory_projection(
             })
         if len(observed_runs) != len(set(observed_runs)):
             raise ValueError(f"shard {index} target-runner observations are duplicated")
-        ordered = sorted(validated, key=lambda observation: observation["engine_seconds"])
-        p95_observation = ordered[math.ceil(0.95 * len(ordered)) - 1]
         ledger_wide_shard_fallback = max(
-            ledger_wide_shard_fallback, p95_observation["engine_seconds"]
+            ledger_wide_shard_fallback,
+            max(observation["engine_seconds"] for observation in validated),
         )
 
     if ledger_wide_shard_fallback <= 0 or not math.isfinite(ledger_wide_shard_fallback):
@@ -4181,13 +4180,11 @@ def evaluate_advisory_projection(
                 selected_lines.get(item["file"], 0) + item["end"] - item["start"] + 1
             )
         files = []
-        known_seconds = 0.0
-        has_unseen_file = False
+        estimated_seconds = 0.0
         for file, line_count in sorted(selected_lines.items()):
             if file in file_rates:
                 rate = file_rates[file]
                 file_estimate = line_count * rate
-                known_seconds += file_estimate
                 detail = {
                     "file": file,
                     "selected_lines": line_count,
@@ -4195,17 +4192,15 @@ def evaluate_advisory_projection(
                     "rate_source": "file",
                 }
             else:
-                has_unseen_file = True
+                file_estimate = ledger_wide_shard_fallback
                 detail = {
                     "file": file,
                     "selected_lines": line_count,
+                    "estimated_engine_seconds": round(file_estimate, 6),
                     "rate_source": "ledger_wide_shard_fallback",
                 }
+            estimated_seconds += file_estimate
             files.append(detail)
-        estimated_seconds = max(
-            known_seconds,
-            ledger_wide_shard_fallback if has_unseen_file else 0.0,
-        )
         projection = {
             "shard_index": index,
             "projection_method": "worst_observed_seconds_per_line",
@@ -4228,9 +4223,9 @@ def evaluate_advisory_projection(
         "projections": projections,
         "blockers": blockers,
         "message": (
-            "Target-runner P95 projection is within the advisory engine budget"
+            "Target-runner content projection is within the advisory engine budget"
             if not blockers
-            else "Target-runner P95 projection exceeds 85% of the advisory engine budget"
+            else "Target-runner content projection exceeds 85% of the advisory engine budget"
         ),
     }
 
