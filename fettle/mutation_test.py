@@ -25,7 +25,7 @@ import unicodedata
 import uuid
 import math
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlparse
 
 from fettle import __version__
@@ -4014,6 +4014,17 @@ def evaluate_advisory_projection(
     engine_budget_seconds: int,
 ) -> dict:
     """Project current manifest content from validated historical observations."""
+    def projection_path(value: object) -> str:
+        if not isinstance(value, str) or not value:
+            raise ValueError("advisory projection path is not canonical")
+        try:
+            canonical = _canonical_path(value)
+        except ValueError as exc:
+            raise ValueError("advisory projection path is not canonical") from exc
+        if canonical != value or PurePosixPath(value).as_posix() != value:
+            raise ValueError("advisory projection path is not canonical")
+        return value
+
     if (
         not isinstance(engine_budget_seconds, int)
         or isinstance(engine_budget_seconds, bool)
@@ -4042,17 +4053,16 @@ def evaluate_advisory_projection(
         if (
             not isinstance(files, list)
             or files != sorted(set(files))
-            or not all(isinstance(file, str) and file for file in files)
             or not isinstance(ranges, list)
         ):
             raise ValueError("advisory projection manifest ranges are malformed or overlapping")
+        for file in files:
+            projection_path(file)
         intervals: dict[str, list[tuple[int, int]]] = {}
         for item in ranges:
             if (
                 not isinstance(item, dict)
                 or set(item) != {"file", "start", "end"}
-                or not isinstance(item.get("file"), str)
-                or not item["file"]
                 or not isinstance(item.get("start"), int)
                 or isinstance(item.get("start"), bool)
                 or not isinstance(item.get("end"), int)
@@ -4061,7 +4071,8 @@ def evaluate_advisory_projection(
                 or item["end"] < item["start"]
             ):
                 raise ValueError("advisory projection manifest ranges are malformed or overlapping")
-            intervals.setdefault(item["file"], []).append((item["start"], item["end"]))
+            file = projection_path(item.get("file"))
+            intervals.setdefault(file, []).append((item["start"], item["end"]))
         if files != sorted(intervals):
             raise ValueError("advisory projection manifest ranges are malformed or overlapping")
         for file_ranges in intervals.values():
@@ -4160,11 +4171,9 @@ def evaluate_advisory_projection(
                 if (
                     not isinstance(module, dict)
                     or set(module) != {"file", "engine_seconds", "mutants", "line_count"}
-                    or not isinstance(module.get("file"), str)
-                    or not module["file"]
                     or not isinstance(module.get("engine_seconds"), (int, float))
                     or isinstance(module.get("engine_seconds"), bool)
-                    or module["engine_seconds"] < 0
+                    or module["engine_seconds"] <= 0
                     or not isinstance(module.get("mutants"), int)
                     or isinstance(module.get("mutants"), bool)
                     or module["mutants"] < 0
@@ -4175,9 +4184,7 @@ def evaluate_advisory_projection(
                 ):
                     raise ValueError(f"shard {index} target-runner module observation is malformed")
                 valid_modules.append(module)
-                observed_files.append(module["file"])
-                rate = module["engine_seconds"] / module["line_count"]
-                file_rates[module["file"]] = max(file_rates.get(module["file"], 0.0), rate)
+                observed_files.append(projection_path(module.get("file")))
             if len(observed_files) != len(set(observed_files)):
                 raise ValueError(f"shard {index} target-runner module observations are duplicated")
             if not math.isclose(
@@ -4187,6 +4194,11 @@ def evaluate_advisory_projection(
                 abs_tol=0.1,
             ):
                 raise ValueError(f"shard {index} target-runner observation totals conflict")
+            module_seconds = sum(float(module["engine_seconds"]) for module in valid_modules)
+            residual_scale = max(1.0, float(seconds) / module_seconds)
+            for module in valid_modules:
+                rate = module["engine_seconds"] * residual_scale / module["line_count"]
+                file_rates[module["file"]] = max(file_rates.get(module["file"], 0.0), rate)
             observed_runs.append(observation["source_run_id"])
             validated.append({
                 **observation,

@@ -5149,6 +5149,58 @@ def test_advisory_projection_rejects_source_run_missing_from_one_shard(tmp_path)
         )
 
 
+def test_advisory_projection_rejects_zero_duration_module_evidence(tmp_path):
+    _config, manifests, _reports = _advisory_reuse_fixture(tmp_path)
+    ledger = _projection_ledger(manifests)
+    observation = ledger["shards"][0]["observations"][0]
+    observation["engine_seconds"] -= observation["modules"][0]["engine_seconds"]
+    observation["modules"][0]["engine_seconds"] = 0.0
+
+    with pytest.raises(ValueError, match="module observation is malformed"):
+        evaluate_advisory_projection(
+            manifests, {"shard": [0]}, ledger, engine_budget_seconds=200
+        )
+
+
+def test_advisory_projection_preserves_positive_observation_residual_in_file_rate(tmp_path):
+    _config, manifests, _reports = _advisory_reuse_fixture(tmp_path)
+    ledger = _projection_ledger(manifests, durations=(100.0, 100.0, 100.0))
+    for shard in ledger["shards"]:
+        for observation in shard["observations"]:
+            observation["engine_seconds"] += 0.09
+    manifests[0]["ranges"] = [{"file": "fettle/a.py", "start": 1, "end": 51}]
+
+    result = evaluate_advisory_projection(
+        manifests, {"shard": [0]}, ledger, engine_budget_seconds=200
+    )
+
+    assert result["passed"] is False
+    assert result["projections"][0]["estimated_engine_seconds"] == 170.153
+
+
+@pytest.mark.parametrize("file", ["./fettle/a.py", "fettle//a.py", "fettle/../a.py"])
+def test_advisory_projection_rejects_noncanonical_manifest_and_ledger_paths(
+    tmp_path, file,
+):
+    _config, manifests, _reports = _advisory_reuse_fixture(tmp_path)
+    ledger = _projection_ledger(manifests)
+    manifests[0]["files"] = [file]
+    manifests[0]["ranges"] = [{"file": file, "start": 1, "end": 1}]
+
+    with pytest.raises(ValueError, match="path is not canonical"):
+        evaluate_advisory_projection(
+            manifests, {"shard": [0]}, ledger, engine_budget_seconds=200
+        )
+
+    manifests[0]["files"] = ["fettle/a.py"]
+    manifests[0]["ranges"] = [{"file": "fettle/a.py", "start": 1, "end": 1}]
+    ledger["shards"][0]["observations"][0]["modules"][0]["file"] = file
+    with pytest.raises(ValueError, match="path is not canonical"):
+        evaluate_advisory_projection(
+            manifests, {"shard": [0]}, ledger, engine_budget_seconds=200
+        )
+
+
 def test_advisory_reuse_accepts_exact_inputs_and_records_provenance(tmp_path):
     config, manifests, reports = _advisory_reuse_fixture(tmp_path)
     for report in reports:
