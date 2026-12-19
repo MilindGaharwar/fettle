@@ -4804,13 +4804,15 @@ def _projection_ledger(manifests, durations=(100.0, 110.0, 120.0)):
                 "observations": [
                     {
                         "source_run_id": source["run_id"],
+                        "source_run_attempt": source["attempt"],
                         "revision": source["revision"],
                         "engine_seconds": duration + manifest["shard_index"],
                         "modules": [
                             {
                                 "file": manifest["files"][0],
-                                "engine_seconds": duration,
+                                "engine_seconds": duration + manifest["shard_index"],
                                 "mutants": 10,
+                                "line_count": 30,
                             }
                         ],
                     }
@@ -4822,7 +4824,7 @@ def _projection_ledger(manifests, durations=(100.0, 110.0, 120.0)):
     }
 
 
-def test_advisory_projection_admits_only_selected_shards_with_target_runner_p95(tmp_path):
+def test_advisory_projection_admits_only_selected_manifest_content(tmp_path):
     _config, manifests, _reports = _advisory_reuse_fixture(tmp_path)
     result = evaluate_advisory_projection(
         manifests,
@@ -4837,22 +4839,161 @@ def test_advisory_projection_admits_only_selected_shards_with_target_runner_p95(
     assert result["projections"] == [
         {
             "shard_index": 1,
-            "module": "fettle/b.py",
-            "p95_engine_seconds": 121.0,
-            "seconds_per_mutant": 12.0,
-            "source_run_id": "702",
-            "observation_count": 3,
+            "projection_method": "worst_observed_seconds_per_line",
+            "estimated_engine_seconds": 4.033333,
+            "files": [
+                {
+                    "file": "fettle/b.py",
+                    "selected_lines": 1,
+                    "seconds_per_line": 4.033333,
+                    "rate_source": "file",
+                }
+            ],
         }
     ]
     assert result["qualification_eligible"] is False
 
 
-def test_advisory_projection_blocks_above_85_percent_and_names_bottleneck(tmp_path):
+def test_advisory_projection_follows_manifest_content_not_stale_shard_index(tmp_path):
+    _config, manifests, _reports = _advisory_reuse_fixture(tmp_path)
+    ledger = _projection_ledger(manifests)
+    manifests[0]["files"] = ["fettle/b.py"]
+    manifests[0]["ranges"] = [{"file": "fettle/b.py", "start": 1, "end": 10}]
+
+    result = evaluate_advisory_projection(
+        manifests, {"shard": [0]}, ledger, engine_budget_seconds=200
+    )
+
+    assert result["passed"] is True
+    assert result["projections"] == [
+        {
+            "shard_index": 0,
+            "projection_method": "worst_observed_seconds_per_line",
+            "estimated_engine_seconds": 40.333333,
+            "files": [
+                {
+                    "file": "fettle/b.py",
+                    "selected_lines": 10,
+                    "seconds_per_line": 4.033333,
+                    "rate_source": "file",
+                }
+            ],
+        }
+    ]
+
+
+def test_advisory_projection_accepts_current_topology_distinct_from_ledger(tmp_path):
+    _config, manifests, _reports = _advisory_reuse_fixture(tmp_path)
+    ledger = _projection_ledger(manifests)
+    current = [
+        {**deepcopy(manifests[0]), "shard_index": index, "shard_count": 3}
+        for index in range(3)
+    ]
+
+    result = evaluate_advisory_projection(
+        current, {"shard": [2]}, ledger, engine_budget_seconds=200
+    )
+
+    assert result["passed"] is True
+    assert result["dispatch_shards"] == [2]
+
+
+@pytest.mark.parametrize(("engine_budget_seconds", "passed"), [(200, True), (100, False)])
+def test_advisory_projection_uses_whole_shard_fallback_for_unseen_file(
+    tmp_path, engine_budget_seconds, passed,
+):
+    _config, manifests, _reports = _advisory_reuse_fixture(tmp_path)
+    ledger = _projection_ledger(manifests)
+    manifests[0]["files"] = ["fettle/unseen.py"]
+    manifests[0]["ranges"] = [{"file": "fettle/unseen.py", "start": 1, "end": 60}]
+
+    result = evaluate_advisory_projection(
+        manifests, {"shard": [0]}, ledger,
+        engine_budget_seconds=engine_budget_seconds,
+    )
+
+    assert result["passed"] is passed
+    assert result["projections"][0]["estimated_engine_seconds"] == 121.0
+    assert result["projections"][0]["files"] == [
+        {
+            "file": "fettle/unseen.py",
+            "selected_lines": 60,
+            "rate_source": "ledger_wide_shard_fallback",
+        }
+    ]
+    assert bool(result["blockers"]) is not passed
+
+
+def test_advisory_projection_charges_whole_shard_fallback_once_per_manifest(tmp_path):
+    _config, manifests, _reports = _advisory_reuse_fixture(tmp_path)
+    ledger = _projection_ledger(manifests)
+    manifests[0]["files"] = ["fettle/one.py", "fettle/two.py"]
+    manifests[0]["ranges"] = [
+        {"file": "fettle/one.py", "start": 1, "end": 60},
+        {"file": "fettle/two.py", "start": 1, "end": 60},
+    ]
+
+    result = evaluate_advisory_projection(
+        manifests, {"shard": [0]}, ledger, engine_budget_seconds=200
+    )
+
+    assert result["passed"] is True
+    assert result["projections"][0]["estimated_engine_seconds"] == 121.0
+
+
+def test_checked_in_projection_ledger_line_counts_match_retained_manifest_ranges():
+    root = Path(__file__).parents[1]
+    ledger = json.loads((root / ".github/mutation-observed-ledger.json").read_text())
+    derivation = json.loads(
+        (root / "tests/fixtures/mutation_observed_ledger_derivation.json").read_text()
+    )
+    source_runs = {item["run_id"]: item for item in ledger["source_runs"]}
+    derived_runs = {item["run_id"]: item for item in derivation["source_runs"]}
+
+    assert set(derived_runs) == set(source_runs)
+    for run_id, source in source_runs.items():
+        derived = derived_runs[run_id]
+        assert {key: derived[key] for key in ("run_id", "attempt", "revision")} == source
+        manifest_source = [
+            {"shard_index": item["shard_index"], "ranges": item["ranges"]}
+            for item in derived["manifests"]
+        ]
+        assert _canonical_digest(manifest_source) == derived["manifest_set_sha256"]
+        manifests = {item["shard_index"]: item["ranges"] for item in manifest_source}
+        assert set(manifests) == set(range(ledger["shard_count"]))
+
+        observations = {
+            shard["shard_index"]: next(
+                item for item in shard["observations"] if item["source_run_id"] == run_id
+            )
+            for shard in ledger["shards"]
+        }
+        for shard_index, observation in observations.items():
+            assert observation["source_run_attempt"] == source["attempt"]
+            assert observation["revision"] == source["revision"]
+            ranges = manifests[shard_index]
+            for module in observation["modules"]:
+                selected_lines = [
+                    line
+                    for item in ranges if item["file"] == module["file"]
+                    for line in range(item["start"], item["end"] + 1)
+                ]
+                assert len(selected_lines) == len(set(selected_lines))
+                assert module["line_count"] == len(set(selected_lines))
+
+
+def test_advisory_projection_blocks_known_file_content_above_85_percent(tmp_path):
     _config, manifests, _reports = _advisory_reuse_fixture(tmp_path)
     ledger = _projection_ledger(manifests, durations=(160.0, 180.0, 190.0))
     ledger["shards"][0]["observations"][2]["modules"].append(
-        {"file": "fettle/slow.py", "engine_seconds": 90.0, "mutants": 3}
+        {
+            "file": "fettle/slow.py", "engine_seconds": 90.0,
+            "mutants": 3, "line_count": 30,
+        }
     )
+    ledger["shards"][0]["observations"][2]["engine_seconds"] += 90.0
+    manifests[0]["files"] = ["fettle/slow.py"]
+    manifests[0]["ranges"] = [{"file": "fettle/slow.py", "start": 1, "end": 60}]
 
     result = evaluate_advisory_projection(
         manifests, {"shard": [0]}, ledger, engine_budget_seconds=200
@@ -4862,11 +5003,16 @@ def test_advisory_projection_blocks_above_85_percent_and_names_bottleneck(tmp_pa
     assert result["blockers"] == [
         {
             "shard_index": 0,
-            "module": "fettle/slow.py",
-            "p95_engine_seconds": 190.0,
-            "seconds_per_mutant": 30.0,
-            "source_run_id": "702",
-            "observation_count": 3,
+            "projection_method": "worst_observed_seconds_per_line",
+            "estimated_engine_seconds": 180.0,
+            "files": [
+                {
+                    "file": "fettle/slow.py",
+                    "selected_lines": 60,
+                    "seconds_per_line": 3.0,
+                    "rate_source": "file",
+                }
+            ],
         }
     ]
 
@@ -4874,13 +5020,14 @@ def test_advisory_projection_blocks_above_85_percent_and_names_bottleneck(tmp_pa
 def test_advisory_projection_admits_exactly_at_85_percent(tmp_path):
     _config, manifests, _reports = _advisory_reuse_fixture(tmp_path)
     ledger = _projection_ledger(manifests, durations=(150.0, 160.0, 170.0))
+    manifests[0]["ranges"] = [{"file": "fettle/a.py", "start": 1, "end": 30}]
 
     result = evaluate_advisory_projection(
         manifests, {"shard": [0]}, ledger, engine_budget_seconds=200
     )
 
     assert result["passed"] is True
-    assert result["projections"][0]["p95_engine_seconds"] == 170.0
+    assert result["projections"][0]["estimated_engine_seconds"] == 170.0
     assert result["admission_threshold_seconds"] == 170.0
 
 
