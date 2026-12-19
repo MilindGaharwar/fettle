@@ -104,9 +104,13 @@ polyglot adapters do not imply polyglot mutation support.
   duplicated, conflicting, cross-pull-request, or identity-incompatible shards
   execute fresh. Reuse identity binds Python, mutmut, pytest, and test-runner
   versions, and aggregation retains original source-run provenance.
-- `.github/mutation-observed-ledger.json` remains keyed by the earlier shard
-  contents. Its projections are a known limitation after PR-only exclusions and
-  remain owned by finding M7 in TR-8; do not rebuild or reinterpret the ledger.
+- `.github/mutation-observed-ledger.json` retains the earlier shard indexes as
+  provenance only. Admission validates every historical observation, then
+  projects current manifest content by file and selected line count. A manifest
+  containing any file absent from the ledger receives at least the worst
+  complete historical shard estimate once, not once per unseen file. Do not
+  rebuild the ledger from an unqualified run or use a historical shard number
+  to select a current estimate.
 - A failed staged-preflight run remains non-pass. Its successful shard reports may
   contribute to a separately identified recovery corpus only when immutable artifact
   hashes, candidate/runtime/dependency/policy identity, complete manifest topology,

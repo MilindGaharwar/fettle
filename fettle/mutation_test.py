@@ -4013,7 +4013,7 @@ def evaluate_advisory_projection(
     *,
     engine_budget_seconds: int,
 ) -> dict:
-    """Block advisory dispatch when target-runner P95 exceeds its safe budget."""
+    """Project current manifest content from validated historical observations."""
     if (
         not isinstance(engine_budget_seconds, int)
         or isinstance(engine_budget_seconds, bool)
@@ -4041,12 +4041,15 @@ def evaluate_advisory_projection(
     source_runs = ledger.get("source_runs")
     shards = ledger.get("shards")
     minimum = ledger.get("minimum_observations")
+    ledger_shard_count = ledger.get("shard_count")
     if (
         ledger.get("schema_version") != "1"
         or ledger.get("kind") != "mutation_target_runner_observed_ledger"
         or ledger.get("runner") != "ubuntu-latest"
         or ledger.get("engine") != f"mutmut {MUTMUT_VERSION}"
-        or ledger.get("shard_count") != shard_count
+        or not isinstance(ledger_shard_count, int)
+        or isinstance(ledger_shard_count, bool)
+        or ledger_shard_count < 1
         or ledger.get("p95_method") != "nearest_rank"
         or not isinstance(minimum, int)
         or isinstance(minimum, bool)
@@ -4070,8 +4073,9 @@ def evaluate_advisory_projection(
         run_ids.append(source["run_id"])
     if len(run_ids) < minimum or len(run_ids) != len(set(run_ids)):
         raise ValueError("target-runner ledger has insufficient distinct source runs")
-    source_revisions = {
-        source["run_id"]: source["revision"] for source in source_runs
+    source_identities = {
+        source["run_id"]: (source["attempt"], source["revision"])
+        for source in source_runs
     }
     by_index = {}
     for shard in shards:
@@ -4079,13 +4083,12 @@ def evaluate_advisory_projection(
         if not isinstance(index, int) or isinstance(index, bool) or index in by_index:
             raise ValueError("target-runner ledger shard indexes are malformed or duplicated")
         by_index[index] = shard
-    if sorted(by_index) != list(range(shard_count)):
+    if sorted(by_index) != list(range(ledger_shard_count)):
         raise ValueError("target-runner ledger shard observations are incomplete")
 
-    projections = []
-    blockers = []
-    for index in indexes:
-        shard = by_index.get(index)
+    file_rates: dict[str, float] = {}
+    ledger_wide_shard_fallback = 0.0
+    for index, shard in by_index.items():
         observations = shard.get("observations") if isinstance(shard, dict) else None
         if not isinstance(observations, list) or len(observations) < minimum:
             raise ValueError(f"shard {index} has insufficient target-runner observations")
@@ -4096,22 +4099,32 @@ def evaluate_advisory_projection(
             seconds = observation.get("engine_seconds") if isinstance(observation, dict) else None
             if (
                 not isinstance(observation, dict)
-                or not re.fullmatch(r"[1-9][0-9]*", str(observation.get("source_run_id", "")))
+                or set(observation)
+                != {"source_run_id", "source_run_attempt", "revision", "engine_seconds", "modules"}
+                or not isinstance(observation.get("source_run_id"), str)
+                or not re.fullmatch(r"[1-9][0-9]*", observation["source_run_id"])
                 or observation.get("source_run_id") not in run_ids
-                or not re.fullmatch(r"[0-9a-f]{40}", str(observation.get("revision", "")))
-                or observation.get("revision")
-                != source_revisions.get(observation.get("source_run_id"))
+                or not isinstance(observation.get("source_run_attempt"), int)
+                or isinstance(observation.get("source_run_attempt"), bool)
+                or not isinstance(observation.get("revision"), str)
+                or not re.fullmatch(r"[0-9a-f]{40}", observation["revision"])
+                or (
+                    observation.get("source_run_attempt"), observation.get("revision")
+                ) != source_identities.get(observation.get("source_run_id"))
                 or not isinstance(seconds, (int, float))
                 or isinstance(seconds, bool)
                 or seconds < 0
+                or not math.isfinite(float(seconds))
                 or not isinstance(modules, list)
+                or not modules
             ):
                 raise ValueError(f"shard {index} target-runner observation is malformed")
             valid_modules = []
+            observed_files = []
             for module in modules:
                 if (
                     not isinstance(module, dict)
-                    or set(module) != {"file", "engine_seconds", "mutants"}
+                    or set(module) != {"file", "engine_seconds", "mutants", "line_count"}
                     or not isinstance(module.get("file"), str)
                     or not module["file"]
                     or not isinstance(module.get("engine_seconds"), (int, float))
@@ -4120,34 +4133,87 @@ def evaluate_advisory_projection(
                     or not isinstance(module.get("mutants"), int)
                     or isinstance(module.get("mutants"), bool)
                     or module["mutants"] < 0
+                    or not isinstance(module.get("line_count"), int)
+                    or isinstance(module.get("line_count"), bool)
+                    or module["line_count"] < 1
+                    or not math.isfinite(float(module["engine_seconds"]))
                 ):
                     raise ValueError(f"shard {index} target-runner module observation is malformed")
                 valid_modules.append(module)
+                observed_files.append(module["file"])
+                rate = module["engine_seconds"] / module["line_count"]
+                file_rates[module["file"]] = max(file_rates.get(module["file"], 0.0), rate)
+            if len(observed_files) != len(set(observed_files)):
+                raise ValueError(f"shard {index} target-runner module observations are duplicated")
+            if not math.isclose(
+                float(seconds),
+                sum(float(module["engine_seconds"]) for module in valid_modules),
+                rel_tol=0.0,
+                abs_tol=0.1,
+            ):
+                raise ValueError(f"shard {index} target-runner observation totals conflict")
             observed_runs.append(observation["source_run_id"])
-            validated.append({**observation, "modules": valid_modules})
+            validated.append({
+                **observation,
+                "engine_seconds": max(
+                    float(seconds),
+                    sum(float(module["engine_seconds"]) for module in valid_modules),
+                ),
+                "modules": valid_modules,
+            })
         if len(observed_runs) != len(set(observed_runs)):
             raise ValueError(f"shard {index} target-runner observations are duplicated")
         ordered = sorted(validated, key=lambda observation: observation["engine_seconds"])
         p95_observation = ordered[math.ceil(0.95 * len(ordered)) - 1]
-        modules = [module for module in p95_observation["modules"] if module["mutants"] > 0]
-        if not modules:
-            raise ValueError(f"shard {index} P95 observation has no measured mutants")
-        bottleneck = max(
-            modules,
-            key=lambda module: module["engine_seconds"] / module["mutants"],
+        ledger_wide_shard_fallback = max(
+            ledger_wide_shard_fallback, p95_observation["engine_seconds"]
+        )
+
+    if ledger_wide_shard_fallback <= 0 or not math.isfinite(ledger_wide_shard_fallback):
+        raise ValueError("target-runner ledger has no valid shard observations")
+
+    projections = []
+    blockers = []
+    for index in indexes:
+        selected_lines: dict[str, int] = {}
+        for item in manifests[index]["ranges"]:
+            selected_lines[item["file"]] = (
+                selected_lines.get(item["file"], 0) + item["end"] - item["start"] + 1
+            )
+        files = []
+        known_seconds = 0.0
+        has_unseen_file = False
+        for file, line_count in sorted(selected_lines.items()):
+            if file in file_rates:
+                rate = file_rates[file]
+                file_estimate = line_count * rate
+                known_seconds += file_estimate
+                detail = {
+                    "file": file,
+                    "selected_lines": line_count,
+                    "seconds_per_line": round(rate, 6),
+                    "rate_source": "file",
+                }
+            else:
+                has_unseen_file = True
+                detail = {
+                    "file": file,
+                    "selected_lines": line_count,
+                    "rate_source": "ledger_wide_shard_fallback",
+                }
+            files.append(detail)
+        estimated_seconds = max(
+            known_seconds,
+            ledger_wide_shard_fallback if has_unseen_file else 0.0,
         )
         projection = {
             "shard_index": index,
-            "module": bottleneck["file"],
-            "p95_engine_seconds": p95_observation["engine_seconds"],
-            "seconds_per_mutant": round(
-                bottleneck["engine_seconds"] / bottleneck["mutants"], 6
-            ),
-            "source_run_id": p95_observation["source_run_id"],
-            "observation_count": len(validated),
+            "projection_method": "worst_observed_seconds_per_line",
+            "estimated_engine_seconds": round(estimated_seconds, 6),
+            "files": files,
         }
         projections.append(projection)
-        if projection["p95_engine_seconds"] > threshold:
+        if estimated_seconds > threshold:
             blockers.append(projection)
     return {
         "schema_version": "1",
