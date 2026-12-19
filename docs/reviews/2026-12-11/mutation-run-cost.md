@@ -88,3 +88,31 @@ Q18 is a truthful measurement **non-pass** for changed-function counts and
 phase timing. The retained evidence identifies what future runs must retain,
 but it is insufficient for reviewer acceptance of Q18 figures for Q22. Q22
 remains blocked.
+
+## Accepted supplemental generation (2026-12-13)
+
+The original retained-evidence result above is unchanged. To close its named
+changed-function gap, an authorized, sequential, no-test generation replay used
+fresh mutmut state for each exact head and a 30-minute per-head bound. An
+independent reviewer accepted the resulting canonical mutant lists and their
+AST-derived changed-definition projections for Q22 design:
+
+| PR | Exact head | Changed-file mutants | Changed-definition mutants | Elapsed | Canonical mutant-list SHA-256 |
+|---|---|---:|---:|---:|---|
+| #94 | `34d920fd86ac854b541b1d62317747ab2e02b70c` | 5,451 | 1,807 | 831.843 s | `f2ddfb4dad99763c3774f4e80c41c0304b63494e078cb350691ffe6f8c4acb92` |
+| #91 | `0201405e5b509b7943753874d531d1bf6cd266a8` | 0 | 0 | 0.146 s | `4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945` |
+| #88 | `b1c6cd80e4d7b8347cbaf26d7114bdebe26f85a7` | 7 | 0 | 0.832 s | `9d0f96125cb692dc9f7458ddf138ff130be2b1d4b20d18fc4d71573b0c2b869f` |
+| #86 | `aede7f069ee7a5190bb5ce1746296e86f976ea9f` | 6,718 | 2,218 | 858.138 s | `5219b0fc61a2c0994b535e370a2c03fb1ca5b4503cd6d6d31470b929d76b62b9` |
+| #85 | `99583cfcc8ef63508490860f6a2c2fadf4d3980c` | 340 | 116 | 17.801 s | `e63f2a164fd10712c45ae8d4efa6c2b54fee3d8c603d865a4ae0051c3824f331` |
+
+All five heads used requirements digest
+`c00bd24f7b87c160202ad3b3b2f14f7521ea4e88582d032a7805a584f69e9d46`
+and runner `python -c pass`; no project tests ran. Exit 2 with a complete cache
+and canonical list is generation-complete. PR #91 selected no production file,
+so mutmut was not launched and its `null` exit is the intentional zero-scope
+sentinel. Raw cache databases were replaced between heads and are not retained;
+that is a provenance limit, not evidence for later terminal outcomes.
+
+The independent review accepted these five figures for Q22. It did not convert
+the unavailable phase timing above into a pass, and the generated lists do not
+claim killed, survived, timeout, or suspicious outcomes.

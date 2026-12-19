@@ -90,7 +90,7 @@ def _git_blob_utf8(root: str, revision: str, path: str) -> str | None:
     """Read one Git blob as strict UTF-8 without newline translation."""
     try:
         result = subprocess.run(
-            ["git", "show", f"{revision}:{path}"],
+            ["git", "--no-replace-objects", "show", f"{revision}:{path}"],
             cwd=root,
             env=_ENV,
             capture_output=True,
@@ -101,6 +101,106 @@ def _git_blob_utf8(root: str, revision: str, path: str) -> str | None:
         return result.stdout.decode("utf-8")
     except (OSError, subprocess.SubprocessError, UnicodeError):
         return None
+
+
+def _git_commit_oid(root: str, revision: str) -> str | None:
+    """Resolve one immutable commit identity without accepting ambiguous output."""
+    try:
+        result = subprocess.run(
+            [
+                "git", "--no-replace-objects", "rev-parse", "--verify",
+                "--end-of-options", f"{revision}^{{commit}}",
+            ],
+            cwd=root,
+            env=_ENV,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    oid = result.stdout.strip()
+    if result.returncode or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", oid):
+        return None
+    return oid
+
+
+def _git_path_is_added(
+    root: str, revision: str, path: str, head_revision: str = "HEAD",
+) -> bool | None:
+    """Return whether Git reports an exact addition, or None when unprovable."""
+    try:
+        result = subprocess.run(
+            [
+                "git", "--no-replace-objects", "diff-tree", "-r", "--raw", "-z",
+                "--no-abbrev", "-C50%", "--find-copies-harder", "-l0",
+                revision, head_revision, "--",
+            ],
+            cwd=root,
+            env=_ENV,
+            capture_output=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode or result.stderr:
+        return None
+    if result.stdout and not result.stdout.endswith(b"\0"):
+        return None
+    fields = result.stdout.split(b"\0")
+    index = 0
+    records: dict[bytes, tuple[str, bytes, bytes, bytes, bytes]] = {}
+    while index < len(fields) and fields[index]:
+        try:
+            header = fields[index].decode("ascii")
+        except UnicodeDecodeError:
+            return None
+        parts = header.split(" ")
+        if len(parts) != 5 or not parts[0].startswith(":"):
+            return None
+        old_mode = parts[0][1:].encode()
+        new_mode, old_oid, new_oid = (part.encode() for part in parts[1:4])
+        status = parts[4]
+        if (
+            len(old_mode) != 6 or len(new_mode) != 6
+            or any(byte not in b"01234567" for byte in old_mode + new_mode)
+            or len(old_oid) not in {40, 64} or len(new_oid) != len(old_oid)
+            or any(byte not in b"0123456789abcdef" for byte in old_oid + new_oid)
+        ):
+            return None
+        index += 1
+        if status.startswith(("R", "C")) and (
+            len(status) != 4 or not status[1:].isdigit() or int(status[1:]) > 100
+        ):
+            return None
+        if status.startswith(("R", "C")):
+            if index + 1 >= len(fields) or not fields[index] or not fields[index + 1]:
+                return None
+            changed_path = fields[index + 1]
+            index += 2
+        elif status in {"A", "D", "M", "T"}:
+            if index >= len(fields) or not fields[index]:
+                return None
+            changed_path = fields[index]
+            index += 1
+        else:
+            return None
+        if changed_path in records:
+            return None
+        records[changed_path] = (status, old_mode, new_mode, old_oid, new_oid)
+    if any(fields[index:]):
+        return None
+    record = records.get(path.encode("utf-8", errors="surrogateescape"))
+    if record is None:
+        return False
+    status, old_mode, new_mode, old_oid, new_oid = record
+    if status != "A":
+        return False
+    if old_mode != b"000000" or new_mode not in {b"100644", b"100755"}:
+        return False
+    if set(old_oid) != {ord("0")} or set(new_oid) == {ord("0")}:
+        return None
+    return True
 
 
 _SOURCE_IGNORES = {
@@ -527,7 +627,11 @@ def _get_changed_py_files(root: str, paths: list[str], base: str) -> dict:
         return _error("unknown", "Cannot select changed files: " + _bounded(diff.stderr))
     selected: set[str] = set()
     deleted: set[str] = set()
+    changed_tests: set[str] = set()
+    deleted_tests: set[str] = set()
+    shared_test_support_changed = False
     pyproject_changed = False
+    mapping_configuration_changed = False
     pyproject_modified = False
     version_file_statuses: dict[str, str] = {}
     for line in diff.stdout.splitlines():
@@ -538,10 +642,22 @@ def _get_changed_py_files(root: str, paths: list[str], base: str) -> dict:
         if "pyproject.toml" in changed_paths:
             pyproject_changed = True
             pyproject_modified = status == "M"
+        if ".fettle.toml" in changed_paths:
+            mapping_configuration_changed = True
         for version_file in ("pyproject.toml", "fettle/__init__.py"):
             if version_file in changed_paths:
                 version_file_statuses[version_file] = status
         path = changed_paths[-1]
+        test_paths = [item for item in changed_paths if item.startswith("tests/") and item.endswith(".py")]
+        if test_paths:
+            changed_tests.update(test_paths)
+            if status == "D":
+                deleted_tests.update(test_paths)
+            if any(
+                Path(item).name == "conftest.py" or not Path(item).name.startswith("test_")
+                for item in test_paths
+            ):
+                shared_test_support_changed = True
         if not path.endswith(".py") or (paths and not any(path.startswith(item) for item in paths)):
             continue
         if status == "D":
@@ -553,13 +669,324 @@ def _get_changed_py_files(root: str, paths: list[str], base: str) -> dict:
         "merge_base": sha,
         "files": sorted(selected),
         "deleted": sorted(deleted),
+        "changed_tests": sorted(changed_tests),
+        "deleted_tests": sorted(deleted_tests),
+        "shared_test_support_changed": shared_test_support_changed,
         "pyproject_changed": pyproject_changed,
         "pyproject_modified": pyproject_modified,
+        "mapping_configuration_changed": mapping_configuration_changed,
         "version_pair_modified": version_file_statuses == {
             "pyproject.toml": "M",
             "fettle/__init__.py": "M",
         },
     }
+
+
+def _definition_intervals(tree: ast.AST) -> list[dict]:
+    """Return lexical identities and complete source intervals for definitions."""
+    intervals: list[dict] = []
+
+    def visit(node: ast.AST, parents: tuple[str, ...] = ()) -> None:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            decorators = [item.lineno for item in node.decorator_list]
+            start = min([node.lineno, *decorators])
+            identity = (*parents, node.name)
+            first_body_line = min((item.lineno for item in node.body), default=node.end_lineno)
+            intervals.append({
+                "kind": type(node).__name__,
+                "qualname": ".".join(identity),
+                "start": start,
+                "end": node.end_lineno,
+                "header_end": max(node.lineno, first_body_line - 1),
+                "decorated": bool(node.decorator_list),
+            })
+            parents = identity
+        for child in ast.iter_child_nodes(node):
+            visit(child, parents)
+
+    visit(tree)
+    return intervals
+
+
+def _smallest_definition(intervals: list[dict], lines: set[int]) -> dict | None:
+    """Find one innermost definition containing every changed line."""
+    matches = [
+        item for item in intervals
+        if lines and all(item["start"] <= line <= item["end"] for line in lines)
+    ]
+    if not matches:
+        return None
+    return min(matches, key=lambda item: (item["end"] - item["start"], -item["start"]))
+
+
+def _intersecting_definitions(intervals: list[dict], lines: set[int]) -> list[dict]:
+    """Return innermost definitions touched by at least one changed line."""
+    matches = [
+        item for item in intervals
+        if any(item["start"] <= line <= item["end"] for line in lines)
+    ]
+    return [
+        item for item in matches
+        if not any(
+            other is not item
+            and item["start"] <= other["start"] <= other["end"] <= item["end"]
+            and any(other["start"] <= line <= other["end"] for line in lines)
+            for other in matches
+        )
+    ]
+
+
+def _module_statement_lines(tree: ast.Module) -> set[int]:
+    """Return physical lines owned by top-level statements, excluding definitions."""
+    lines: set[int] = set()
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        lines.update(range(node.lineno, node.end_lineno + 1))
+    return lines
+
+
+def _definition_is_import_time(definition: dict, changed_lines: set[int]) -> bool:
+    """Identify decorator or header changes that execute while defining an object."""
+    return any(
+        definition["start"] <= line <= definition["header_end"]
+        for line in changed_lines
+    )
+
+
+def _zero_context_hunks(diff: str) -> list[tuple[set[int], set[int]]]:
+    """Parse old/new physical line sets from a zero-context unified diff."""
+    hunks: list[tuple[set[int], set[int]]] = []
+    pattern = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
+    for match in pattern.finditer(diff):
+        old_start, old_count = int(match.group(1)), int(match.group(2) or "1")
+        new_start, new_count = int(match.group(3)), int(match.group(4) or "1")
+        old_lines = set(range(old_start, old_start + old_count)) if old_count else set()
+        new_lines = set(range(new_start, new_start + new_count)) if new_count else set()
+        hunks.append((old_lines, new_lines))
+    return hunks
+
+
+def _whole_file_scope(file: str, source: str, reason: str) -> dict:
+    line_count = max(1, len(source.splitlines()))
+    whole = {"file": file, "start": 1, "end": line_count}
+    return {
+        "file": file,
+        "mode": "whole_file_fallback",
+        "ranges": [whole],
+        "import_time_ranges": [dict(whole)],
+        "fallback_reason": reason,
+    }
+
+
+def _modules_imported_by_test(source: str, filename: str) -> set[str]:
+    """Parse the static module names imported by one test blob."""
+    tree = ast.parse(source, filename=filename)
+    modules: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            modules.add(node.module)
+    return modules
+
+
+def _changed_test_mutation_scope(
+    root: str,
+    merge_base: str,
+    cfg: dict,
+    changed_tests: list[str],
+    deleted_tests: list[str],
+    excluded: list[str],
+) -> tuple[dict | None, list[str]]:
+    """Keep whole-file scope for every safely mapped changed test, else widen."""
+    production = [
+        file for file in _get_all_py_files(root, cfg.get("paths", ["src/"]))
+        if not any(file.startswith(item) for item in excluded)
+    ]
+    mapped: set[str] = set()
+    explicit = cfg.get("test_mappings", {})
+    module_files = {}
+    for file in production:
+        module = file.removesuffix(".py").replace("/", ".")
+        if module.endswith(".__init__"):
+            module = module.removesuffix(".__init__")
+        module_files[module] = file
+    for test in changed_tests:
+        if Path(test).parent != Path("tests") or not Path(test).name.startswith("test_"):
+            return None, []
+        sources: list[str] = []
+        base_source = _git_blob_utf8(root, merge_base, test)
+        head_path = Path(root) / test
+        head_source = None
+        if head_path.is_file():
+            try:
+                head_source = head_path.read_text(encoding="utf-8")
+            except (OSError, UnicodeError):
+                head_source = None
+        if test in deleted_tests:
+            head_source = None
+        if base_source is not None:
+            sources.append(base_source)
+        if head_source is not None:
+            sources.append(head_source)
+        if not sources:
+            return None, []
+        explicit_mapped: set[str] = {
+            file for file, tests in explicit.items()
+            if test in tests and file in production
+        }
+        test_mapped = set(explicit_mapped)
+        for source in sources:
+            try:
+                modules = _modules_imported_by_test(source, test)
+            except SyntaxError:
+                return None, []
+            source_mapped = {
+                file for module, file in module_files.items()
+                if module in modules or any(name.startswith(module + ".") for name in modules)
+            }
+            test_mapped.update(source_mapped)
+        if not test_mapped:
+            return None, []
+        mapped.update(test_mapped)
+    if not mapped:
+        return {"status": "completed", "files": [], "deleted": []}, []
+    entries = []
+    for file in sorted(mapped):
+        source = (Path(root) / file).read_text(encoding="utf-8")
+        entry = _whole_file_scope(file, source, "changed_test_mapping")
+        entry["mode"] = "mapped_test_whole_file"
+        entries.append(entry)
+    return {"status": "completed", "files": entries, "deleted": []}, sorted(mapped)
+
+
+def _select_changed_mutation_scope(root: str, merge_base: str, files: list[str]) -> dict:
+    """Select proven changed definitions and exact module lines, widening on doubt."""
+    selected: list[dict] = []
+    deleted: list[str] = []
+    root_path = Path(root).resolve()
+    base_revision = _git_commit_oid(root, merge_base)
+    head_revision = _git_commit_oid(root, "HEAD")
+    if base_revision is None or head_revision is None:
+        return _error("unknown", "Cannot resolve immutable revisions for mutation scope")
+    for file in sorted(set(files)):
+        try:
+            canonical = _canonical_path(file)
+        except ValueError:
+            return _error("unknown", f"Changed mutation path is unsafe: {file}")
+        head_path = root_path / canonical
+        if head_path.is_symlink() or (
+            head_path.exists() and not head_path.resolve().is_relative_to(root_path)
+        ):
+            return _error("unknown", f"Changed mutation path is unsafe: {file}")
+        if not head_path.is_file():
+            deleted.append(file)
+            continue
+        try:
+            head_source = head_path.read_bytes().decode("utf-8")
+        except (OSError, UnicodeError):
+            selected.append(_whole_file_scope(file, "", "unreadable_head"))
+            continue
+        if _git_blob_utf8(root, head_revision, file) != head_source:
+            selected.append(_whole_file_scope(file, head_source, "head_worktree_mismatch"))
+            continue
+        base_source = _git_blob_utf8(root, base_revision, file)
+        if base_source is None:
+            if _git_path_is_added(root, base_revision, file, head_revision) is not True:
+                selected.append(_whole_file_scope(file, head_source, "missing_base_blob"))
+                continue
+            base_source = ""
+        try:
+            head_tree = ast.parse(head_source, filename=file)
+            head_definitions = _definition_intervals(head_tree)
+        except SyntaxError:
+            selected.append(_whole_file_scope(file, head_source, "unparseable_head"))
+            continue
+        try:
+            base_tree = ast.parse(base_source, filename=file)
+            base_definitions = _definition_intervals(base_tree)
+        except SyntaxError:
+            selected.append(_whole_file_scope(file, head_source, "unparseable_base"))
+            continue
+        try:
+            diff = _run(
+                [
+                    "git", "--no-replace-objects", "diff", "--unified=0",
+                    base_revision, head_revision, "--", file,
+                ],
+                root,
+                10,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            selected.append(_whole_file_scope(file, head_source, "diff_unavailable"))
+            continue
+        if diff.returncode:
+            selected.append(_whole_file_scope(file, head_source, "diff_unavailable"))
+            continue
+
+        ranges: set[tuple[int, int]] = set()
+        import_lines: set[int] = set()
+        import_definitions: set[tuple[int, int]] = set()
+        fallback_reason = None
+        for old_lines, new_lines in _zero_context_hunks(diff.stdout):
+            if old_lines and not new_lines:
+                fallback_reason = "deletion_only_hunk"
+                break
+            old_definition = _smallest_definition(base_definitions, old_lines)
+            head_definition = _smallest_definition(head_definitions, new_lines)
+            if old_lines and new_lines:
+                if old_definition is None and head_definition is None:
+                    import_lines.update(new_lines)
+                    continue
+                if (
+                    old_definition is None
+                    or head_definition is None
+                    or old_definition["kind"] != head_definition["kind"]
+                    or old_definition["qualname"] != head_definition["qualname"]
+                ):
+                    fallback_reason = "unmatched_definition"
+                    break
+                ranges.add((head_definition["start"], head_definition["end"]))
+                if _definition_is_import_time(head_definition, new_lines):
+                    import_definitions.add((head_definition["start"], head_definition["end"]))
+                continue
+            if new_lines:
+                added_definitions = _intersecting_definitions(head_definitions, new_lines)
+                for definition in added_definitions:
+                    ranges.add((definition["start"], definition["end"]))
+                    if _definition_is_import_time(definition, new_lines):
+                        import_definitions.add((definition["start"], definition["end"]))
+                covered = {
+                    line for line in new_lines
+                    if any(item["start"] <= line <= item["end"] for item in added_definitions)
+                }
+                import_lines.update((new_lines - covered) & _module_statement_lines(head_tree))
+
+        if fallback_reason:
+            selected.append(_whole_file_scope(file, head_source, fallback_reason))
+            continue
+        ranges.update((line, line) for line in import_lines)
+        normalized = [
+            {"file": file, "start": start, "end": end}
+            for start, end in sorted(ranges)
+        ]
+        selected.append({
+            "file": file,
+            "mode": "changed_definitions",
+            "ranges": normalized,
+            "import_time_ranges": (
+                [
+                    {"file": file, "start": start, "end": end}
+                    for start, end in sorted(import_definitions)
+                ] + [
+                {"file": file, "start": line, "end": line}
+                for line in sorted(import_lines)
+                ]
+            ),
+            "fallback_reason": None,
+        })
+    return {"status": "completed", "files": selected, "deleted": deleted}
 
 
 def _literal_module_version(source: str) -> tuple[str, str]:
@@ -3492,6 +3919,88 @@ def load_partition_manifest(path: Path) -> dict:
     return value
 
 
+def load_mutation_pr_scope(path: Path, manifests: list[dict], *, root: str) -> dict:
+    """Validate a Q22 scope record against its complete ordered manifest set."""
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"cannot parse Q22 mutation scope record {path}: {exc}") from exc
+    required = {
+        "schema_version", "kind", "base", "head", "merge_base", "files", "deleted",
+        "source_digests", "diff_digest", "policy_digest", "partition_strategy",
+        "manifest_digests", "digest",
+    }
+    if (
+        not isinstance(value, dict)
+        or set(value) != required
+        or value.get("schema_version") != "1"
+        or value.get("kind") != "mutation_pr_scope"
+        or value.get("partition_strategy") not in {"selected_ranges", "configured_topology"}
+    ):
+        raise ValueError("Q22 mutation scope record has an unsupported schema")
+    payload = {key: value[key] for key in required - {"digest"}}
+    if value["digest"] != _canonical_digest(payload):
+        raise ValueError("Q22 mutation scope record digest does not match content")
+    ordered = sorted(manifests, key=lambda item: item.get("shard_index", -1))
+    if (
+        not ordered
+        or [item.get("shard_index") for item in ordered] != list(range(len(ordered)))
+        or any(item.get("shard_count") != len(ordered) for item in ordered)
+    ):
+        raise ValueError("Q22 mutation scope manifests are incomplete or unordered")
+    if value["manifest_digests"] != [item.get("digest") for item in ordered]:
+        raise ValueError("Q22 mutation scope manifest digests do not match")
+    all_ranges = [item for manifest in ordered for item in manifest["ranges"]]
+    by_file: dict[str, list[tuple[int, int]]] = {}
+    root_path = Path(root).resolve()
+    for item in all_ranges:
+        if (
+            not isinstance(item, dict)
+            or set(item) != {"file", "start", "end"}
+            or not isinstance(item.get("file"), str)
+            or not isinstance(item.get("start"), int)
+            or isinstance(item.get("start"), bool)
+            or not isinstance(item.get("end"), int)
+            or isinstance(item.get("end"), bool)
+            or item["start"] < 1
+            or item["end"] < item["start"]
+        ):
+            raise ValueError("Q22 mutation scope range has invalid bounds")
+        source_path = root_path / item["file"]
+        if (
+            source_path.is_symlink()
+            or not source_path.is_file()
+            or not source_path.resolve().is_relative_to(root_path)
+        ):
+            raise ValueError("Q22 mutation scope range source is unreadable or escapes root")
+        try:
+            line_count = max(1, len(source_path.read_text(encoding="utf-8").splitlines()))
+        except (OSError, UnicodeError) as exc:
+            raise ValueError("Q22 mutation scope range source is unreadable or escapes root") from exc
+        if item["end"] > line_count:
+            raise ValueError("Q22 mutation scope range is outside head source")
+        by_file.setdefault(item["file"], []).append((item["start"], item["end"]))
+    for ranges in by_file.values():
+        ordered_ranges = sorted(ranges)
+        if any(start <= prior_end for (_, prior_end), (start, _) in zip(ordered_ranges, ordered_ranges[1:])):
+            raise ValueError("Q22 mutation scope ranges overlap")
+    manifest_lines = {
+        (item["file"], line)
+        for manifest in ordered for item in manifest["ranges"]
+        for line in range(item["start"], item["end"] + 1)
+    }
+    scope_lines = {
+        (item["file"], line)
+        for entry in value["files"] for item in entry.get("ranges", [])
+        for line in range(item["start"], item["end"] + 1)
+    }
+    if manifest_lines != scope_lines:
+        raise ValueError("Q22 mutation scope ranges do not match manifests")
+    if any(item.get("revision") != value["head"] for item in ordered):
+        raise ValueError("Q22 mutation scope head does not match manifests")
+    return value
+
+
 def write_partition_manifests(root: str, cfg: dict, output_dir: Path) -> list[Path]:
     files = [
         path for path in _get_all_py_files(root, cfg.get("paths", ["src/"]))
@@ -3521,6 +4030,180 @@ def write_partition_manifests(root: str, cfg: dict, output_dir: Path) -> list[Pa
         path.write_text(json.dumps(content, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         paths.append(path)
     return paths
+
+
+def _write_selected_partition_manifests(
+    root: str,
+    cfg: dict,
+    output_dir: Path,
+    ranges: list[dict],
+) -> list[Path]:
+    """Pack selected source lines per file using the configured line budget."""
+    if not ranges:
+        return []
+    default_budget = int(cfg.get("default_chunk_lines", 60))
+    configured_budgets = cfg.get("chunk_lines", {})
+    if default_budget < 1 or not isinstance(configured_budgets, dict):
+        raise ValueError("mutation chunk line budgets must be positive integers")
+    revision = _revision(root)
+    shards: list[list[dict]] = []
+    for file in sorted({item["file"] for item in ranges}):
+        budget = configured_budgets.get(file, default_budget)
+        if not isinstance(budget, int) or isinstance(budget, bool) or budget < 1:
+            raise ValueError("mutation chunk line budgets must be positive integers")
+        shard: list[dict] = []
+        remaining = budget
+        for item in sorted(
+            (value for value in ranges if value["file"] == file),
+            key=lambda value: (value["start"], value["end"]),
+        ):
+            start = item["start"]
+            while start <= item["end"]:
+                end = min(item["end"], start + remaining - 1)
+                shard.append({"file": file, "start": start, "end": end})
+                remaining -= end - start + 1
+                start = end + 1
+                if remaining == 0:
+                    shards.append(shard)
+                    shard = []
+                    remaining = budget
+        if shard:
+            shards.append(shard)
+    count = len(shards)
+    if count > 512:
+        raise ValueError(
+            f"Q22 selected scope requires {count} jobs; maximum bounded capacity is 512"
+        )
+    output_dir.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for index, shard in enumerate(shards):
+        ordered = sorted(shard, key=lambda item: (item["file"], item["start"], item["end"]))
+        payload = {
+            "schema_version": _PARTITION_SCHEMA_VERSION,
+            "revision": revision,
+            "shard_index": index,
+            "shard_count": count,
+            "files": sorted({item["file"] for item in ordered}),
+            "ranges": ordered,
+        }
+        path = output_dir / f"partition-{index}.json"
+        path.write_text(
+            json.dumps({**payload, "digest": _canonical_digest(payload)}, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        paths.append(path)
+    return paths
+
+
+def _write_mutation_pr_scope(
+    root: str,
+    cfg: dict,
+    output_dir: Path,
+    base: str,
+    merge_base: str,
+    scope: dict,
+    manifests: list[Path],
+    *,
+    partition_strategy: str,
+) -> dict:
+    """Bind selected ranges and unchanged manifests without changing their schema."""
+    files = sorted({
+        *[entry["file"] for entry in scope["files"]],
+        *scope["deleted"],
+    })
+    source_digests = {}
+    for file in files:
+        base_source = _git_blob_utf8(root, merge_base, file)
+        try:
+            head_data = (Path(root) / file).read_bytes()
+        except OSError:
+            head_data = None
+        source_digests[file] = {
+            "base": hashlib.sha256(base_source.encode("utf-8")).hexdigest()
+            if base_source is not None else None,
+            "head": hashlib.sha256(head_data).hexdigest() if head_data is not None else None,
+        }
+    diff = _run(
+        ["git", "diff", "--unified=0", merge_base, "HEAD", "--", *files],
+        root,
+        10,
+    ) if files else subprocess.CompletedProcess([], 0, "", "")
+    if diff.returncode:
+        raise ValueError("Cannot retain changed mutation scope diff")
+    loaded_manifests = [load_partition_manifest(path) for path in manifests]
+    payload = {
+        "schema_version": "1",
+        "kind": "mutation_pr_scope",
+        "base": base,
+        "head": _revision(root),
+        "merge_base": merge_base,
+        "files": scope["files"],
+        "deleted": scope["deleted"],
+        "source_digests": source_digests,
+        "diff_digest": hashlib.sha256(diff.stdout.encode("utf-8")).hexdigest(),
+        "policy_digest": _canonical_digest({
+            "selector_policy_version": "q22-v1",
+            "paths": cfg.get("paths", ["src/"]),
+            "exclude": cfg.get("exclude", ["tests/", "migrations/"]),
+            "advisory_exclude": cfg.get("advisory_exclude", []),
+            "full_shards": cfg.get("full_shards", 1),
+            "default_chunk_lines": cfg.get("default_chunk_lines", 60),
+            "chunk_lines": cfg.get("chunk_lines", {}),
+            "test_mappings": cfg.get("test_mappings", {}),
+        }),
+        "partition_strategy": partition_strategy,
+        "manifest_digests": [manifest["digest"] for manifest in loaded_manifests],
+    }
+    record = {**payload, "digest": _canonical_digest(payload)}
+    _write_json_atomic(output_dir / "mutation-pr-scope.json", record)
+    return record
+
+
+def _whole_configured_mutation_scope(root: str, cfg: dict, excluded: list[str], reason: str) -> dict:
+    """Represent the existing configured corpus as an explicit Q22 fallback."""
+    entries = []
+    for file in _get_all_py_files(root, cfg.get("paths", ["src/"])):
+        if any(file.startswith(item) for item in excluded):
+            continue
+        try:
+            line_count = max(1, len((Path(root) / file).read_text(encoding="utf-8").splitlines()))
+        except (OSError, UnicodeError):
+            line_count = 1
+        whole = {"file": file, "start": 1, "end": line_count}
+        entries.append({
+            "file": file,
+            "mode": "whole_file_fallback",
+            "ranges": [whole],
+            "import_time_ranges": [dict(whole)],
+            "fallback_reason": reason,
+        })
+    return {"status": "completed", "files": entries, "deleted": []}
+
+
+def _write_full_mutation_pr_scope(
+    root: str,
+    cfg: dict,
+    output_dir: Path,
+    base: str,
+    merge_base: str,
+    excluded: list[str],
+    deleted: list[str],
+    reason: str,
+) -> list[Path]:
+    scope = _whole_configured_mutation_scope(root, cfg, excluded, reason)
+    if not scope["files"]:
+        raise ValueError("Cannot fail closed: configured mutation scope is empty")
+    manifests = write_partition_manifests(root, {**cfg, "exclude": excluded}, output_dir)
+    scope["deleted"] = deleted
+    try:
+        _write_mutation_pr_scope(
+            root, cfg, output_dir, base, merge_base, scope, manifests,
+            partition_strategy="configured_topology",
+        )
+    except ValueError as exc:
+        if str(exc) != "Cannot retain changed mutation scope diff":
+            raise
+    return manifests
 
 
 def build_d4_corpus_identity(
@@ -3649,13 +4332,78 @@ def write_changed_partition_manifests(
     if version_only_candidate:
         if _is_version_only_pyproject_change(root, selection["merge_base"], raw_files):
             return [], []
-        return write_partition_manifests(root, {**cfg, "exclude": excluded}, output_dir), files
+        return _write_full_mutation_pr_scope(
+            root, cfg, output_dir, base, selection["merge_base"], excluded,
+            selection["deleted"], "consequential_release_metadata",
+        ), files
+    if selection.get("mapping_configuration_changed"):
+        return _write_full_mutation_pr_scope(
+            root, cfg, output_dir, base, selection["merge_base"], excluded,
+            selection["deleted"], "changed_mapping_configuration",
+        ), files
+    if selection.get("changed_tests"):
+        test_scope, mapped_files = _changed_test_mutation_scope(
+            root, selection["merge_base"], cfg, selection["changed_tests"],
+            selection.get("deleted_tests", []), excluded,
+        )
+        if test_scope is None:
+            return _write_full_mutation_pr_scope(
+                root, cfg, output_dir, base, selection["merge_base"], excluded,
+                selection["deleted"], "changed_test_mapping_uncertain",
+            ), files
+        production_scope = _select_changed_mutation_scope(
+            root, selection["merge_base"], files,
+        )
+        if production_scope["status"] != "completed":
+            raise ValueError(production_scope.get("message", "Cannot select changed mutation ranges"))
+        by_file = {entry["file"]: entry for entry in production_scope["files"]}
+        by_file.update({entry["file"]: entry for entry in test_scope["files"]})
+        scope = {
+            "status": "completed",
+            "files": [by_file[file] for file in sorted(by_file)],
+            "deleted": sorted(set(production_scope["deleted"]) | set(test_scope["deleted"])),
+        }
+        if not scope["files"]:
+            return [], []
+        manifests = _write_selected_partition_manifests(
+            root, cfg, output_dir,
+            [item for entry in scope["files"] for item in entry["ranges"]],
+        )
+        _write_mutation_pr_scope(
+            root, cfg, output_dir, base, selection["merge_base"], scope, manifests,
+            partition_strategy="selected_ranges",
+        )
+        return manifests, sorted(set(files) | set(mapped_files))
+    if selection.get("pyproject_changed") or selection["deleted"]:
+        reason = "deleted_python" if selection["deleted"] else "consequential_configuration_change"
+        return _write_full_mutation_pr_scope(
+            root, cfg, output_dir, base, selection["merge_base"], excluded,
+            selection["deleted"], reason,
+        ), files
     if not files and not selection.get("pyproject_changed"):
         return [], []
-    # Changed files decide applicability. Stable configured partitions let the
-    # five content digests decide which shards can be reused versus executed.
-    advisory_cfg = {**cfg, "exclude": excluded}
-    return write_partition_manifests(root, advisory_cfg, output_dir), files
+    scope = _select_changed_mutation_scope(root, selection["merge_base"], files)
+    if scope["status"] != "completed":
+        raise ValueError(scope.get("message", "Cannot select changed mutation ranges"))
+    if any(
+        entry["fallback_reason"] in {
+            "missing_base_blob", "diff_unavailable", "unreadable_head",
+            "head_worktree_mismatch",
+        }
+        for entry in scope["files"]
+    ):
+        reason = next(entry["fallback_reason"] for entry in scope["files"] if entry["fallback_reason"])
+        return _write_full_mutation_pr_scope(
+            root, cfg, output_dir, base, selection["merge_base"], excluded,
+            selection["deleted"], reason,
+        ), files
+    ranges = [item for entry in scope["files"] for item in entry["ranges"]]
+    manifests = _write_selected_partition_manifests(root, cfg, output_dir, ranges)
+    _write_mutation_pr_scope(
+        root, cfg, output_dir, base, selection["merge_base"], scope, manifests,
+        partition_strategy="selected_ranges",
+    )
+    return manifests, files
 
 
 def _advisory_policy_digest(config: dict) -> str:
@@ -3782,6 +4530,8 @@ def prepare_advisory_reuse(
     *,
     source_run_id: str,
     source_run_attempt: str,
+    source_scope_digest: str | None = None,
+    scope_digest: str | None = None,
 ) -> dict:
     """Select exact advisory reports and attach immutable source provenance."""
     if (
@@ -3789,6 +4539,9 @@ def prepare_advisory_reuse(
         or not re.fullmatch(r"[1-9][0-9]*", source_run_attempt)
     ):
         raise ValueError("advisory reuse source run provenance is malformed")
+    for digest in (source_scope_digest, scope_digest):
+        if digest is not None and not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise ValueError("advisory reuse scope digest is malformed")
     manifests = sorted(manifests, key=lambda item: item.get("shard_index", -1))
     expected = list(range(len(manifests)))
     if not manifests or [item.get("shard_index") for item in manifests] != expected:
@@ -3810,8 +4563,8 @@ def prepare_advisory_reuse(
         report = reusable_by_index.get(index)
         if (
             not isinstance(report, dict)
-            or report.get("status") != "completed"
-            or report.get("passed") is not True
+            or report.get("status") not in {"completed", "not_applicable"}
+            or (report.get("status") == "completed" and report.get("passed") is not True)
         ):
             continue
         original_revision = report.get("revision")
@@ -3819,6 +4572,10 @@ def prepare_advisory_reuse(
             not re.fullmatch(r"[0-9a-f]{40}", str(original_revision or ""))
             or report.get("shard_count") != len(manifests)
             or report.get("selection") != "shard"
+            or (
+                source_scope_digest is not None
+                and report.get("scope_digest") != source_scope_digest
+            )
         ):
             continue
         try:
@@ -3845,6 +4602,7 @@ def prepare_advisory_reuse(
             **report,
             "revision": current_revision,
             "manifest_digest": manifest["digest"],
+            **({"scope_digest": scope_digest} if scope_digest is not None else {}),
             "reuse_provenance": provenance,
         })
         reused_shards.append(index)
@@ -3853,6 +4611,7 @@ def prepare_advisory_reuse(
         "status": "completed",
         "passed": True,
         "revision": current_revision,
+        **({"scope_digest": scope_digest} if scope_digest is not None else {}),
         "source_run_id": source_run_id,
         "source_run_attempt": source_run_attempt,
         "reused_shards": reused_shards,
@@ -3867,6 +4626,7 @@ def prepare_advisory_reuse_candidates(
     manifests: list[dict],
     candidates: list[dict],
     *,
+    scope_digest: str | None = None,
     current_pull_request_number: int,
 ) -> dict:
     """Select each shard from the newest valid retained content match."""
@@ -3874,6 +4634,8 @@ def prepare_advisory_reuse_candidates(
     expected = list(range(len(manifests)))
     if not manifests or [item.get("shard_index") for item in manifests] != expected:
         raise ValueError("advisory reuse manifests are incomplete or unordered")
+    if scope_digest is not None and not re.fullmatch(r"[0-9a-f]{64}", scope_digest):
+        raise ValueError("advisory reuse scope digest is malformed")
     if (
         not isinstance(current_pull_request_number, int)
         or isinstance(current_pull_request_number, bool)
@@ -3898,6 +4660,10 @@ def prepare_advisory_reuse_candidates(
             or not re.fullmatch(r"[0-9a-f]{40}", str(identity.get("base_sha", "")))
             or not re.fullmatch(r"[0-9a-f]{40}", str(identity.get("merge_base", "")))
             or identity.get("shard_count") != len(manifests)
+            or (
+                scope_digest is not None
+                and identity.get("scope_digest") != scope_digest
+            )
             or not re.fullmatch(r"[1-9][0-9]*", run_id)
             or not re.fullmatch(r"[1-9][0-9]*", attempt)
             or not isinstance(started, str)
@@ -3948,11 +4714,15 @@ def prepare_advisory_reuse_candidates(
             except (TypeError, ValueError):
                 continue
             if (
-                report.get("status") != "completed"
-                or report.get("passed") is not True
+                report.get("status") not in {"completed", "not_applicable"}
+                or (report.get("status") == "completed" and report.get("passed") is not True)
                 or report.get("selection") != "shard"
                 or report.get("shard_count") != len(manifests)
                 or report.get("revision") != source_identity["head_sha"]
+                or (
+                    scope_digest is not None
+                    and report.get("scope_digest") != scope_digest
+                )
                 or report.get("advisory_reuse_identity") != current_identity
             ):
                 continue
@@ -3981,6 +4751,7 @@ def prepare_advisory_reuse_candidates(
                 **report,
                 "revision": current_revision,
                 "manifest_digest": manifest["digest"],
+                **({"scope_digest": scope_digest} if scope_digest is not None else {}),
                 "reuse_provenance": provenance,
             })
             reused_shards.append(index)
@@ -3999,6 +4770,7 @@ def prepare_advisory_reuse_candidates(
         "status": "completed",
         "passed": True,
         "revision": current_revision,
+        **({"scope_digest": scope_digest} if scope_digest is not None else {}),
         "reused_shards": reused_shards,
         "matrix": {"shard": [index for index in expected if index not in reused_shards]},
         "reexecution_reasons": reasons,
@@ -4012,8 +4784,14 @@ def evaluate_advisory_projection(
     ledger: dict,
     *,
     engine_budget_seconds: int,
+    scope_digest: str | None = None,
+    partition_strategy: str = "configured_topology",
 ) -> dict:
-    """Block advisory dispatch when target-runner P95 exceeds its safe budget."""
+    """Block advisory dispatch when its target-runner estimate exceeds the safe budget."""
+    ledger_fields = {
+        "schema_version", "kind", "runner", "engine", "shard_count", "p95_method",
+        "minimum_observations", "source_runs", "shards",
+    }
     if (
         not isinstance(engine_budget_seconds, int)
         or isinstance(engine_budget_seconds, bool)
@@ -4021,6 +4799,9 @@ def evaluate_advisory_projection(
     ):
         raise ValueError("advisory engine budget must be a positive integer")
     threshold = engine_budget_seconds * 0.85
+    if scope_digest is not None:
+        if not re.fullmatch(r"[0-9a-f]{64}", scope_digest):
+            raise ValueError("advisory projection scope digest is malformed")
     indexes = matrix.get("shard") if isinstance(matrix, dict) else None
     if (
         not isinstance(indexes, list)
@@ -4041,12 +4822,22 @@ def evaluate_advisory_projection(
     source_runs = ledger.get("source_runs")
     shards = ledger.get("shards")
     minimum = ledger.get("minimum_observations")
+    ledger_shard_count = ledger.get("shard_count")
     if (
-        ledger.get("schema_version") != "1"
+        set(ledger) != ledger_fields
+        or ledger.get("schema_version") != "1"
         or ledger.get("kind") != "mutation_target_runner_observed_ledger"
         or ledger.get("runner") != "ubuntu-latest"
         or ledger.get("engine") != f"mutmut {MUTMUT_VERSION}"
-        or ledger.get("shard_count") != shard_count
+        or not isinstance(ledger_shard_count, int)
+        or isinstance(ledger_shard_count, bool)
+        or ledger_shard_count < 1
+        or (
+            partition_strategy == "selected_ranges" and ledger_shard_count != 256
+        )
+        or (
+            partition_strategy == "configured_topology" and ledger_shard_count != shard_count
+        )
         or ledger.get("p95_method") != "nearest_rank"
         or not isinstance(minimum, int)
         or isinstance(minimum, bool)
@@ -4060,32 +4851,41 @@ def evaluate_advisory_projection(
         if (
             not isinstance(source, dict)
             or set(source) != {"run_id", "attempt", "revision"}
-            or not re.fullmatch(r"[1-9][0-9]*", str(source.get("run_id", "")))
+            or not isinstance(source.get("run_id"), str)
+            or not re.fullmatch(r"[1-9][0-9]*", source["run_id"])
             or not isinstance(source.get("attempt"), int)
             or isinstance(source.get("attempt"), bool)
             or source["attempt"] < 1
-            or not re.fullmatch(r"[0-9a-f]{40}", str(source.get("revision", "")))
+            or not isinstance(source.get("revision"), str)
+            or not re.fullmatch(r"[0-9a-f]{40}", source["revision"])
         ):
             raise ValueError("target-runner ledger source provenance is malformed")
         run_ids.append(source["run_id"])
     if len(run_ids) < minimum or len(run_ids) != len(set(run_ids)):
         raise ValueError("target-runner ledger has insufficient distinct source runs")
-    source_revisions = {
-        source["run_id"]: source["revision"] for source in source_runs
+    source_identities = {
+        source["run_id"]: (source["attempt"], source["revision"])
+        for source in source_runs
     }
     by_index = {}
     for shard in shards:
         index = shard.get("shard_index") if isinstance(shard, dict) else None
-        if not isinstance(index, int) or isinstance(index, bool) or index in by_index:
+        if (
+            not isinstance(shard, dict)
+            or set(shard) != {"shard_index", "observations"}
+            or not isinstance(index, int)
+            or isinstance(index, bool)
+            or index in by_index
+        ):
             raise ValueError("target-runner ledger shard indexes are malformed or duplicated")
         by_index[index] = shard
-    if sorted(by_index) != list(range(shard_count)):
+    if sorted(by_index) != list(range(ledger_shard_count)):
         raise ValueError("target-runner ledger shard observations are incomplete")
 
-    projections = []
-    blockers = []
-    for index in indexes:
-        shard = by_index.get(index)
+    validated_by_index = {}
+    file_rates: dict[str, float] = {}
+    global_rate = 0.0
+    for index, shard in by_index.items():
         observations = shard.get("observations") if isinstance(shard, dict) else None
         if not isinstance(observations, list) or len(observations) < minimum:
             raise ValueError(f"shard {index} has insufficient target-runner observations")
@@ -4096,22 +4896,32 @@ def evaluate_advisory_projection(
             seconds = observation.get("engine_seconds") if isinstance(observation, dict) else None
             if (
                 not isinstance(observation, dict)
-                or not re.fullmatch(r"[1-9][0-9]*", str(observation.get("source_run_id", "")))
+                or set(observation)
+                != {"source_run_id", "source_run_attempt", "revision", "engine_seconds", "modules"}
+                or not isinstance(observation.get("source_run_id"), str)
+                or not re.fullmatch(r"[1-9][0-9]*", observation["source_run_id"])
                 or observation.get("source_run_id") not in run_ids
-                or not re.fullmatch(r"[0-9a-f]{40}", str(observation.get("revision", "")))
-                or observation.get("revision")
-                != source_revisions.get(observation.get("source_run_id"))
+                or not isinstance(observation.get("source_run_attempt"), int)
+                or isinstance(observation.get("source_run_attempt"), bool)
+                or not isinstance(observation.get("revision"), str)
+                or not re.fullmatch(r"[0-9a-f]{40}", observation["revision"])
+                or (
+                    observation.get("source_run_attempt"), observation.get("revision")
+                ) != source_identities.get(observation.get("source_run_id"))
                 or not isinstance(seconds, (int, float))
                 or isinstance(seconds, bool)
                 or seconds < 0
+                or not math.isfinite(float(seconds))
                 or not isinstance(modules, list)
+                or not modules
             ):
                 raise ValueError(f"shard {index} target-runner observation is malformed")
             valid_modules = []
+            observed_files = []
             for module in modules:
                 if (
                     not isinstance(module, dict)
-                    or set(module) != {"file", "engine_seconds", "mutants"}
+                    or set(module) != {"file", "engine_seconds", "mutants", "line_count"}
                     or not isinstance(module.get("file"), str)
                     or not module["file"]
                     or not isinstance(module.get("engine_seconds"), (int, float))
@@ -4120,35 +4930,99 @@ def evaluate_advisory_projection(
                     or not isinstance(module.get("mutants"), int)
                     or isinstance(module.get("mutants"), bool)
                     or module["mutants"] < 0
+                    or not isinstance(module.get("line_count"), int)
+                    or isinstance(module.get("line_count"), bool)
+                    or module["line_count"] < 1
+                    or not math.isfinite(float(module["engine_seconds"]))
                 ):
                     raise ValueError(f"shard {index} target-runner module observation is malformed")
                 valid_modules.append(module)
+                observed_files.append(module["file"])
+                rate = module["engine_seconds"] / module["line_count"]
+                file_rates[module["file"]] = max(file_rates.get(module["file"], 0.0), rate)
+                global_rate = max(global_rate, rate)
+            if len(observed_files) != len(set(observed_files)):
+                raise ValueError(f"shard {index} target-runner module observations are duplicated")
+            if not math.isclose(
+                float(seconds),
+                sum(float(module["engine_seconds"]) for module in valid_modules),
+                rel_tol=0.0,
+                abs_tol=0.1,
+            ):
+                raise ValueError(f"shard {index} target-runner observation totals conflict")
             observed_runs.append(observation["source_run_id"])
-            validated.append({**observation, "modules": valid_modules})
+            validated.append({
+                **observation,
+                "engine_seconds": max(
+                    float(seconds),
+                    sum(float(module["engine_seconds"]) for module in valid_modules),
+                ),
+                "modules": valid_modules,
+            })
         if len(observed_runs) != len(set(observed_runs)):
             raise ValueError(f"shard {index} target-runner observations are duplicated")
-        ordered = sorted(validated, key=lambda observation: observation["engine_seconds"])
-        p95_observation = ordered[math.ceil(0.95 * len(ordered)) - 1]
-        modules = [module for module in p95_observation["modules"] if module["mutants"] > 0]
-        if not modules:
-            raise ValueError(f"shard {index} P95 observation has no measured mutants")
-        bottleneck = max(
-            modules,
-            key=lambda module: module["engine_seconds"] / module["mutants"],
-        )
-        projection = {
-            "shard_index": index,
-            "module": bottleneck["file"],
-            "p95_engine_seconds": p95_observation["engine_seconds"],
-            "seconds_per_mutant": round(
-                bottleneck["engine_seconds"] / bottleneck["mutants"], 6
-            ),
-            "source_run_id": p95_observation["source_run_id"],
-            "observation_count": len(validated),
-        }
-        projections.append(projection)
-        if projection["p95_engine_seconds"] > threshold:
-            blockers.append(projection)
+        validated_by_index[index] = validated
+
+    if global_rate <= 0 or not math.isfinite(global_rate):
+        raise ValueError("target-runner ledger has no valid per-line observations")
+
+    projections = []
+    blockers = []
+    if partition_strategy == "selected_ranges":
+        for index in indexes:
+            selected_lines: dict[str, int] = {}
+            for item in manifests[index]["ranges"]:
+                selected_lines[item["file"]] = (
+                    selected_lines.get(item["file"], 0) + item["end"] - item["start"] + 1
+                )
+            files = []
+            estimated_seconds = 0.0
+            for file, line_count in sorted(selected_lines.items()):
+                known = file in file_rates
+                rate = file_rates.get(file, global_rate)
+                estimated_seconds += line_count * rate
+                files.append({
+                    "file": file,
+                    "selected_lines": line_count,
+                    "seconds_per_line": round(rate, 6),
+                    "rate_source": "file" if known else "ledger_wide_fallback",
+                })
+            projection = {
+                "shard_index": index,
+                "projection_method": "worst_observed_seconds_per_line",
+                "estimated_engine_seconds": round(estimated_seconds, 6),
+                "files": files,
+            }
+            projections.append(projection)
+            if estimated_seconds > threshold:
+                blockers.append(projection)
+    elif partition_strategy == "configured_topology":
+        for index in indexes:
+            validated = validated_by_index[index]
+            ordered = sorted(validated, key=lambda observation: observation["engine_seconds"])
+            p95_observation = ordered[math.ceil(0.95 * len(ordered)) - 1]
+            modules = [module for module in p95_observation["modules"] if module["mutants"] > 0]
+            if not modules:
+                raise ValueError(f"shard {index} P95 observation has no measured mutants")
+            bottleneck = max(
+                modules,
+                key=lambda module: module["engine_seconds"] / module["mutants"],
+            )
+            projection = {
+                "shard_index": index,
+                "module": bottleneck["file"],
+                "p95_engine_seconds": p95_observation["engine_seconds"],
+                "seconds_per_mutant": round(
+                    bottleneck["engine_seconds"] / bottleneck["mutants"], 6
+                ),
+                "source_run_id": p95_observation["source_run_id"],
+                "observation_count": len(validated),
+            }
+            projections.append(projection)
+            if projection["p95_engine_seconds"] > threshold:
+                blockers.append(projection)
+    else:
+        raise ValueError("advisory partition strategy is malformed")
     return {
         "schema_version": "1",
         "kind": "mutation_advisory_projection_decision",
@@ -4159,12 +5033,13 @@ def evaluate_advisory_projection(
         "admission_ratio": 0.85,
         "admission_threshold_seconds": threshold,
         "dispatch_shards": indexes,
+        **({"scope_digest": scope_digest} if scope_digest is not None else {}),
         "projections": projections,
         "blockers": blockers,
         "message": (
-            "Target-runner P95 projection is within the advisory engine budget"
+            "Target-runner projection is within the advisory engine budget"
             if not blockers
-            else "Target-runner P95 projection exceeds 85% of the advisory engine budget"
+            else "Target-runner projection exceeds 85% of the advisory engine budget"
         ),
     }
 
@@ -5081,7 +5956,7 @@ def select_bounded_shard_attempts(
         ):
             raise ValueError("bounded shard attempt has invalid topology")
         if allow_successful_reuse and isinstance(report.get("reuse_provenance"), dict):
-            if report.get("status") != "completed":
+            if report.get("status") not in {"completed", "not_applicable"}:
                 raise ValueError(f"shard {index} has malformed successful-run reuse")
             if index in reused_by_shard or by_shard[index]:
                 raise ValueError(f"shard {index} has conflicting fresh and reused reports")
@@ -5156,19 +6031,19 @@ def select_bounded_shard_attempts(
             else:
                 raise ValueError(f"shard {index} has no attempt report")
         elif second is None:
-            if first.get("status") != "completed":
+            if first.get("status") not in {"completed", "not_applicable"}:
                 raise ValueError(f"shard {index} has no completed attempt")
             chosen = first
             superseded = None
             reason = "completed_attempt_1"
         else:
-            if first.get("status") == "completed" and second.get("status") == "completed":
+            if first.get("status") in {"completed", "not_applicable"} and second.get("status") in {"completed", "not_applicable"}:
                 raise ValueError(f"shard {index} has two completed reports")
-            if first.get("status") == "completed" and second.get("status") != "completed":
+            if first.get("status") in {"completed", "not_applicable"} and second.get("status") not in {"completed", "not_applicable"}:
                 chosen = first
                 superseded = None
                 reason = "completed_attempt_1_retained_over_non_completed_attempt_2"
-            elif second.get("status") != "completed":
+            elif second.get("status") not in {"completed", "not_applicable"}:
                 raise ValueError(f"shard {index} attempt 2 does not supersede a non-completed attempt 1")
             else:
                 for field in compatibility_fields:
@@ -5229,7 +6104,10 @@ def select_shard_subset_attempts(
         attempts[index].append(report)
     selected = []
     for index in sorted(expected):
-        completed = [report for report in attempts[index] if report.get("status") == "completed"]
+        completed = [
+            report for report in attempts[index]
+            if report.get("status") in {"completed", "not_applicable"}
+        ]
         if not completed:
             raise ValueError(f"shard {index} has no completed attempt")
         canonical = {_canonical_digest(report) for report in completed}
@@ -5260,7 +6138,8 @@ def prepare_shard_replay_matrix(reports: list[dict], shard_count: int) -> dict:
         raise ValueError("initial shard reports have conflicting identity")
     replay = [
         index for index in range(shard_count)
-        if index not in by_index or by_index[index].get("status") != "completed"
+        if index not in by_index
+        or by_index[index].get("status") not in {"completed", "not_applicable"}
     ]
     return {"status": "completed", "passed": True, "matrix": {"shard": replay}, "shard_count": len(replay)}
 
@@ -5278,6 +6157,7 @@ def aggregate_shards(
     preflight: dict | None = None,
     calibration_id: str | None = None,
     advisory: bool = False,
+    scope_digest: str | None = None,
 ) -> dict:
     """Combine only complete, equivalent shards that exactly cover full scope."""
     if shard_count < 1:
@@ -5294,6 +6174,8 @@ def aggregate_shards(
                 "unknown",
                 "Advisory aggregation requires manifests without qualification evidence",
             )
+        if scope_digest is not None and not re.fullmatch(r"[0-9a-f]{64}", scope_digest):
+            return _error("unknown", "Advisory scope digest is malformed")
         if (
             not isinstance(manifests, list)
             or len(manifests) != shard_count
@@ -5350,7 +6232,7 @@ def aggregate_shards(
         preflight_corpus = None
         preflight_digest = None
     for index, report in enumerate(reports):
-        if report.get("status") != "completed":
+        if report.get("status") not in {"completed", "not_applicable"}:
             return _error("tool_error", f"Shard {index} is not completed")
         if report.get("schema_version") != "2" or report.get("selection") != "shard":
             return _error("unknown", f"Shard {index} has unsupported evidence")
@@ -5371,6 +6253,8 @@ def aggregate_shards(
                 return _error("unknown", f"Shard {index} scope differs from its advisory manifest")
             if report.get("manifest_digest") != manifest.get("digest"):
                 return _error("unknown", f"Shard {index} manifest digest differs from advisory scope")
+            if scope_digest is not None and report.get("scope_digest") != scope_digest:
+                return _error("unknown", f"Shard {index} scope digest differs from advisory scope")
             provenance = report.get("reuse_provenance")
             if provenance is not None:
                 try:
@@ -5464,6 +6348,8 @@ def aggregate_shards(
         counts = [report.get(state) for state in _STATES]
         if any(not isinstance(count, int) or isinstance(count, bool) or count < 0 for count in counts):
             return _error("unknown", f"Shard {index} has invalid outcomes")
+        if report["status"] == "not_applicable" and sum(counts) != 0:
+            return _error("unknown", f"Shard {index} is not applicable but reports mutant outcomes")
         ranges = report.get("line_ranges")
         if not isinstance(ranges, list) or not ranges:
             return _error("unknown", f"Shard {index} has no source ranges")
@@ -5486,7 +6372,16 @@ def aggregate_shards(
     tested = sorted({path for report in reports for path in report.get("files_tested", [])})
     if tested != expected:
         return _error("unknown", "Shard file scope does not match full mutation scope")
-    expected_lines = {(file, line) for file in expected for line in range(1, len((Path(root) / file).read_text(encoding="utf-8").splitlines()) + 1)}
+    expected_lines = (
+        {
+            (item["file"], line)
+            for manifest in manifests or []
+            for item in manifest["ranges"]
+            for line in range(item["start"], item["end"] + 1)
+        }
+        if advisory else
+        {(file, line) for file in expected for line in range(1, len((Path(root) / file).read_text(encoding="utf-8").splitlines()) + 1)}
+    )
     tested_lines: list[tuple[str, int]] = []
     for report in reports:
         for item in report["line_ranges"]:
@@ -5505,7 +6400,13 @@ def aggregate_shards(
         return _error("unknown", "Shard revision does not match aggregate checkout")
     counts = {state: sum(report[state] for report in reports) for state in _STATES}
     score = compute_score(*(counts[state] for state in _STATES[:5]))
-    if score is None:
+    not_applicable_ranges = [
+        item for report in reports if report["status"] == "not_applicable"
+        for item in report["line_ranges"]
+    ]
+    outcome_count = sum(counts.values())
+    all_not_applicable = score is None and outcome_count == 0
+    if score is None and not advisory:
         return _error("unknown", "Aggregated shards reported zero scored mutants")
     records = [{**item} for report in reports for item in report["non_killed"]]
     fingerprints = [record["fingerprint"] for record in records]
@@ -5579,7 +6480,8 @@ def aggregate_shards(
         }
     return {
         "schema_version": "2",
-        "status": "completed",
+        "status": "not_applicable" if all_not_applicable else "completed",
+        **({"message": "No mutants in selected ranges"} if all_not_applicable else {}),
         "revision": first["revision"],
         "merge_base": None,
         "selection": "all",
@@ -5589,6 +6491,7 @@ def aggregate_shards(
         "test_runner": first["test_runner"],
         "tests_run": sorted({test for report in reports for test in report["tests_run"]}),
         "line_ranges": line_ranges,
+        **({"not_applicable_ranges": not_applicable_ranges} if advisory else {}),
         "shard_count": shard_count,
         **evidence_identity,
         **counts,
@@ -6099,8 +7002,23 @@ def run_mutation_test(root: str, cfg: dict) -> dict:
     test_mappings = cfg.get("test_mappings", {})
     default_chunk_lines = int(cfg.get("default_chunk_lines", 60))
     chunk_lines = cfg.get("chunk_lines", {})
-    manifest = load_partition_manifest(Path(cfg["manifest"])) if cfg.get("manifest") else None
+    manifest_path = Path(cfg["manifest"]) if cfg.get("manifest") else None
+    manifest = load_partition_manifest(manifest_path) if manifest_path else None
+    mutation_pr_scope = None
     if manifest is not None:
+        scope_path = cfg.get("scope_record")
+        if scope_path:
+            try:
+                scope_manifests = cfg.get("scope_manifests") or [manifest]
+                mutation_pr_scope = load_mutation_pr_scope(
+                    Path(scope_path), scope_manifests, root=root,
+                )
+            except ValueError as exc:
+                return _error("unknown", f"Cannot validate Q22 mutation scope: {exc}")
+        elif manifest_path.parent.joinpath("mutation-pr-scope.json").exists():
+            return _error(
+                "unknown", "Q22 mutation partition manifest requires a valid scope record",
+            )
         if manifest["shard_count"] != cfg.get("full_shards", manifest["shard_count"]):
             return _error("unknown", "Mutation partition manifest shard count does not match configuration")
         all_files = True
@@ -6141,9 +7059,9 @@ def run_mutation_test(root: str, cfg: dict) -> dict:
         if not all_files or not isinstance(shard_index, int) or not isinstance(shard_count, int):
             return _error("unknown", "Sharding requires --all, --shard-index, and --shard-count")
         try:
-            line_ranges = _shard_ranges(
-                root, files, shard_index, shard_count,
-                default_chunk_lines, chunk_lines, test_mappings,
+            line_ranges = manifest["ranges"] if mutation_pr_scope else _shard_ranges(
+                root, files, shard_index, shard_count, default_chunk_lines, chunk_lines,
+                test_mappings,
             )
             files = sorted({item["file"] for item in line_ranges})
             if manifest is not None and (manifest["files"] != files or manifest["ranges"] != line_ranges):
@@ -6191,6 +7109,8 @@ def run_mutation_test(root: str, cfg: dict) -> dict:
     }
     if manifest is not None:
         evidence_identity["manifest_digest"] = manifest["digest"]
+    if mutation_pr_scope is not None:
+        evidence_identity["scope_digest"] = mutation_pr_scope["digest"]
     if manifest is not None and cfg.get("advisory_execution") is True:
         try:
             evidence_identity["advisory_reuse_identity"] = build_advisory_reuse_identity(
@@ -6213,10 +7133,16 @@ def run_mutation_test(root: str, cfg: dict) -> dict:
     result["cache_reused"] = cache_reused
     policy = evaluate_policy(result, cfg)
     if policy["score"] is None:
-        if line_ranges:
-            return {**result, **policy, **evidence_identity, "threshold": threshold, "passed": True, **common}
-        evidence = {key: value for key, value in result.items() if key != "status"}
-        return _error("unknown", "mutmut reported zero scored mutants", **evidence, **common)
+        outcome_count = sum(result[state] for state in _STATES)
+        if line_ranges and outcome_count == 0:
+            return {
+                **result, **policy, **evidence_identity, "threshold": threshold,
+                "status": "not_applicable", "message": "No mutants in range",
+                "passed": True, **common,
+            }
+        if not line_ranges:
+            evidence = {key: value for key, value in result.items() if key != "status"}
+            return _error("unknown", "mutmut reported zero scored mutants", **evidence, **common)
     return {**result, **policy, **evidence_identity, "threshold": threshold, **common}
 
 
@@ -6298,10 +7224,12 @@ def main() -> int:
     parser.add_argument("--shard-count", type=int)
     parser.add_argument("--manifest", help="Digest-bound full-run partition manifest")
     parser.add_argument("--manifest-scope", metavar="DIRECTORY", help="Complete manifest set defining execution scope")
+    parser.add_argument("--scope-record", metavar="PATH", help="Digest-bound Q22 selection record")
     parser.add_argument("--prepare-manifests", metavar="DIRECTORY", help="Write configured full-run manifests")
     parser.add_argument("--prepare-changed-manifests", metavar="DIRECTORY", help="Write bounded changed-scope manifests")
     parser.add_argument("--prepare-advisory-reuse", metavar="DIRECTORY", help="Select digest-compatible retained advisory shards")
     parser.add_argument("--reuse-manifest-scope", metavar="DIRECTORY", help="Current advisory manifests for reuse selection")
+    parser.add_argument("--reuse-scope-record", metavar="PATH", help="Current digest-bound Q22 reuse scope")
     parser.add_argument("--reuse-output", metavar="DIRECTORY", help="Write selected retained shard reports")
     parser.add_argument("--reuse-source-run-id")
     parser.add_argument("--reuse-source-run-attempt")
@@ -6310,6 +7238,7 @@ def main() -> int:
     parser.add_argument("--advisory-projection-ledger", metavar="PATH")
     parser.add_argument("--advisory-projection-manifests", metavar="DIRECTORY")
     parser.add_argument("--advisory-projection-matrix", metavar="PATH")
+    parser.add_argument("--advisory-projection-scope-record", metavar="PATH")
     parser.add_argument("--engine-budget-seconds", type=int)
     parser.add_argument("--prepare-replay-matrix", metavar="DIRECTORY", help="Select incomplete initial shards for retry")
     parser.add_argument("--select-bounded-attempts", metavar="DIRECTORY", help="Select one bounded attempt per shard")
@@ -6319,6 +7248,7 @@ def main() -> int:
     parser.add_argument("--aggregate", metavar="DIRECTORY", help="Aggregate reports; requires --shard-count")
     parser.add_argument("--aggregate-d4", metavar="DIRECTORY", help="Aggregate exactly 256 fresh same-run D4 reports (attempt 1 or one bounded rerun)")
     parser.add_argument("--aggregate-scope", metavar="DIRECTORY", help="Digest-bound manifests defining aggregate scope")
+    parser.add_argument("--aggregate-scope-record", metavar="PATH", help="Digest-bound Q22 aggregate scope record")
     parser.add_argument("--aggregate-advisory", action="store_true", help="Validate a manifest-bound advisory aggregate")
     parser.add_argument("--advisory-execution", action="store_true", help="Bind one shard for advisory-only result reuse")
     parser.add_argument("--aggregate-preflight-evidence", help="Retained preflight that binds a qualification aggregate")
@@ -6502,6 +7432,18 @@ def main() -> int:
             selection = json.loads(
                 Path(args.advisory_projection_matrix).read_text(encoding="utf-8")
             )
+            if not args.advisory_projection_scope_record:
+                raise ValueError("advisory projection requires a Q22 scope record")
+            mutation_pr_scope = load_mutation_pr_scope(
+                Path(args.advisory_projection_scope_record), manifests, root=args.root,
+            )
+            if mutation_pr_scope["head"] != _revision(args.root):
+                raise ValueError("Q22 advisory projection scope head is stale")
+            if (
+                not isinstance(selection, dict)
+                or selection.get("scope_digest") != mutation_pr_scope["digest"]
+            ):
+                raise ValueError("advisory projection scope digest differs from dispatch scope")
             ledger = json.loads(
                 Path(args.advisory_projection_ledger).read_text(encoding="utf-8")
             )
@@ -6510,6 +7452,8 @@ def main() -> int:
                 selection.get("matrix") if isinstance(selection, dict) else None,
                 ledger,
                 engine_budget_seconds=args.engine_budget_seconds or 0,
+                scope_digest=mutation_pr_scope["digest"],
+                partition_strategy=mutation_pr_scope["partition_strategy"],
             )
         except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
             report = _error("unknown", f"Cannot evaluate advisory projection: {exc}")
@@ -6517,9 +7461,10 @@ def main() -> int:
         return 0 if report.get("passed") is True else 2
     if args.prepare_advisory_reuse:
         try:
-            if not args.reuse_manifest_scope or not args.reuse_output:
+            if not args.reuse_manifest_scope or not args.reuse_output or not args.reuse_scope_record:
                 raise ValueError(
-                    "--prepare-advisory-reuse requires --reuse-manifest-scope and --reuse-output"
+                    "--prepare-advisory-reuse requires --reuse-manifest-scope, "
+                    "--reuse-scope-record, and --reuse-output"
                 )
             manifests = [
                 load_partition_manifest(path)
@@ -6528,6 +7473,11 @@ def main() -> int:
                     key=lambda path: int(path.stem.split("-")[1]),
                 )
             ]
+            mutation_pr_scope = load_mutation_pr_scope(
+                Path(args.reuse_scope_record), manifests, root=args.root,
+            )
+            if mutation_pr_scope["head"] != _revision(args.root):
+                raise ValueError("Q22 advisory reuse scope head is stale")
             if args.reuse_candidates_index:
                 index = json.loads(Path(args.reuse_candidates_index).read_text(encoding="utf-8"))
                 candidates = []
@@ -6560,6 +7510,7 @@ def main() -> int:
                     })
                 report = prepare_advisory_reuse_candidates(
                     args.root, mutation, manifests, candidates,
+                    scope_digest=mutation_pr_scope["digest"],
                     current_pull_request_number=args.reuse_pull_request_number,
                 )
             else:
@@ -6574,6 +7525,7 @@ def main() -> int:
                     reports,
                     source_run_id=args.reuse_source_run_id or "",
                     source_run_attempt=args.reuse_source_run_attempt or "",
+                    scope_digest=mutation_pr_scope["digest"],
                 )
             output = Path(args.reuse_output)
             output.mkdir(parents=True, exist_ok=True)
@@ -6602,6 +7554,11 @@ def main() -> int:
                 **({
                     "files": changed_files,
                     "advisory_exclude": mutation.get("advisory_exclude", []),
+                    **({
+                        "notes": json.loads(
+                            (Path(args.prepare_changed_manifests) / "mutation-pr-notes.json").read_text()
+                        )["notes"],
+                    } if (Path(args.prepare_changed_manifests) / "mutation-pr-notes.json").is_file() else {}),
                 } if args.prepare_changed_manifests else {}),
             }
         except (OSError, ValueError) as exc:
@@ -6797,15 +7754,18 @@ def main() -> int:
             try:
                 if args.aggregate_advisory and (
                     not args.aggregate_scope
+                    or not args.aggregate_scope_record
                     or args.aggregate_preflight_evidence
                     or args.calibration_id
                 ):
                     raise ValueError(
-                        "--aggregate-advisory requires --aggregate-scope and rejects "
-                        "--aggregate-preflight-evidence and --calibration-id"
+                        "--aggregate-advisory requires --aggregate-scope and "
+                        "--aggregate-scope-record and rejects --aggregate-preflight-evidence "
+                        "and --calibration-id"
                     )
                 reports = [json.loads(path.read_text()) for path in report_paths]
                 manifests = None
+                mutation_pr_scope = None
                 retained_preflight = None
                 if args.aggregate_scope:
                     manifests = [
@@ -6816,7 +7776,17 @@ def main() -> int:
                     if len(manifests) != args.shard_count:
                         raise ValueError("aggregate scope manifests are incomplete")
                     paths = sorted({file for manifest in manifests for file in manifest["files"]})
-                    if args.aggregate_preflight_evidence or args.aggregate_advisory:
+                    if args.aggregate_advisory:
+                        mutation_pr_scope = load_mutation_pr_scope(
+                            Path(args.aggregate_scope_record), manifests, root=args.root,
+                        )
+                        if mutation_pr_scope["head"] != _revision(args.root):
+                            raise ValueError("Q22 aggregate scope head is stale")
+                        expected = sorted({
+                            item["file"] for entry in mutation_pr_scope["files"]
+                            for item in entry["ranges"]
+                        })
+                    elif args.aggregate_preflight_evidence or args.aggregate_advisory:
                         aggregate_excluded = [
                             *excluded,
                             *(mutation.get("advisory_exclude", []) if args.aggregate_advisory else []),
@@ -6868,6 +7838,7 @@ def main() -> int:
                     args.shard_count, threshold,
                     mutation["test_mappings"], mutation, manifests, retained_preflight,
                     args.calibration_id, advisory=args.aggregate_advisory,
+                    scope_digest=(mutation_pr_scope or {}).get("digest"),
                 )
     else:
         if args.manifest_scope:
@@ -6890,6 +7861,8 @@ def main() -> int:
             "timeout_s": timeout, "score_target": threshold,
             "shard_index": args.shard_index, "shard_count": args.shard_count,
             "manifest": args.manifest,
+            "scope_record": args.scope_record,
+            "scope_manifests": scope_manifests if args.manifest_scope else None,
             "advisory_execution": args.advisory_execution,
             **({"full_shards": args.shard_count} if args.manifest and args.shard_count is not None else {}),
         })

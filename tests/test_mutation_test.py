@@ -40,6 +40,8 @@ from fettle.mutation_test import (
     aggregate_capacity_validation_shards,
     _get_all_py_files,
     _get_changed_py_files,
+    _git_path_is_added,
+    _select_changed_mutation_scope,
     _find_replacement,
     _parse_result_ids,
     _collect_range_results,
@@ -82,6 +84,8 @@ from fettle.mutation_test import (
     validate_capacity_recovery_lineage,
     validate_capacity_recovery_results,
     validate_captured_runtime_environment,
+    load_partition_manifest,
+    load_mutation_pr_scope,
     reconcile_capacity_provider_accounting,
     write_partition_manifests,
     write_changed_partition_manifests,
@@ -2102,6 +2106,480 @@ def test_merge_base_failure_is_unknown():
     assert result["passed"] is False
 
 
+def _q22_scope_repository(tmp_path: Path, source: str) -> str:
+    """Create a two-revision repository for changed-range contract tests."""
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(
+        ["git", "config", "user.email", "test@example.invalid"],
+        cwd=tmp_path,
+        check=True,
+    )
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=tmp_path, check=True)
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src/app.py").write_text(source)
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "base"], cwd=tmp_path, check=True)
+    return subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+
+def _q22_commit_head(tmp_path: Path, source: str) -> None:
+    (tmp_path / "src/app.py").write_text(source)
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "head"], cwd=tmp_path, check=True)
+
+
+def test_q22_added_file_selects_only_its_definitions_and_module_lines(tmp_path):
+    base = _q22_scope_repository(tmp_path, "def unchanged():\n    return 1\n")
+    (tmp_path / "src/new.py").write_text(
+        "FLAG = True\n\ndef added():\n    return 2\n",
+    )
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "add production file"], cwd=tmp_path, check=True)
+
+    result = _select_changed_mutation_scope(str(tmp_path), base, ["src/new.py"])
+
+    assert result == {
+        "status": "completed",
+        "files": [{
+            "file": "src/new.py",
+            "mode": "changed_definitions",
+            "ranges": [
+                {"file": "src/new.py", "start": 1, "end": 1},
+                {"file": "src/new.py", "start": 3, "end": 4},
+            ],
+            "import_time_ranges": [
+                {"file": "src/new.py", "start": 3, "end": 4},
+                {"file": "src/new.py", "start": 1, "end": 1},
+            ],
+            "fallback_reason": None,
+        }],
+        "deleted": [],
+    }
+
+
+@pytest.mark.parametrize("is_added", [False, None])
+def test_q22_unproved_missing_base_blob_still_falls_back(tmp_path, is_added):
+    base = _q22_scope_repository(tmp_path, "def value():\n    return 1\n")
+    head_source = (tmp_path / "src/app.py").read_text()
+
+    with (
+        patch("fettle.mutation_test._git_blob_utf8", side_effect=[head_source, None]),
+        patch(
+            "fettle.mutation_test._git_path_is_added",
+            return_value=is_added,
+        ),
+    ):
+        result = _select_changed_mutation_scope(str(tmp_path), base, ["src/app.py"])
+
+    assert result["files"][0]["mode"] == "whole_file_fallback"
+    assert result["files"][0]["fallback_reason"] == "missing_base_blob"
+
+
+def test_q22_added_file_prepare_does_not_widen_unchanged_sibling(tmp_path):
+    base = _q22_scope_repository(tmp_path, "def unchanged():\n    return 1\n")
+    (tmp_path / "src/new.py").write_text(
+        "FLAG = True\n\ndef added():\n    return 2\n",
+    )
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "add production file"], cwd=tmp_path, check=True)
+    output = tmp_path / "manifests"
+
+    paths, changed = write_changed_partition_manifests(
+        str(tmp_path),
+        {
+            "paths": ["src/"], "exclude": [], "advisory_exclude": [],
+            "default_chunk_lines": 60, "full_shards": 2,
+        },
+        output,
+        base,
+    )
+    scope = load_mutation_pr_scope(
+        output / "mutation-pr-scope.json",
+        [load_partition_manifest(path) for path in paths],
+        root=str(tmp_path),
+    )
+
+    assert changed == ["src/new.py"]
+    assert scope["partition_strategy"] == "selected_ranges"
+    assert [entry["file"] for entry in scope["files"]] == ["src/new.py"]
+    assert scope["files"][0]["fallback_reason"] is None
+
+
+def test_q22_renamed_file_is_not_mistaken_for_pure_addition(tmp_path):
+    base = _q22_scope_repository(tmp_path, "def value():\n    return 1\n")
+    subprocess.run(
+        ["git", "mv", "src/app.py", "src/renamed.py"], cwd=tmp_path, check=True,
+    )
+    subprocess.run(["git", "commit", "-qm", "rename production file"], cwd=tmp_path, check=True)
+
+    result = _select_changed_mutation_scope(str(tmp_path), base, ["src/renamed.py"])
+
+    assert result["files"][0]["mode"] == "whole_file_fallback"
+    assert result["files"][0]["fallback_reason"] == "missing_base_blob"
+
+
+@pytest.mark.parametrize("edit_copy", [False, True])
+def test_q22_copied_file_is_not_mistaken_for_pure_addition(tmp_path, edit_copy):
+    source = (
+        "VALUE = 1\n\ndef value():\n    first = 1\n    second = 2\n"
+        "    third = 3\n    fourth = 4\n    return first + second + third + fourth\n"
+    )
+    base = _q22_scope_repository(tmp_path, source)
+    copied = source.replace("fourth = 4", "fourth = 5") if edit_copy else source
+    (tmp_path / "src/copied.py").write_text(copied)
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "copy production file"], cwd=tmp_path, check=True)
+
+    result = _select_changed_mutation_scope(str(tmp_path), base, ["src/copied.py"])
+
+    assert result["files"][0]["mode"] == "whole_file_fallback"
+    assert result["files"][0]["fallback_reason"] == "missing_base_blob"
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        b":000000 100644 " + b"0" * 40 + b" " + b"1" * 40 + b" A\0src/new.py",
+        b":100644 100644 " + b"1" * 40 + b" " + b"2" * 40 + b" C100\0src/app.py\0",
+        b":000000 100644 " + b"0" * 40 + b" " + b"1" * 40 + b" X\0src/new.py\0",
+        (
+            b":000000 100644 " + b"0" * 40 + b" " + b"1" * 40
+            + b" A\0src/new.py\0:000000 100644 " + b"0" * 40 + b" "
+            + b"2" * 40 + b" A\0src/new.py\0"
+        ),
+    ],
+)
+def test_q22_added_path_requires_one_complete_unambiguous_git_record(tmp_path, output):
+    with patch(
+        "fettle.mutation_test.subprocess.run",
+        return_value=subprocess.CompletedProcess([], 0, stdout=output, stderr=b""),
+    ):
+        result = _git_path_is_added(str(tmp_path), "a" * 40, "src/new.py")
+
+    assert result is None
+
+
+def test_q22_copy_detection_is_global_and_config_independent(tmp_path):
+    added = (
+        b":000000 100644 " + b"0" * 40 + b" " + b"1" * 40
+        + b" A\0src/new.py\0"
+    )
+    with patch(
+        "fettle.mutation_test.subprocess.run",
+        return_value=subprocess.CompletedProcess([], 0, stdout=added, stderr=b""),
+    ) as run:
+        assert _git_path_is_added(str(tmp_path), "a" * 40, "src/new.py") is True
+
+    assert run.call_args.args[0] == [
+        "git", "--no-replace-objects", "diff-tree", "-r", "--raw", "-z", "--no-abbrev",
+        "-C50%", "--find-copies-harder", "-l0", "a" * 40, "HEAD", "--",
+    ]
+
+
+@pytest.mark.parametrize("mode", [b"120000", b"160000"])
+def test_q22_added_path_requires_regular_file_mode(tmp_path, mode):
+    added = (
+        b":000000 " + mode + b" " + b"0" * 40 + b" " + b"1" * 40
+        + b" A\0src/new.py\0"
+    )
+    with patch(
+        "fettle.mutation_test.subprocess.run",
+        return_value=subprocess.CompletedProcess([], 0, stdout=added, stderr=b""),
+    ):
+        assert _git_path_is_added(str(tmp_path), "a" * 40, "src/new.py") is False
+
+
+def test_q22_copy_source_outside_target_directory_is_detected(tmp_path):
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(
+        ["git", "config", "user.email", "test@example.invalid"],
+        cwd=tmp_path, check=True,
+    )
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=tmp_path, check=True)
+    (tmp_path / "support").mkdir()
+    (tmp_path / "src").mkdir()
+    source = "VALUE = 1\n\ndef value():\n    return VALUE\n"
+    (tmp_path / "support/template.py").write_text(source)
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "base"], cwd=tmp_path, check=True)
+    base = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=tmp_path, check=True,
+        capture_output=True, text=True,
+    ).stdout.strip()
+    (tmp_path / "src/copied.py").write_text(source)
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "copy across directories"], cwd=tmp_path, check=True)
+
+    assert _git_path_is_added(str(tmp_path), base, "src/copied.py") is False
+
+
+@pytest.mark.parametrize(
+    "side_effect",
+    [
+        subprocess.CompletedProcess([], 128, stdout=b"A\0src/new.py\0", stderr=b"bad"),
+        subprocess.CompletedProcess([], 0, stdout=b"", stderr=b"rename limit reached"),
+        subprocess.TimeoutExpired([], 10),
+        OSError("git unavailable"),
+    ],
+)
+def test_q22_added_path_git_failure_is_unprovable(tmp_path, side_effect):
+    kwargs = (
+        {"return_value": side_effect}
+        if isinstance(side_effect, subprocess.CompletedProcess)
+        else {"side_effect": side_effect}
+    )
+    with patch("fettle.mutation_test.subprocess.run", **kwargs):
+        result = _git_path_is_added(str(tmp_path), "a" * 40, "src/new.py")
+
+    assert result is None
+
+
+def test_q22_dirty_worktree_head_mismatch_widens_file(tmp_path):
+    base = _q22_scope_repository(tmp_path, "def value():\n    return 1\n")
+    _q22_commit_head(tmp_path, "def value():\n    return 2\n")
+    (tmp_path / "src/app.py").write_text("def value():\n    return 3\n")
+
+    result = _select_changed_mutation_scope(str(tmp_path), base, ["src/app.py"])
+
+    assert result["files"][0]["mode"] == "whole_file_fallback"
+    assert result["files"][0]["fallback_reason"] == "head_worktree_mismatch"
+
+
+def test_q22_replacement_object_cannot_validate_different_worktree_blob(tmp_path):
+    base = _q22_scope_repository(tmp_path, "def old():\n    return 1\n")
+    (tmp_path / "src/new.py").write_text("def unique():\n    return 9\n")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "add unique file"], cwd=tmp_path, check=True)
+    new_blob = subprocess.run(
+        ["git", "rev-parse", "HEAD:src/new.py"], cwd=tmp_path, check=True,
+        capture_output=True, text=True,
+    ).stdout.strip()
+    old_blob = subprocess.run(
+        ["git", "rev-parse", "HEAD:src/app.py"], cwd=tmp_path, check=True,
+        capture_output=True, text=True,
+    ).stdout.strip()
+    subprocess.run(["git", "replace", new_blob, old_blob], cwd=tmp_path, check=True)
+    (tmp_path / "src/new.py").unlink()
+    subprocess.run(["git", "checkout", "--", "src/new.py"], cwd=tmp_path, check=True)
+
+    result = _select_changed_mutation_scope(str(tmp_path), base, ["src/new.py"])
+
+    assert result["files"][0]["mode"] == "whole_file_fallback"
+    assert result["files"][0]["fallback_reason"] == "head_worktree_mismatch"
+
+
+def test_q22_replacement_selects_only_uniquely_paired_definition(tmp_path):
+    base = _q22_scope_repository(
+        tmp_path,
+        "VALUE = 1\n\ndef changed():\n    return 1\n\ndef untouched():\n    return 2\n",
+    )
+    _q22_commit_head(
+        tmp_path,
+        "VALUE = 1\n\ndef changed():\n    return 3\n\ndef untouched():\n    return 2\n",
+    )
+
+    result = _select_changed_mutation_scope(str(tmp_path), base, ["src/app.py"])
+
+    assert result == {
+        "status": "completed",
+        "files": [{
+            "file": "src/app.py",
+            "mode": "changed_definitions",
+            "ranges": [{"file": "src/app.py", "start": 3, "end": 4}],
+            "import_time_ranges": [],
+            "fallback_reason": None,
+        }],
+        "deleted": [],
+    }
+
+
+def test_q22_deletion_only_hunk_widens_affected_file(tmp_path):
+    base = _q22_scope_repository(
+        tmp_path,
+        "def changed():\n    marker = 1\n    return 1\n\ndef untouched():\n    return 2\n",
+    )
+    _q22_commit_head(
+        tmp_path,
+        "def changed():\n    return 1\n\ndef untouched():\n    return 2\n",
+    )
+
+    result = _select_changed_mutation_scope(str(tmp_path), base, ["src/app.py"])
+
+    assert result["files"] == [{
+        "file": "src/app.py",
+        "mode": "whole_file_fallback",
+        "ranges": [{"file": "src/app.py", "start": 1, "end": 5}],
+        "import_time_ranges": [{"file": "src/app.py", "start": 1, "end": 5}],
+        "fallback_reason": "deletion_only_hunk",
+    }]
+
+
+def test_q22_definition_rename_widens_affected_file(tmp_path):
+    base = _q22_scope_repository(
+        tmp_path,
+        "def before():\n    return 1\n\ndef untouched():\n    return 2\n",
+    )
+    _q22_commit_head(
+        tmp_path,
+        "def after():\n    return 1\n\ndef untouched():\n    return 2\n",
+    )
+
+    result = _select_changed_mutation_scope(str(tmp_path), base, ["src/app.py"])
+
+    assert result["files"][0]["mode"] == "whole_file_fallback"
+    assert result["files"][0]["fallback_reason"] == "unmatched_definition"
+    assert result["files"][0]["ranges"] == [
+        {"file": "src/app.py", "start": 1, "end": 5},
+    ]
+
+
+def test_q22_unparseable_head_widens_instead_of_omitting_scope(tmp_path):
+    base = _q22_scope_repository(tmp_path, "def changed():\n    return 1\n")
+    _q22_commit_head(tmp_path, "def changed(:\n    return 2\n")
+
+    result = _select_changed_mutation_scope(str(tmp_path), base, ["src/app.py"])
+
+    assert result["files"][0]["mode"] == "whole_file_fallback"
+    assert result["files"][0]["fallback_reason"] == "unparseable_head"
+    assert result["files"][0]["ranges"] == [
+        {"file": "src/app.py", "start": 1, "end": 2},
+    ]
+
+
+def test_q22_symlinked_head_never_reads_outside_repository(tmp_path):
+    base = _q22_scope_repository(tmp_path, "def changed():\n    return 1\n")
+    outside = tmp_path.parent / f"{tmp_path.name}-outside.py"
+    outside.write_text("def secret():\n    return 'outside'\n")
+    (tmp_path / "src/app.py").unlink()
+    (tmp_path / "src/app.py").symlink_to(outside)
+
+    result = _select_changed_mutation_scope(str(tmp_path), base, ["src/app.py"])
+
+    assert result["status"] == "unknown"
+    assert result["passed"] is False
+    assert result["message"] == "Changed mutation path is unsafe: src/app.py"
+
+
+def test_q22_path_escape_is_recorded_without_reading_target(tmp_path):
+    base = _q22_scope_repository(tmp_path, "def changed():\n    return 1\n")
+
+    result = _select_changed_mutation_scope(str(tmp_path), base, ["../outside.py"])
+
+    assert result["status"] == "unknown"
+    assert result["passed"] is False
+    assert result["message"] == "Changed mutation path is unsafe: ../outside.py"
+
+
+def test_q22_nested_definition_inside_control_flow_selects_innermost_range(tmp_path):
+    base = _q22_scope_repository(
+        tmp_path,
+        "def outer():\n"
+        "    if enabled:\n"
+        "        async def inner():\n"
+        "            return 1\n"
+        "        return inner\n"
+        "    return None\n",
+    )
+    _q22_commit_head(
+        tmp_path,
+        "def outer():\n"
+        "    if enabled:\n"
+        "        async def inner():\n"
+        "            return 2\n"
+        "        return inner\n"
+        "    return None\n",
+    )
+
+    result = _select_changed_mutation_scope(str(tmp_path), base, ["src/app.py"])
+
+    assert result["files"][0]["ranges"] == [
+        {"file": "src/app.py", "start": 3, "end": 4},
+    ]
+
+
+def test_q22_decorator_only_replacement_includes_stacked_decorators(tmp_path):
+    base = _q22_scope_repository(
+        tmp_path,
+        "@first\n@second(flag=False)\ndef changed():\n    return 1\n",
+    )
+    _q22_commit_head(
+        tmp_path,
+        "@first\n@second(flag=True)\ndef changed():\n    return 1\n",
+    )
+
+    result = _select_changed_mutation_scope(str(tmp_path), base, ["src/app.py"])
+
+    assert result["files"][0]["ranges"] == [
+        {"file": "src/app.py", "start": 1, "end": 4},
+    ]
+    assert result["files"][0]["import_time_ranges"] == [
+        {"file": "src/app.py", "start": 1, "end": 4},
+    ]
+
+
+def test_q22_multiline_default_replacement_is_import_time_scope(tmp_path):
+    base = _q22_scope_repository(
+        tmp_path,
+        "def changed(\n    value=(1 + 2),\n):\n    return value\n",
+    )
+    _q22_commit_head(
+        tmp_path,
+        "def changed(\n    value=(1 + 3),\n):\n    return value\n",
+    )
+
+    result = _select_changed_mutation_scope(str(tmp_path), base, ["src/app.py"])
+
+    assert result["files"][0]["ranges"] == [
+        {"file": "src/app.py", "start": 1, "end": 4},
+    ]
+    assert result["files"][0]["import_time_ranges"] == [
+        {"file": "src/app.py", "start": 1, "end": 4},
+    ]
+
+
+def test_q22_module_replacement_selects_only_added_physical_line(tmp_path):
+    base = _q22_scope_repository(
+        tmp_path,
+        "VALUE = (\n    1 +\n    2\n)\n\ndef untouched():\n    return 3\n",
+    )
+    _q22_commit_head(
+        tmp_path,
+        "VALUE = (\n    1 +\n    4\n)\n\ndef untouched():\n    return 3\n",
+    )
+
+    result = _select_changed_mutation_scope(str(tmp_path), base, ["src/app.py"])
+
+    assert result["files"][0]["ranges"] == [
+        {"file": "src/app.py", "start": 3, "end": 3},
+    ]
+    assert result["files"][0]["import_time_ranges"] == [
+        {"file": "src/app.py", "start": 3, "end": 3},
+    ]
+
+
+def test_q22_added_definition_selects_complete_definition(tmp_path):
+    base = _q22_scope_repository(tmp_path, "VALUE = 1\n")
+    _q22_commit_head(
+        tmp_path,
+        "VALUE = 1\n\n@decorate\ndef added():\n    return 2\n",
+    )
+
+    result = _select_changed_mutation_scope(str(tmp_path), base, ["src/app.py"])
+
+    assert result["files"][0]["ranges"] == [
+        {"file": "src/app.py", "start": 3, "end": 5},
+    ]
+    assert result["files"][0]["import_time_ranges"] == [
+        {"file": "src/app.py", "start": 3, "end": 5},
+    ]
+
+
 def test_changed_selection_records_root_pyproject_rename(tmp_path):
     diff = "R100\tpyproject.toml\tpyproject.old.toml\n"
     with patch("fettle.mutation_test.subprocess.run", side_effect=[_proc(out="abc\n"), _proc(out=diff)]):
@@ -2338,7 +2816,7 @@ def test_synthetic_version_pair_is_the_only_python_zero_scope(tmp_path):
     assert changed == ["fettle/__init__.py"]
 
 
-def test_synthetic_code_change_shard_count_is_unchanged_by_version_classifier(tmp_path):
+def test_synthetic_code_change_job_count_uses_selected_line_budget(tmp_path):
     base = _version_scope_repository(tmp_path)
     (tmp_path / "fettle/product.py").write_text("\n".join(["VALUE = 2"] * 255) + "\n")
     _commit_fixture_head(tmp_path, "code change")
@@ -2351,7 +2829,11 @@ def test_synthetic_code_change_shard_count_is_unchanged_by_version_classifier(tm
         str(tmp_path), config, tmp_path / "code-manifests", base,
     )
 
-    assert len(paths) == 3
+    assert len(paths) == 255
+    assert all(
+        sum(item["end"] - item["start"] + 1 for item in load_partition_manifest(path)["ranges"]) == 1
+        for path in paths
+    )
     assert changed == ["fettle/product.py"]
 
 
@@ -2385,7 +2867,7 @@ def test_synthetic_module_only_literal_version_change_keeps_full_scope(tmp_path)
         str(tmp_path), config, tmp_path / "module-only-manifests", base,
     )
 
-    assert len(paths) == 256
+    assert len(paths) == 1
     assert changed == ["fettle/__init__.py"]
 
 
@@ -2481,6 +2963,7 @@ def test_changed_manifests_keep_configured_topology_for_content_reuse(tmp_path, 
     (tmp_path / "tests/test_a.py").write_text("import src.a\n")
     (tmp_path / "tests/test_b.py").write_text("import src.b\n")
     monkeypatch.setattr("fettle.mutation_test._revision", lambda root: "a" * 40)
+    monkeypatch.setattr("fettle.mutation_test._git_commit_oid", lambda *args: "a" * 40)
     monkeypatch.setattr("fettle.mutation_test._get_changed_py_files", lambda *args: {
         "status": "completed", "merge_base": "b" * 40,
         "files": ["src/a.py", "src/b.py"], "deleted": [],
@@ -2500,6 +2983,613 @@ def test_changed_manifests_keep_configured_topology_for_content_reuse(tmp_path, 
     assert sum(item["end"] - item["start"] + 1 for manifest in manifests for item in manifest["ranges"]) == 15
 
 
+def test_q22_changed_manifests_use_selected_ranges_and_keep_schema(tmp_path):
+    base = _q22_scope_repository(
+        tmp_path,
+        "def changed():\n    return 1\n\ndef untouched():\n    return 2\n",
+    )
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/test_app.py").write_text("import src.app\n")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "add mapped test"], cwd=tmp_path, check=True)
+    base = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=tmp_path, check=True,
+        capture_output=True, text=True,
+    ).stdout.strip()
+    _q22_commit_head(
+        tmp_path,
+        "def changed():\n    return 3\n\ndef untouched():\n    return 2\n",
+    )
+    output = tmp_path / "manifests"
+
+    paths, changed = write_changed_partition_manifests(
+        str(tmp_path),
+        {
+            "paths": ["src/"],
+            "exclude": [],
+            "advisory_exclude": [],
+            "default_chunk_lines": 60,
+            "full_shards": 1,
+        },
+        output,
+        base,
+    )
+
+    assert changed == ["src/app.py"]
+    assert len(paths) == 1
+    manifest = load_partition_manifest(paths[0])
+    assert set(manifest) == {
+        "schema_version", "revision", "shard_index", "shard_count", "files", "ranges", "digest",
+    }
+    assert manifest["ranges"] == [{"file": "src/app.py", "start": 1, "end": 2}]
+    assert manifest["files"] == ["src/app.py"]
+
+
+def test_q22_changed_manifests_pack_selected_lines_to_configured_per_file_budget(tmp_path):
+    base = _q22_scope_repository(
+        tmp_path,
+        "def first():\n    return 1\n\ndef second():\n    return 2\n",
+    )
+    _q22_commit_head(
+        tmp_path,
+        "def first():\n    return 3\n\ndef second():\n    return 4\n",
+    )
+
+    paths, _ = write_changed_partition_manifests(
+        str(tmp_path),
+        {
+            "paths": ["src/"], "exclude": [], "advisory_exclude": [],
+            "default_chunk_lines": 3, "full_shards": 256,
+        },
+        tmp_path / "manifests", base,
+    )
+    manifests = [load_partition_manifest(path) for path in paths]
+
+    assert len(manifests) == 2
+    assert [manifest["shard_index"] for manifest in manifests] == [0, 1]
+    assert {manifest["shard_count"] for manifest in manifests} == {2}
+    assert [
+        sum(item["end"] - item["start"] + 1 for item in manifest["ranges"])
+        for manifest in manifests
+    ] == [3, 1]
+    assert [item for manifest in manifests for item in manifest["ranges"]] == [
+        {"file": "src/app.py", "start": 1, "end": 2},
+        {"file": "src/app.py", "start": 4, "end": 4},
+        {"file": "src/app.py", "start": 5, "end": 5},
+    ]
+
+
+@pytest.mark.parametrize(("line_count", "expected_count"), [(256, 256), (257, 257), (512, 512)])
+def test_q22_selected_manifest_capacity_includes_two_bounded_matrices(
+    tmp_path, line_count, expected_count,
+):
+    base = _version_scope_repository(tmp_path)
+    source = "\n".join(f"VALUE_{index} = {index}" for index in range(line_count)) + "\n"
+    (tmp_path / "fettle/product.py").write_text(source)
+    _commit_fixture_head(tmp_path, "large selected scope")
+    output = tmp_path / "manifests"
+
+    paths, _changed = write_changed_partition_manifests(
+        str(tmp_path),
+        {"paths": ["fettle/"], "exclude": [], "default_chunk_lines": 1, "full_shards": 256},
+        output,
+        base,
+    )
+
+    assert len(paths) == expected_count
+    assert [load_partition_manifest(path)["shard_index"] for path in paths] == list(
+        range(expected_count)
+    )
+
+
+def test_q22_selected_manifest_capacity_fails_before_writing_job_513(tmp_path):
+    base = _version_scope_repository(tmp_path)
+    source = "\n".join(f"VALUE_{index} = {index}" for index in range(513)) + "\n"
+    (tmp_path / "fettle/product.py").write_text(source)
+    _commit_fixture_head(tmp_path, "over capacity selected scope")
+    output = tmp_path / "manifests"
+
+    with pytest.raises(
+        ValueError,
+        match="Q22 selected scope requires 513 jobs; maximum bounded capacity is 512",
+    ):
+        write_changed_partition_manifests(
+            str(tmp_path),
+            {"paths": ["fettle/"], "exclude": [], "default_chunk_lines": 1, "full_shards": 256},
+            output,
+            base,
+        )
+
+    assert not output.exists()
+
+
+def test_q22_changed_manifests_write_digest_bound_scope_record(tmp_path):
+    base = _q22_scope_repository(
+        tmp_path,
+        "VALUE = 1\n\ndef changed():\n    return 1\n",
+    )
+    _q22_commit_head(
+        tmp_path,
+        "VALUE = 2\n\ndef changed():\n    return 3\n",
+    )
+    output = tmp_path / "manifests"
+    config = {
+        "paths": ["src/"],
+        "exclude": [],
+        "advisory_exclude": [],
+        "default_chunk_lines": 60,
+        "full_shards": 2,
+        "test_mappings": {},
+    }
+
+    paths, changed = write_changed_partition_manifests(
+        str(tmp_path), config, output, base,
+    )
+
+    scope = json.loads((output / "mutation-pr-scope.json").read_text())
+    manifests = [load_partition_manifest(path) for path in paths]
+    assert changed == ["src/app.py"]
+    assert scope["schema_version"] == "1"
+    assert scope["kind"] == "mutation_pr_scope"
+    assert scope["base"] == base
+    assert scope["head"] == subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=tmp_path, check=True,
+        capture_output=True, text=True,
+    ).stdout.strip()
+    assert scope["merge_base"] == base
+    assert scope["manifest_digests"] == [item["digest"] for item in manifests]
+    assert scope["files"] == [{
+        "file": "src/app.py",
+        "mode": "changed_definitions",
+        "ranges": [
+            {"file": "src/app.py", "start": 1, "end": 1},
+            {"file": "src/app.py", "start": 3, "end": 4},
+        ],
+        "import_time_ranges": [{"file": "src/app.py", "start": 1, "end": 1}],
+        "fallback_reason": None,
+    }]
+    assert scope["deleted"] == []
+    assert set(scope["source_digests"]["src/app.py"]) == {"base", "head"}
+    assert len(scope["diff_digest"]) == 64
+    assert len(scope["policy_digest"]) == 64
+    assert scope["digest"] == _canonical_digest({
+        key: value for key, value in scope.items() if key != "digest"
+    })
+
+
+def test_q22_scope_rejects_valid_manifest_from_another_scope(tmp_path):
+    base = _q22_scope_repository(
+        tmp_path,
+        "def first():\n    return 1\n\ndef second():\n    return 2\n",
+    )
+    _q22_commit_head(
+        tmp_path,
+        "def first():\n    return 3\n\ndef second():\n    return 2\n",
+    )
+    first_output = tmp_path / "first"
+    first_paths, _ = write_changed_partition_manifests(
+        str(tmp_path), {"paths": ["src/"], "exclude": [], "full_shards": 1},
+        first_output, base,
+    )
+    first_scope = first_output / "mutation-pr-scope.json"
+
+    (tmp_path / "src/app.py").write_text(
+        "def first():\n    return 1\n\ndef second():\n    return 4\n",
+    )
+    subprocess.run(["git", "commit", "-qam", "other head"], cwd=tmp_path, check=True)
+    second_output = tmp_path / "second"
+    second_paths, _ = write_changed_partition_manifests(
+        str(tmp_path), {"paths": ["src/"], "exclude": [], "full_shards": 1},
+        second_output, base,
+    )
+
+    with pytest.raises(ValueError, match="manifest digests do not match"):
+        load_mutation_pr_scope(
+            first_scope, [load_partition_manifest(second_paths[0])], root=str(tmp_path),
+        )
+
+    assert load_mutation_pr_scope(
+        first_scope, [load_partition_manifest(first_paths[0])], root=str(tmp_path),
+    )["kind"] == "mutation_pr_scope"
+
+
+@pytest.mark.parametrize(
+    ("ranges", "message"),
+    [
+        (
+            [
+                {"file": "src/app.py", "start": 1, "end": 2},
+                {"file": "src/app.py", "start": 2, "end": 2},
+            ],
+            "overlap",
+        ),
+        ([{"file": "src/app.py", "start": 0, "end": 2}], "invalid bounds"),
+        ([{"file": "src/app.py", "start": 1, "end": 99}], "outside head source"),
+    ],
+)
+def test_q22_scope_rejects_overlapping_or_out_of_bounds_ranges(tmp_path, ranges, message):
+    base = _q22_scope_repository(tmp_path, "def changed():\n    return 1\n")
+    _q22_commit_head(tmp_path, "def changed():\n    return 2\n")
+    output = tmp_path / "manifests"
+    paths, _ = write_changed_partition_manifests(
+        str(tmp_path), {"paths": ["src/"], "exclude": [], "full_shards": 1},
+        output, base,
+    )
+    manifest = load_partition_manifest(paths[0])
+    manifest.update(ranges=ranges, files=["src/app.py"])
+    manifest["digest"] = _canonical_digest({
+        key: value for key, value in manifest.items() if key != "digest"
+    })
+    scope_path = output / "mutation-pr-scope.json"
+    scope = json.loads(scope_path.read_text())
+    scope["files"][0]["ranges"] = ranges
+    scope["manifest_digests"] = [manifest["digest"]]
+    scope["digest"] = _canonical_digest({
+        key: value for key, value in scope.items() if key != "digest"
+    })
+    scope_path.write_text(json.dumps(scope))
+
+    with pytest.raises(ValueError, match=message):
+        load_mutation_pr_scope(scope_path, [manifest], root=str(tmp_path))
+
+
+def test_q22_execution_requires_scope_for_selected_manifest(tmp_path, monkeypatch):
+    base = _q22_scope_repository(
+        tmp_path,
+        "def changed():\n    return 1\n\ndef untouched():\n    return 2\n",
+    )
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/test_app.py").write_text("import src.app\n")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "add mapped test"], cwd=tmp_path, check=True)
+    base = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=tmp_path, check=True,
+        capture_output=True, text=True,
+    ).stdout.strip()
+    _q22_commit_head(
+        tmp_path,
+        "def changed():\n    return 3\n\ndef untouched():\n    return 2\n",
+    )
+    output = tmp_path / "manifests"
+    paths, _ = write_changed_partition_manifests(
+        str(tmp_path), {"paths": ["src/"], "exclude": [], "full_shards": 1},
+        output, base,
+    )
+    monkeypatch.setattr("fettle.mutation_test._has_mutmut", lambda: True)
+
+    result = run_mutation_test(str(tmp_path), {
+        "paths": ["src/"], "exclude": [], "full_shards": 1,
+        "manifest": str(paths[0]),
+    })
+
+    assert result["status"] == "unknown"
+    assert result["message"] == "Q22 mutation partition manifest requires a valid scope record"
+
+
+def test_q22_deletion_fallback_writes_whole_scope_record(tmp_path):
+    base = _q22_scope_repository(
+        tmp_path,
+        "def changed():\n    marker = 1\n    return 1\n\ndef untouched():\n    return 2\n",
+    )
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/test_app.py").write_text("import src.app\n")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "add mapped test"], cwd=tmp_path, check=True)
+    base = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=tmp_path, check=True,
+        capture_output=True, text=True,
+    ).stdout.strip()
+    _q22_commit_head(
+        tmp_path,
+        "def changed():\n    return 1\n\ndef untouched():\n    return 2\n",
+    )
+    output = tmp_path / "manifests"
+
+    paths, _ = write_changed_partition_manifests(
+        str(tmp_path), {"paths": ["src/"], "exclude": [], "full_shards": 2},
+        output, base,
+    )
+
+    manifests = [load_partition_manifest(path) for path in paths]
+    scope = load_mutation_pr_scope(
+        output / "mutation-pr-scope.json", manifests, root=str(tmp_path),
+    )
+    assert scope["files"] == [{
+        "file": "src/app.py",
+        "mode": "whole_file_fallback",
+        "ranges": [{"file": "src/app.py", "start": 1, "end": 5}],
+        "import_time_ranges": [{"file": "src/app.py", "start": 1, "end": 5}],
+        "fallback_reason": "deletion_only_hunk",
+    }]
+
+
+def _q22_test_mapping_repository(tmp_path: Path) -> str:
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(
+        ["git", "config", "user.email", "test@example.invalid"],
+        cwd=tmp_path, check=True,
+    )
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=tmp_path, check=True)
+    (tmp_path / "src").mkdir()
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "src/a.py").write_text("def value():\n    return 1\n")
+    (tmp_path / "src/b.py").write_text("def value():\n    return 2\n")
+    (tmp_path / "tests/test_owner.py").write_text("from src.a import value\n")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "base"], cwd=tmp_path, check=True)
+    return subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=tmp_path, check=True,
+        capture_output=True, text=True,
+    ).stdout.strip()
+
+
+def test_q22_import_only_test_change_keeps_old_and_new_mapped_files(tmp_path):
+    base = _q22_test_mapping_repository(tmp_path)
+    (tmp_path / "tests/test_owner.py").write_text("from src.b import value\n")
+    subprocess.run(["git", "commit", "-qam", "remap test"], cwd=tmp_path, check=True)
+    output = tmp_path / "manifests"
+
+    paths, changed = write_changed_partition_manifests(
+        str(tmp_path), {"paths": ["src/"], "exclude": [], "full_shards": 2},
+        output, base,
+    )
+
+    manifests = [load_partition_manifest(path) for path in paths]
+    scope = load_mutation_pr_scope(
+        output / "mutation-pr-scope.json", manifests, root=str(tmp_path),
+    )
+    assert changed == ["src/a.py", "src/b.py"]
+    assert {entry["file"] for entry in scope["files"]} == {"src/a.py", "src/b.py"}
+    assert {entry["mode"] for entry in scope["files"]} == {"mapped_test_whole_file"}
+
+
+def test_q22_purely_added_test_keeps_head_mapped_file_scope(tmp_path):
+    base = _q22_test_mapping_repository(tmp_path)
+    (tmp_path / "tests/test_added.py").write_text(
+        "from src.b import value\n\ndef test_added():\n    assert value() == 2\n",
+    )
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "add test"], cwd=tmp_path, check=True)
+
+    paths, changed = write_changed_partition_manifests(
+        str(tmp_path), {"paths": ["src/"], "exclude": [], "full_shards": 256},
+        tmp_path / "manifests", base,
+    )
+
+    assert changed == ["src/b.py"]
+    assert len(paths) == 1
+    assert load_partition_manifest(paths[0])["files"] == ["src/b.py"]
+
+
+def test_q22_deleted_test_keeps_base_mapped_file_scope(tmp_path):
+    base = _q22_test_mapping_repository(tmp_path)
+    (tmp_path / "tests/test_owner.py").unlink()
+    subprocess.run(["git", "commit", "-qam", "delete test"], cwd=tmp_path, check=True)
+
+    paths, changed = write_changed_partition_manifests(
+        str(tmp_path), {"paths": ["src/"], "exclude": [], "full_shards": 256},
+        tmp_path / "manifests", base,
+    )
+
+    assert changed == ["src/a.py"]
+    assert len(paths) == 1
+    assert load_partition_manifest(paths[0])["files"] == ["src/a.py"]
+
+
+def test_q22_added_assertion_to_existing_test_widens_mapped_file(tmp_path):
+    base = _q22_test_mapping_repository(tmp_path)
+    (tmp_path / "tests/test_owner.py").write_text(
+        "from src.a import value\n\ndef test_value():\n    value()\n",
+    )
+    subprocess.run(["git", "commit", "-qam", "add existing test"], cwd=tmp_path, check=True)
+    base = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=tmp_path, check=True,
+        capture_output=True, text=True,
+    ).stdout.strip()
+    (tmp_path / "tests/test_owner.py").write_text(
+        "from src.a import value\n\ndef test_value():\n    assert value() == 1\n",
+    )
+    subprocess.run(["git", "commit", "-qam", "add assertion to existing test"], cwd=tmp_path, check=True)
+
+    paths, changed = write_changed_partition_manifests(
+        str(tmp_path), {"paths": ["src/"], "exclude": [], "full_shards": 256},
+        tmp_path / "manifests", base,
+    )
+
+    assert changed == ["src/a.py"]
+    assert len(paths) == 1
+    assert load_partition_manifest(paths[0])["files"] == ["src/a.py"]
+
+
+def test_q22_unparseable_changed_test_uses_configured_scope(tmp_path):
+    base = _q22_test_mapping_repository(tmp_path)
+    (tmp_path / "tests/test_owner.py").write_text("from src.a import (\n")
+    subprocess.run(["git", "commit", "-qam", "break test"], cwd=tmp_path, check=True)
+    output = tmp_path / "manifests"
+
+    paths, changed = write_changed_partition_manifests(
+        str(tmp_path), {"paths": ["src/"], "exclude": [], "full_shards": 2},
+        output, base,
+    )
+
+    assert len(paths) == 2
+    assert changed == []
+    assert {
+        file for path in paths for file in load_partition_manifest(path)["files"]
+    } == {"src/a.py", "src/b.py"}
+
+
+def test_q22_removed_mapping_keeps_base_mapped_file_scope(tmp_path):
+    base = _q22_test_mapping_repository(tmp_path)
+    (tmp_path / "tests/test_owner.py").write_text("def test_value():\n    assert True\n")
+    subprocess.run(["git", "commit", "-qam", "remove mapping"], cwd=tmp_path, check=True)
+
+    paths, changed = write_changed_partition_manifests(
+        str(tmp_path), {"paths": ["src/"], "exclude": [], "full_shards": 2},
+        tmp_path / "manifests", base,
+    )
+
+    assert len(paths) == 1
+    assert changed == ["src/a.py"]
+    assert load_partition_manifest(paths[0])["files"] == ["src/a.py"]
+
+
+def test_q22_test_unmapped_on_both_sides_uses_configured_scope(tmp_path):
+    base = _q22_test_mapping_repository(tmp_path)
+    (tmp_path / "tests/test_owner.py").write_text("def test_value():\n    assert True\n")
+    subprocess.run(["git", "commit", "-qam", "unmap test"], cwd=tmp_path, check=True)
+    base = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=tmp_path, check=True,
+        capture_output=True, text=True,
+    ).stdout.strip()
+    (tmp_path / "tests/test_owner.py").write_text("def test_value():\n    assert 1 == 1\n")
+    subprocess.run(["git", "commit", "-qam", "change unmapped test"], cwd=tmp_path, check=True)
+
+    paths, changed = write_changed_partition_manifests(
+        str(tmp_path), {"paths": ["src/"], "exclude": [], "full_shards": 2},
+        tmp_path / "manifests", base,
+    )
+
+    assert len(paths) == 2
+    assert changed == []
+
+
+def test_q22_uncertain_test_mapping_rejects_empty_configured_scope(tmp_path):
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "config", "user.email", "test@example.invalid"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=tmp_path, check=True)
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/test_owner.py").write_text("def test_value():\n    assert True\n")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "base"], cwd=tmp_path, check=True)
+    base = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=tmp_path, check=True,
+        capture_output=True, text=True,
+    ).stdout.strip()
+    (tmp_path / "tests/test_owner.py").write_text("def test_value():\n    assert 1 == 1\n")
+    subprocess.run(["git", "commit", "-qam", "change test"], cwd=tmp_path, check=True)
+
+    with pytest.raises(ValueError, match="configured mutation scope is empty"):
+        write_changed_partition_manifests(
+            str(tmp_path), {"paths": ["src/"], "exclude": [], "full_shards": 2},
+            tmp_path / "manifests", base,
+        )
+
+
+def test_q22_shared_test_support_uses_configured_scope(tmp_path):
+    base = _q22_test_mapping_repository(tmp_path)
+    (tmp_path / "tests/conftest.py").write_text("VALUE = 1\n")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "add shared support"], cwd=tmp_path, check=True)
+    output = tmp_path / "manifests"
+
+    paths, changed = write_changed_partition_manifests(
+        str(tmp_path), {"paths": ["src/"], "exclude": [], "full_shards": 2},
+        output, base,
+    )
+
+    assert len(paths) == 2
+    assert changed == []
+    assert not (output / "mutation-pr-notes.json").exists()
+
+
+def test_q22_malformed_base_test_uses_configured_scope(tmp_path):
+    base = _q22_test_mapping_repository(tmp_path)
+    (tmp_path / "tests/test_owner.py").write_text("from src.a import (\n")
+    subprocess.run(["git", "commit", "-qam", "malformed base"], cwd=tmp_path, check=True)
+    base = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=tmp_path, check=True,
+        capture_output=True, text=True,
+    ).stdout.strip()
+    (tmp_path / "tests/test_owner.py").write_text("from src.b import value\n")
+    subprocess.run(["git", "commit", "-qam", "repair and remap"], cwd=tmp_path, check=True)
+
+    paths, changed = write_changed_partition_manifests(
+        str(tmp_path), {"paths": ["src/"], "exclude": [], "full_shards": 2},
+        tmp_path / "manifests", base,
+    )
+
+    assert len(paths) == 2
+    assert changed == []
+
+
+def test_q22_renamed_test_keeps_base_and_head_mapped_files(tmp_path):
+    base = _q22_test_mapping_repository(tmp_path)
+    subprocess.run(
+        ["git", "mv", "tests/test_owner.py", "tests/test_renamed.py"],
+        cwd=tmp_path, check=True,
+    )
+    (tmp_path / "tests/test_renamed.py").write_text("from src.b import value\n")
+    subprocess.run(["git", "commit", "-qam", "rename and remap"], cwd=tmp_path, check=True)
+
+    paths, changed = write_changed_partition_manifests(
+        str(tmp_path), {"paths": ["src/"], "exclude": [], "full_shards": 2},
+        tmp_path / "manifests", base,
+    )
+
+    manifests = [load_partition_manifest(path) for path in paths]
+    scope = load_mutation_pr_scope(
+        tmp_path / "manifests/mutation-pr-scope.json", manifests, root=str(tmp_path),
+    )
+    assert changed == ["src/a.py", "src/b.py"]
+    assert {entry["file"] for entry in scope["files"]} == {"src/a.py", "src/b.py"}
+
+
+def test_q22_mapping_configuration_change_uses_main_equivalent_scope(tmp_path):
+    base = _q22_test_mapping_repository(tmp_path)
+    (tmp_path / ".fettle.toml").write_text("[mutation]\npaths = [\"src/\"]\n")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "change mapping policy"], cwd=tmp_path, check=True)
+    output = tmp_path / "manifests"
+
+    paths, changed = write_changed_partition_manifests(
+        str(tmp_path), {"paths": ["src/"], "exclude": [], "full_shards": 2},
+        output, base,
+    )
+
+    assert changed == []
+    assert len(paths) == 2
+    assert {
+        file for path in paths for file in load_partition_manifest(path)["files"]
+    } == {"src/a.py", "src/b.py"}
+
+
+def test_q22_production_and_import_only_test_change_keeps_mapped_files_whole(tmp_path):
+    base = _q22_test_mapping_repository(tmp_path)
+    (tmp_path / "src/c.py").write_text(
+        "def changed():\n    return 1\n\ndef untouched():\n    return 2\n",
+    )
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "add independent source"], cwd=tmp_path, check=True)
+    base = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=tmp_path, check=True,
+        capture_output=True, text=True,
+    ).stdout.strip()
+    (tmp_path / "src/c.py").write_text(
+        "def changed():\n    return 3\n\ndef untouched():\n    return 2\n",
+    )
+    (tmp_path / "tests/test_owner.py").write_text("from src.b import value\n")
+    subprocess.run(["git", "commit", "-qam", "source and test"], cwd=tmp_path, check=True)
+    output = tmp_path / "manifests"
+
+    paths, changed = write_changed_partition_manifests(
+        str(tmp_path), {"paths": ["src/"], "exclude": [], "full_shards": 2},
+        output, base,
+    )
+
+    manifests = [load_partition_manifest(path) for path in paths]
+    scope = load_mutation_pr_scope(
+        output / "mutation-pr-scope.json", manifests, root=str(tmp_path),
+    )
+    by_file = {entry["file"]: entry for entry in scope["files"]}
+    assert changed == ["src/a.py", "src/b.py", "src/c.py"]
+    assert set(by_file) == {"src/a.py", "src/b.py", "src/c.py"}
+    assert by_file["src/a.py"]["mode"] == "mapped_test_whole_file"
+    assert by_file["src/b.py"]["mode"] == "mapped_test_whole_file"
+    assert by_file["src/c.py"]["mode"] == "changed_definitions"
+    assert by_file["src/c.py"]["ranges"] == [
+        {"file": "src/c.py", "start": 1, "end": 2},
+    ]
 _PINNED_MUTATION_TOOLS = "mutmut==2.5.1 \\\npytest==9.1.1 \\\n"
 
 
@@ -2522,6 +3612,7 @@ def _advisory_scope_fixture(tmp_path):
 def test_changed_manifests_engine_only_change_uses_zero_scope(tmp_path, monkeypatch):
     config = _advisory_scope_fixture(tmp_path)
     monkeypatch.setattr("fettle.mutation_test._revision", lambda root: "a" * 40)
+    monkeypatch.setattr("fettle.mutation_test._git_commit_oid", lambda *args: "a" * 40)
     monkeypatch.setattr("fettle.mutation_test._get_changed_py_files", lambda *args: {
         "status": "completed", "merge_base": "b" * 40,
         "files": ["fettle/mutation_test.py", "fettle/staged_preflight.py"], "deleted": [],
@@ -2542,6 +3633,7 @@ def test_changed_manifests_consequential_or_unreadable_pyproject_uses_full_scope
     config = _advisory_scope_fixture(tmp_path)
     config["full_shards"] = 1
     monkeypatch.setattr("fettle.mutation_test._revision", lambda root: "a" * 40)
+    monkeypatch.setattr("fettle.mutation_test._git_commit_oid", lambda *args: "a" * 40)
     monkeypatch.setattr("fettle.mutation_test._get_changed_py_files", lambda *args: {
         "status": "completed", "merge_base": "b" * 40,
         "files": [], "deleted": [], "pyproject_changed": True,
@@ -2646,6 +3738,7 @@ def test_changed_manifests_mixed_change_omits_advisory_exclusions(tmp_path, monk
     config = _advisory_scope_fixture(tmp_path)
     config["full_shards"] = 1
     monkeypatch.setattr("fettle.mutation_test._revision", lambda root: "a" * 40)
+    monkeypatch.setattr("fettle.mutation_test._git_commit_oid", lambda *args: "a" * 40)
     monkeypatch.setattr("fettle.mutation_test._get_changed_py_files", lambda *args: {
         "status": "completed", "merge_base": "b" * 40,
         "files": ["fettle/mutation_test.py", "fettle/product.py"], "deleted": [],
@@ -2681,6 +3774,7 @@ def test_empty_advisory_exclude_preserves_changed_scope(tmp_path, monkeypatch):
     config = _advisory_scope_fixture(tmp_path)
     config["advisory_exclude"] = []
     monkeypatch.setattr("fettle.mutation_test._revision", lambda root: "a" * 40)
+    monkeypatch.setattr("fettle.mutation_test._git_commit_oid", lambda *args: "a" * 40)
     monkeypatch.setattr("fettle.mutation_test._get_changed_py_files", lambda *args: {
         "status": "completed", "merge_base": "b" * 40,
         "files": ["fettle/mutation_test.py"], "deleted": [],
@@ -2707,6 +3801,7 @@ def test_reduced_advisory_scope_flows_through_reuse_projection_selection_and_agg
         "test_mappings": {"fettle/product.py": ["tests/test_product.py"]},
     }
     monkeypatch.setattr("fettle.mutation_test._revision", lambda root: "b" * 40)
+    monkeypatch.setattr("fettle.mutation_test._git_commit_oid", lambda *args: "b" * 40)
     monkeypatch.setattr("fettle.mutation_test._get_changed_py_files", lambda *args: {
         "status": "completed", "merge_base": "a" * 40,
         "files": ["fettle/mutation_test.py", "fettle/product.py"], "deleted": [],
@@ -2869,7 +3964,7 @@ def test_advisory_aggregate_cli_requires_scope_without_qualification_inputs(
     assert main() == 2
     report = json.loads(capsys.readouterr().out)
     assert report["passed"] is False
-    assert "--aggregate-advisory requires --aggregate-scope" in report["message"]
+    assert "--aggregate-advisory requires --aggregate-scope and --aggregate-scope-record" in report["message"]
 
 
 def test_manifest_scope_supplies_complete_changed_file_set(tmp_path, monkeypatch, capsys):
@@ -4554,7 +5649,7 @@ def test_zero_mutants_is_unknown_not_perfect(tmp_path):
     assert result["passed"] is False
 
 
-def test_zero_mutant_line_shard_is_completed_for_aggregate_coverage(tmp_path):
+def test_zero_mutant_line_shard_is_not_applicable_for_score(tmp_path):
     engine = {
         "status": "completed", "engine_version": "2.5.1", "run_exit_code": 0, "results_exit_code": 0,
         "test_runner": _TEST_RUNNER, "tests_run": ["tests/test_app.py"],
@@ -4578,9 +5673,62 @@ def test_zero_mutant_line_shard_is_completed_for_aggregate_coverage(tmp_path):
             {"paths": ["src/"], "all": True, "shard_index": 0, "shard_count": 1},
         )
 
-    assert result["status"] == "completed"
+    assert result["status"] == "not_applicable"
+    assert result["message"] == "No mutants in range"
     assert result["score"] is None
     assert result["passed"] is True
+
+
+@pytest.mark.parametrize(
+    ("state", "expected_passed", "reason"),
+    [
+        ("timeout", True, "timeout outcome budget is uncalibrated (4 observed)"),
+        ("suspicious", True, "suspicious outcome budget is uncalibrated (4 observed)"),
+        ("untested", True, "untested budget exceeded: 4 > 0"),
+        ("skipped", False, "required skipped outcomes are incomplete: 4 observed"),
+    ],
+)
+def test_line_shard_with_only_undecided_mutants_is_completed(
+    tmp_path, state, expected_passed, reason,
+):
+    engine = {
+        "status": "completed", "engine_version": "2.5.1", "run_exit_code": 0,
+        "results_exit_code": 0, "test_runner": _TEST_RUNNER,
+        "tests_run": ["tests/test_app.py"],
+        "line_ranges": [{"file": "src/app.py", "start": 1, "end": 1}],
+        **{outcome: 4 if outcome == state else 0 for outcome in (
+            "killed", "survived", "timeout", "suspicious", "untested", "skipped",
+        )},
+        "non_killed": [], "survivors": [], "duration_ms": 1,
+    }
+    selection = {
+        "status": "completed", "merge_base": None,
+        "files": ["src/app.py"], "deleted": [],
+    }
+    with (
+        patch("fettle.mutation_test._has_mutmut", return_value=True),
+        patch("fettle.mutation_test._get_all_py_files", return_value=selection["files"]),
+        patch("fettle.mutation_test._shard_ranges", return_value=engine["line_ranges"]),
+        patch("fettle.mutation_test._mapped_tests", return_value={
+            "src/app.py": engine["tests_run"],
+        }),
+        patch("fettle.mutation_test._run_mutmut", return_value=engine),
+        patch("fettle.mutation_test._run", return_value=_proc(out="a" * 40)),
+        patch("pathlib.Path.read_bytes", return_value=b"source"),
+        patch("pathlib.Path.read_text", return_value="x = 1\n"),
+    ):
+        result = run_mutation_test(
+            str(tmp_path),
+            {"paths": ["src/"], "all": True, "shard_index": 0, "shard_count": 1},
+        )
+
+    assert result["status"] == "completed"
+    assert "message" not in result
+    assert result[state] == 4
+    assert result["score"] is None
+    assert result["passed"] is expected_passed
+    assert reason in result["reasons"]
+    assert "no decided mutants were reported" in result["reasons"]
 
 
 def test_no_files_is_distinct_from_missing_tool(tmp_path):
@@ -4804,13 +5952,15 @@ def _projection_ledger(manifests, durations=(100.0, 110.0, 120.0)):
                 "observations": [
                     {
                         "source_run_id": source["run_id"],
+                        "source_run_attempt": source["attempt"],
                         "revision": source["revision"],
                         "engine_seconds": duration + manifest["shard_index"],
                         "modules": [
                             {
                                 "file": manifest["files"][0],
-                                "engine_seconds": duration,
+                                "engine_seconds": duration + manifest["shard_index"],
                                 "mutants": 10,
+                                "line_count": 30,
                             }
                         ],
                     }
@@ -4839,7 +5989,7 @@ def test_advisory_projection_admits_only_selected_shards_with_target_runner_p95(
             "shard_index": 1,
             "module": "fettle/b.py",
             "p95_engine_seconds": 121.0,
-            "seconds_per_mutant": 12.0,
+            "seconds_per_mutant": 12.1,
             "source_run_id": "702",
             "observation_count": 3,
         }
@@ -4847,12 +5997,196 @@ def test_advisory_projection_admits_only_selected_shards_with_target_runner_p95(
     assert result["qualification_eligible"] is False
 
 
+@pytest.mark.parametrize("shard_count", [39, 252, 196, 7])
+def test_q22_selected_projection_admits_c6_topologies_with_checked_in_ledger(shard_count):
+    ledger = json.loads(
+        (Path(__file__).parents[1] / ".github/mutation-observed-ledger.json").read_text()
+    )
+    manifests = [
+        {
+            "shard_index": index,
+            "shard_count": shard_count,
+            "ranges": [{"file": "fettle/quality_scan.py", "start": index + 1, "end": index + 1}],
+        }
+        for index in range(shard_count)
+    ]
+
+    result = evaluate_advisory_projection(
+        manifests,
+        {"shard": list(range(shard_count))},
+        ledger,
+        engine_budget_seconds=21300,
+        partition_strategy="selected_ranges",
+    )
+
+    assert result["passed"] is True
+    assert result["dispatch_shards"] == list(range(shard_count))
+
+
+def test_checked_in_projection_ledger_line_counts_match_retained_manifest_ranges():
+    root = Path(__file__).parents[1]
+    ledger = json.loads((root / ".github/mutation-observed-ledger.json").read_text())
+    derivation = json.loads(
+        (root / "tests/fixtures/mutation_observed_ledger_derivation.json").read_text()
+    )
+    source_runs = {item["run_id"]: item for item in ledger["source_runs"]}
+    derived_runs = {item["run_id"]: item for item in derivation["source_runs"]}
+
+    assert set(derived_runs) == set(source_runs)
+    for run_id, source in source_runs.items():
+        derived = derived_runs[run_id]
+        assert {key: derived[key] for key in ("run_id", "attempt", "revision")} == source
+        manifest_source = [
+            {"shard_index": item["shard_index"], "ranges": item["ranges"]}
+            for item in derived["manifests"]
+        ]
+        assert _canonical_digest(manifest_source) == derived["manifest_set_sha256"]
+        manifests = {item["shard_index"]: item["ranges"] for item in manifest_source}
+        assert set(manifests) == set(range(ledger["shard_count"]))
+
+        observations = {
+            shard["shard_index"]: next(
+                item for item in shard["observations"] if item["source_run_id"] == run_id
+            )
+            for shard in ledger["shards"]
+        }
+        for shard_index, observation in observations.items():
+            assert observation["source_run_attempt"] == source["attempt"]
+            assert observation["revision"] == source["revision"]
+            ranges = manifests[shard_index]
+            for module in observation["modules"]:
+                selected_lines = [
+                    line
+                    for item in ranges if item["file"] == module["file"]
+                    for line in range(item["start"], item["end"] + 1)
+                ]
+                assert len(selected_lines) == len(set(selected_lines))
+                assert module["line_count"] == len(set(selected_lines))
+
+
+@pytest.mark.parametrize("file", ["fettle/new_module.py", "fettle/renamed_module.py"])
+def test_q22_selected_projection_uses_ledger_wide_rate_for_unseen_paths(file):
+    ledger = json.loads(
+        (Path(__file__).parents[1] / ".github/mutation-observed-ledger.json").read_text()
+    )
+    manifests = [{
+        "shard_index": 0,
+        "shard_count": 1,
+        "ranges": [{"file": file, "start": 1, "end": 10}],
+    }]
+
+    result = evaluate_advisory_projection(
+        manifests,
+        {"shard": [0]},
+        ledger,
+        engine_budget_seconds=21300,
+        partition_strategy="selected_ranges",
+    )
+
+    assert result["passed"] is True
+    assert result["projections"][0]["files"][0]["rate_source"] == "ledger_wide_fallback"
+    expected_rate = max(
+        module["engine_seconds"] / module["line_count"]
+        for shard in ledger["shards"]
+        for observation in shard["observations"]
+        for module in observation["modules"]
+    )
+    assert result["projections"][0]["files"][0]["seconds_per_line"] == round(
+        expected_rate, 6
+    )
+
+
+@pytest.mark.parametrize(("selected_lines", "passed"), [(100, True), (101, False)])
+def test_q22_selected_projection_applies_exact_85_percent_boundary(
+    selected_lines, passed,
+):
+    ledger_manifests = [
+        {"shard_index": index, "files": ["fettle/measured.py"]}
+        for index in range(256)
+    ]
+    ledger = _projection_ledger(ledger_manifests, durations=(51.0, 51.0, 51.0))
+    for shard in ledger["shards"]:
+        for observation in shard["observations"]:
+            observation["engine_seconds"] = 51.0
+            observation["modules"][0]["engine_seconds"] = 51.0
+    manifests = [{
+        "shard_index": 0,
+        "shard_count": 1,
+        "ranges": [{"file": "fettle/measured.py", "start": 1, "end": selected_lines}],
+    }]
+
+    result = evaluate_advisory_projection(
+        manifests,
+        {"shard": [0]},
+        ledger,
+        engine_budget_seconds=200,
+        partition_strategy="selected_ranges",
+    )
+
+    assert result["passed"] is passed
+    assert result["projections"][0]["estimated_engine_seconds"] == 1.7 * selected_lines
+    assert bool(result["blockers"]) is not passed
+
+
+@pytest.mark.parametrize("line_count", [None, 0, -1, True, float("nan")])
+def test_q22_selected_projection_rejects_malformed_line_denominator(line_count):
+    ledger_manifests = [
+        {"shard_index": index, "files": ["fettle/measured.py"]}
+        for index in range(256)
+    ]
+    ledger = _projection_ledger(ledger_manifests)
+    ledger["shards"][0]["observations"][0]["modules"][0]["line_count"] = line_count
+    manifests = [{
+        "shard_index": 0,
+        "shard_count": 1,
+        "ranges": [{"file": "fettle/measured.py", "start": 1, "end": 1}],
+    }]
+
+    with pytest.raises(ValueError, match="module observation is malformed"):
+        evaluate_advisory_projection(
+            manifests,
+            {"shard": [0]},
+            ledger,
+            engine_budget_seconds=200,
+            partition_strategy="selected_ranges",
+        )
+
+
+def test_q22_advisory_projection_rejects_malformed_scope_identity(tmp_path):
+    _config, manifests, _reports = _advisory_reuse_fixture(tmp_path)
+
+    with pytest.raises(ValueError, match="scope digest is malformed"):
+        evaluate_advisory_projection(
+            manifests,
+            {"shard": [1]},
+            _projection_ledger(manifests),
+            engine_budget_seconds=200,
+            scope_digest="not-a-digest",
+        )
+
+
+def test_q22_advisory_projection_retains_validated_scope_digest(tmp_path):
+    _config, manifests, _reports = _advisory_reuse_fixture(tmp_path)
+    scope_digest = "8" * 64
+
+    result = evaluate_advisory_projection(
+        manifests,
+        {"shard": [1], "scope_digest": scope_digest},
+        _projection_ledger(manifests),
+        engine_budget_seconds=200,
+        scope_digest=scope_digest,
+    )
+
+    assert result["scope_digest"] == scope_digest
+
+
 def test_advisory_projection_blocks_above_85_percent_and_names_bottleneck(tmp_path):
     _config, manifests, _reports = _advisory_reuse_fixture(tmp_path)
     ledger = _projection_ledger(manifests, durations=(160.0, 180.0, 190.0))
     ledger["shards"][0]["observations"][2]["modules"].append(
-        {"file": "fettle/slow.py", "engine_seconds": 90.0, "mutants": 3}
+        {"file": "fettle/slow.py", "engine_seconds": 90.0, "mutants": 3, "line_count": 30}
     )
+    ledger["shards"][0]["observations"][2]["engine_seconds"] += 90.0
 
     result = evaluate_advisory_projection(
         manifests, {"shard": [0]}, ledger, engine_budget_seconds=200
@@ -4863,7 +6197,7 @@ def test_advisory_projection_blocks_above_85_percent_and_names_bottleneck(tmp_pa
         {
             "shard_index": 0,
             "module": "fettle/slow.py",
-            "p95_engine_seconds": 190.0,
+                "p95_engine_seconds": 280.0,
             "seconds_per_mutant": 30.0,
             "source_run_id": "702",
             "observation_count": 3,
@@ -4884,10 +6218,48 @@ def test_advisory_projection_admits_exactly_at_85_percent(tmp_path):
     assert result["admission_threshold_seconds"] == 170.0
 
 
+def test_configured_projection_uses_module_sum_when_rounding_exceeds_reported_total(tmp_path):
+    _config, manifests, _reports = _advisory_reuse_fixture(tmp_path)
+    ledger = _projection_ledger(manifests, durations=(150.0, 160.0, 170.0))
+    observation = ledger["shards"][0]["observations"][2]
+    observation["engine_seconds"] = 170.0
+    observation["modules"][0]["engine_seconds"] = 170.1
+
+    result = evaluate_advisory_projection(
+        manifests, {"shard": [0]}, ledger, engine_budget_seconds=200
+    )
+
+    assert result["passed"] is False
+    assert result["projections"][0]["p95_engine_seconds"] == 170.1
+
+
 @pytest.mark.parametrize(
     "mutate,match",
     [
+        (lambda ledger: ledger.update(unexpected=True), "identity is malformed"),
+        (
+            lambda ledger: (
+                ledger["source_runs"][0].update(run_id=39946934259),
+                ledger["shards"][0]["observations"][0].update(
+                    source_run_id=39946934259
+                ),
+            ),
+            "source provenance is malformed",
+        ),
+        (
+            lambda ledger: (
+                ledger["source_runs"][0].update(revision=1111111111111111111111111111111111111111),
+                ledger["shards"][0]["observations"][0].update(
+                    revision=1111111111111111111111111111111111111111
+                ),
+            ),
+            "source provenance is malformed",
+        ),
         (lambda ledger: ledger["source_runs"].pop(), "insufficient distinct"),
+        (
+            lambda ledger: ledger["source_runs"][0].update(attempt=999),
+            "observation is malformed",
+        ),
         (
             lambda ledger: ledger["shards"][0]["observations"].__setitem__(
                 1, deepcopy(ledger["shards"][0]["observations"][0])
@@ -4897,6 +6269,22 @@ def test_advisory_projection_admits_exactly_at_85_percent(tmp_path):
         (
             lambda ledger: ledger["shards"][0]["observations"][0].pop("modules"),
             "malformed",
+        ),
+        (
+            lambda ledger: ledger["shards"][0]["observations"][0].update(
+                engine_seconds=0, modules=[]
+            ),
+            "observation is malformed",
+        ),
+        (
+            lambda ledger: ledger["shards"][0]["observations"][0].update(unexpected=True),
+            "observation is malformed",
+        ),
+        (
+            lambda ledger: ledger["shards"][0]["observations"][0].update(
+                engine_seconds=0
+            ),
+            "totals conflict",
         ),
         (lambda ledger: ledger["shards"].pop(), "incomplete"),
     ],
@@ -4955,6 +6343,24 @@ def test_advisory_reuse_rejects_duplicate_candidate_reports(tmp_path):
 
     assert result["reused_shards"] == [1]
     assert result["matrix"] == {"shard": [0]}
+
+
+def test_q22_single_source_reuse_rejects_wrong_scope_digest(tmp_path):
+    config, manifests, reports = _advisory_reuse_fixture(tmp_path)
+    reports = deepcopy(reports)
+    reports[0]["scope_digest"] = "7" * 64
+    reports[1]["scope_digest"] = "8" * 64
+
+    with patch("fettle.mutation_test._revision", return_value="b" * 40):
+        result = prepare_advisory_reuse(
+            str(tmp_path), config, manifests, reports,
+            source_run_id="700", source_run_attempt="1",
+            source_scope_digest="8" * 64, scope_digest="9" * 64,
+        )
+
+    assert result["reused_shards"] == [1]
+    assert result["scope_digest"] == "9" * 64
+    assert result["reports"][0]["scope_digest"] == "9" * 64
 
 
 @pytest.mark.parametrize(
@@ -5043,6 +6449,33 @@ def test_advisory_reuse_candidates_prefers_newest_content_match(tmp_path):
     assert result["reused_shards"] == [0, 1]
     assert result["matrix"] == {"shard": []}
     assert {item["reuse_provenance"]["source_run_id"] for item in result["reports"]} == {"701"}
+
+
+def test_q22_advisory_reuse_rejects_source_report_with_wrong_scope_digest(tmp_path):
+    config, manifests, reports = _advisory_reuse_fixture(tmp_path)
+    reports = deepcopy(reports)
+    reports[0]["scope_digest"] = "7" * 64
+    reports[1]["scope_digest"] = "8" * 64
+    identity = {
+        "kind": "mutation_pr_advisory_identity", "scope": "changed",
+        "head_sha": "a" * 40, "base_sha": "b" * 40,
+        "merge_base": "b" * 40, "scope_digest": "8" * 64,
+        "shard_count": 2,
+    }
+
+    with patch("fettle.mutation_test._revision", return_value="b" * 40):
+        result = prepare_advisory_reuse_candidates(
+            str(tmp_path), config, manifests, [{
+                "run_id": "701", "run_attempt": "1",
+                "run_started_at": "2026-10-02T00:00:00Z",
+                "pull_request_number": None, "run_conclusion": "success",
+                "identity": identity, "reports": reports,
+            }], scope_digest="9" * 64, current_pull_request_number=42,
+        )
+
+    assert result["reused_shards"] == []
+    assert result["scope_digest"] == "9" * 64
+    assert result["reports"] == []
 
 
 def test_advisory_reuse_candidates_accepts_passing_shard_from_failed_same_pr_run(tmp_path):
@@ -5548,6 +6981,170 @@ def test_advisory_aggregate_retains_reuse_provenance_and_stays_ineligible(tmp_pa
     assert [item["shard_index"] for item in result["reuse_provenance"]] == [0, 1]
 
 
+def test_advisory_aggregate_excludes_zero_mutant_range_from_score(tmp_path):
+    config, manifests, reports = _advisory_reuse_fixture(tmp_path)
+    reports = deepcopy(reports)
+    for index, report in enumerate(reports):
+        report.update(revision="b" * 40, manifest_digest=manifests[index]["digest"])
+    reports[0].update({
+        "status": "not_applicable", "message": "No mutants in range",
+        "score": None, "passed": True, "non_killed": [], "survivors": [],
+        **{state: 0 for state in ("killed", "survived", "timeout", "suspicious", "untested", "skipped")},
+    })
+
+    with (
+        patch("fettle.mutation_test._revision", return_value="b" * 40),
+        patch("fettle.mutation_test._run", return_value=_proc(out="b" * 40 + "\n")),
+    ):
+        result = aggregate_shards(
+            str(tmp_path), reports, ["fettle/"], [], 2, 70,
+            test_mappings=config["test_mappings"], policy_config=config,
+            manifests=manifests, advisory=True,
+        )
+
+    assert result["status"] == "completed"
+    assert result["score"] == reports[1]["score"]
+    assert result["not_applicable_ranges"] == manifests[0]["ranges"]
+
+
+def test_advisory_aggregate_all_zero_mutant_ranges_is_not_applicable(tmp_path):
+    config, manifests, reports = _advisory_reuse_fixture(tmp_path)
+    reports = deepcopy(reports)
+    for index, report in enumerate(reports):
+        report.update(revision="b" * 40, manifest_digest=manifests[index]["digest"])
+        report.update({
+            "status": "not_applicable", "message": "No mutants in range",
+            "score": None, "passed": True, "non_killed": [], "survivors": [],
+            **{state: 0 for state in ("killed", "survived", "timeout", "suspicious", "untested", "skipped")},
+        })
+
+    with (
+        patch("fettle.mutation_test._revision", return_value="b" * 40),
+        patch("fettle.mutation_test._run", return_value=_proc(out="b" * 40 + "\n")),
+    ):
+        result = aggregate_shards(
+            str(tmp_path), reports, ["fettle/"], [], 2, 70,
+            test_mappings=config["test_mappings"], policy_config=config,
+            manifests=manifests, advisory=True,
+        )
+
+    assert result["status"] == "not_applicable"
+    assert result["message"] == "No mutants in selected ranges"
+    assert result["score"] is None
+    assert result["passed"] is True
+    assert result["aggregation_mode"] == "advisory"
+    assert result["qualification_eligible"] is False
+    assert len(result["source_scope_digest"]) == 64
+    assert result["not_applicable_ranges"] == [
+        item for manifest in manifests for item in manifest["ranges"]
+    ]
+
+
+def test_advisory_aggregate_multiline_empty_range_is_not_applicable(tmp_path):
+    config, manifests, reports = _advisory_reuse_fixture(tmp_path)
+    manifests = deepcopy(manifests[:1])
+    reports = deepcopy(reports[:1])
+    manifests[0]["shard_count"] = 1
+    manifests[0]["ranges"][0]["end"] = 20
+    manifests[0]["digest"] = _canonical_digest({
+        key: value for key, value in manifests[0].items() if key != "digest"
+    })
+    reports[0].update({
+        "status": "not_applicable", "message": "No mutants in range",
+        "revision": "b" * 40, "shard_count": 1,
+        "line_ranges": manifests[0]["ranges"],
+        "manifest_digest": manifests[0]["digest"],
+        "score": None, "passed": True, "non_killed": [], "survivors": [],
+        **{state: 0 for state in (
+            "killed", "survived", "timeout", "suspicious", "untested", "skipped",
+        )},
+    })
+
+    with (
+        patch("fettle.mutation_test._revision", return_value="b" * 40),
+        patch("fettle.mutation_test._run", return_value=_proc(out="b" * 40 + "\n")),
+        patch("fettle.mutation_test._get_all_py_files", return_value=["fettle/a.py"]),
+    ):
+        result = aggregate_shards(
+            str(tmp_path), reports, ["fettle/"], [], 1, 70,
+            test_mappings=config["test_mappings"], policy_config=config,
+            manifests=manifests, advisory=True,
+        )
+
+    assert result["status"] == "not_applicable"
+    assert result["message"] == "No mutants in selected ranges"
+    assert result["not_applicable_ranges"] == manifests[0]["ranges"]
+
+
+def test_advisory_aggregate_keeps_all_timeout_range_distinct_from_empty_range(tmp_path):
+    config, manifests, reports = _advisory_reuse_fixture(tmp_path)
+    reports = deepcopy(reports)
+    for index, report in enumerate(reports):
+        report.update(revision="b" * 40, manifest_digest=manifests[index]["digest"])
+    reports[0].update({
+        "status": "not_applicable", "message": "No mutants in range",
+        "score": None, "passed": True, "non_killed": [], "survivors": [],
+        **{state: 0 for state in (
+            "killed", "survived", "timeout", "suspicious", "untested", "skipped",
+        )},
+    })
+    reports[1].update({
+        "status": "completed", "score": None, "passed": True,
+        "non_killed": [
+            {
+                **deepcopy(reports[1]["non_killed"][0]),
+                "fingerprint": hex(index + 1)[2:] * 64,
+                "engine_id": str(index + 1),
+                "state": "timeout",
+            }
+            for index in range(4)
+        ],
+        "survivors": [], "killed": 0, "survived": 0,
+        "timeout": 4, "suspicious": 0, "untested": 0, "skipped": 0,
+    })
+
+    with (
+        patch("fettle.mutation_test._revision", return_value="b" * 40),
+        patch("fettle.mutation_test._run", return_value=_proc(out="b" * 40 + "\n")),
+    ):
+        result = aggregate_shards(
+            str(tmp_path), reports, ["fettle/"], [], 2, 70,
+            test_mappings=config["test_mappings"], policy_config=config,
+            manifests=manifests, advisory=True,
+        )
+
+    assert result["status"] == "completed"
+    assert result["timeout"] == 4
+    assert result["score"] is None
+    assert result["not_applicable_ranges"] == manifests[0]["ranges"]
+    assert "timeout outcome budget is uncalibrated (4 observed)" in result["reasons"]
+    assert "no decided mutants were reported" in result["reasons"]
+
+
+def test_advisory_aggregate_rejects_not_applicable_shard_with_mutant_outcomes(tmp_path):
+    config, manifests, reports = _advisory_reuse_fixture(tmp_path)
+    reports = deepcopy(reports)
+    for index, report in enumerate(reports):
+        report.update(revision="b" * 40, manifest_digest=manifests[index]["digest"])
+    reports[0].update({
+        "status": "not_applicable", "message": "No mutants in range",
+        "killed": 0, "survived": 0, "timeout": 1,
+        "suspicious": 0, "untested": 0, "skipped": 0,
+        "non_killed": [{**reports[0]["non_killed"][0], "state": "timeout"}],
+        "survivors": [],
+    })
+
+    with patch("fettle.mutation_test._revision", return_value="b" * 40):
+        result = aggregate_shards(
+            str(tmp_path), reports, ["fettle/"], [], 2, 70,
+            test_mappings=config["test_mappings"], policy_config=config,
+            manifests=manifests, advisory=True,
+        )
+
+    assert result["status"] == "unknown"
+    assert result["message"] == "Shard 0 is not applicable but reports mutant outcomes"
+
+
 def test_stamped_advisory_reports_reuse_through_selection_and_aggregation(tmp_path):
     config, manifests, reports = _advisory_reuse_fixture(tmp_path)
     stamped = [
@@ -5908,6 +7505,37 @@ def test_aggregate_shards_rejects_manifest_linkage_mismatch(tmp_path, change, me
 
     assert result["status"] == "unknown"
     assert message in result["message"]
+
+
+def test_q22_advisory_aggregate_rejects_report_scope_digest_mismatch(tmp_path):
+    (tmp_path / "fettle").mkdir()
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "fettle/a.py").write_text("a")
+    (tmp_path / "fettle/b.py").write_text("b")
+    (tmp_path / "tests/test_a.py").write_text("import fettle.a\n")
+    (tmp_path / "tests/test_b.py").write_text("import fettle.b\n")
+    scope_digest = "8" * 64
+    reports = [
+        _shard_report(0, ["fettle/a.py"], scope_digest=scope_digest),
+        _shard_report(1, ["fettle/b.py"], scope_digest="9" * 64),
+    ]
+    manifests = [
+        {
+            "shard_index": index, "shard_count": 2, "revision": "a" * 40,
+            "digest": report["manifest_digest"], "files": report["files_tested"],
+            "ranges": report["line_ranges"],
+        }
+        for index, report in enumerate(reports)
+    ]
+
+    with patch("fettle.mutation_test._revision", return_value="a" * 40):
+        result = aggregate_shards(
+            str(tmp_path), reports, ["fettle/a.py", "fettle/b.py"], [], 2, 70,
+            manifests=manifests, advisory=True, scope_digest=scope_digest,
+        )
+
+    assert result["status"] == "unknown"
+    assert result["message"] == "Shard 1 scope digest differs from advisory scope"
 
 
 def test_shard_attempt_selection_replaces_timeout_with_completed_replay():
