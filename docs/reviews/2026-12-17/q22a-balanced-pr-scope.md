@@ -83,12 +83,16 @@ uv run --no-sync python -m fettle.mutation_test \
 
 Repeat with:
 
+Use each retained 40-character head and base literal exactly as shown. Git
+abbreviations are not interchangeable here because the supplied base literal is
+bound into the canonical scope identity.
+
 | PR | Head | Base |
 |---|---|---|
 | #91 | `0201405e5b509b7943753874d531d1bf6cd266a8` | `df5b335dc8c0171ff2fa5cfeb6121724772c106f` |
-| #88 | `b1c6cd80e4d7b8347cbaf26d7114bdebe26f85a7` | `858c0bc` |
+| #88 | `b1c6cd80e4d7b8347cbaf26d7114bdebe26f85a7` | `858c0bc6aeb5aeaa96bf8a87eb4cd8c69a94e869` |
 | #86 | `aede7f069ee7a5190bb5ce1746296e86f976ea9f` | `ffdecdfbb67760156a6b6eb83df6ff5e5fff6480` |
-| #85 | `99583cfcc8ef63508490860f6a2c2fadf4d3980c` | `f16a99e` |
+| #85 | `99583cfcc8ef63508490860f6a2c2fadf4d3980c` | `f16a99ea9e74717d8af0ec777f06e3380283b903` |
 
 For each output directory, reproduce files, selected lines, jobs, modes, and
 fallbacks from `partition-*.json` and `mutation-pr-scope.json`:
