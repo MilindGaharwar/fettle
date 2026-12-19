@@ -4036,6 +4036,41 @@ def evaluate_advisory_projection(
         or any(index < 0 or index >= shard_count for index in indexes)
     ):
         raise ValueError("advisory projection manifests are incomplete or unordered")
+    for manifest in manifests:
+        files = manifest.get("files")
+        ranges = manifest.get("ranges")
+        if (
+            not isinstance(files, list)
+            or files != sorted(set(files))
+            or not all(isinstance(file, str) and file for file in files)
+            or not isinstance(ranges, list)
+        ):
+            raise ValueError("advisory projection manifest ranges are malformed or overlapping")
+        intervals: dict[str, list[tuple[int, int]]] = {}
+        for item in ranges:
+            if (
+                not isinstance(item, dict)
+                or set(item) != {"file", "start", "end"}
+                or not isinstance(item.get("file"), str)
+                or not item["file"]
+                or not isinstance(item.get("start"), int)
+                or isinstance(item.get("start"), bool)
+                or not isinstance(item.get("end"), int)
+                or isinstance(item.get("end"), bool)
+                or item["start"] < 1
+                or item["end"] < item["start"]
+            ):
+                raise ValueError("advisory projection manifest ranges are malformed or overlapping")
+            intervals.setdefault(item["file"], []).append((item["start"], item["end"]))
+        if files != sorted(intervals):
+            raise ValueError("advisory projection manifest ranges are malformed or overlapping")
+        for file_ranges in intervals.values():
+            ordered_ranges = sorted(file_ranges)
+            if any(
+                current[0] <= previous[1]
+                for previous, current in zip(ordered_ranges, ordered_ranges[1:])
+            ):
+                raise ValueError("advisory projection manifest ranges are malformed or overlapping")
     if not isinstance(ledger, dict):
         raise ValueError("target-runner observed ledger identity is malformed or stale")
     source_runs = ledger.get("source_runs")
@@ -4163,6 +4198,8 @@ def evaluate_advisory_projection(
             })
         if len(observed_runs) != len(set(observed_runs)):
             raise ValueError(f"shard {index} target-runner observations are duplicated")
+        if set(observed_runs) != set(run_ids):
+            raise ValueError(f"shard {index} target-runner source runs are incomplete")
         ledger_wide_shard_fallback = max(
             ledger_wide_shard_fallback,
             max(observation["engine_seconds"] for observation in validated),

@@ -5097,6 +5097,58 @@ def test_advisory_projection_rejects_missing_malformed_or_conflicting_evidence(
         )
 
 
+@pytest.mark.parametrize(
+    "ranges",
+    [
+        [{"file": "fettle/a.py", "start": 2, "end": 1}],
+        [{"file": "fettle/a.py", "start": True, "end": 1}],
+        [
+            {"file": "fettle/a.py", "start": 1, "end": 2},
+            {"file": "fettle/a.py", "start": 2, "end": 3},
+        ],
+    ],
+)
+def test_advisory_projection_rejects_malformed_or_overlapping_manifest_ranges(
+    tmp_path, ranges,
+):
+    _config, manifests, _reports = _advisory_reuse_fixture(tmp_path)
+    manifests[0]["ranges"] = ranges
+
+    with pytest.raises(ValueError, match="ranges are malformed or overlapping"):
+        evaluate_advisory_projection(
+            manifests, {"shard": [0]}, _projection_ledger(manifests),
+            engine_budget_seconds=200,
+        )
+
+
+def test_advisory_projection_rejects_source_run_missing_from_one_shard(tmp_path):
+    _config, manifests, _reports = _advisory_reuse_fixture(tmp_path)
+    ledger = _projection_ledger(manifests)
+    source = {"run_id": "703", "attempt": 1, "revision": "d" * 40}
+    ledger["source_runs"].append(source)
+    ledger["shards"][0]["observations"].append(
+        {
+            "source_run_id": source["run_id"],
+            "source_run_attempt": source["attempt"],
+            "revision": source["revision"],
+            "engine_seconds": 130.0,
+            "modules": [
+                {
+                    "file": "fettle/a.py",
+                    "engine_seconds": 130.0,
+                    "mutants": 10,
+                    "line_count": 30,
+                }
+            ],
+        }
+    )
+
+    with pytest.raises(ValueError, match="source runs are incomplete"):
+        evaluate_advisory_projection(
+            manifests, {"shard": [0]}, ledger, engine_budget_seconds=200
+        )
+
+
 def test_advisory_reuse_accepts_exact_inputs_and_records_provenance(tmp_path):
     config, manifests, reports = _advisory_reuse_fixture(tmp_path)
     for report in reports:
