@@ -109,8 +109,8 @@ ambiguity to exact modes and ranges.
 | Wholly deleted definition or split/merged definitions | Whole-file head scope when the file remains; deleted file recorded with no head range | No structural identity is guessed |
 | Renamed or moved definition, including edited rename, duplicate body, swap, or pure move | Whole-file head scope | Renames satisfy non-omission through conservative widening |
 | Renamed or copied production file | Whole-file new path for uncertainty about that file | Uncertainty about one file never widens unrelated files |
-| Modified/deleted existing test function, fixture, or assertion | Whole-file scope for the union of base and head mappings | Purely added tests never widen |
-| Changed `conftest.py`, imported test helper, test configuration, or unparseable test | No PR widening; report `shared test support changed; checked by the run on main` | The run on main owns shared-support coverage |
+| Added, modified, or deleted test function, fixture, assertion, or test file | Whole-file scope for the union of every available base and head mapping | A purely added test uses its head-side mapping; a deleted test uses its base-side mapping |
+| Changed `conftest.py`, imported test helper, test configuration, unparseable test, or test with no proven production mapping | Today's whole configured PR scope | Shared-support or mapping uncertainty fails closed in the pull request and is never deferred to the run on `main` |
 | Changed mutation mapping configuration | Today's configured PR scope | The report identifies the main-equivalent fallback |
 | Production and mapped-test changes together | Union of changed-definition scope and mapped whole-file scope | Whole-file mapping wins for overlaps |
 | Syntax error, undecodable blob, unsupported AST, symlink, missing blob, overlapping/conflicting diff, or path escape | Today's whole-file scope for the affected production file | Machine-readable fallback reason |
