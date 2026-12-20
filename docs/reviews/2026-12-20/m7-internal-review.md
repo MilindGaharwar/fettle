@@ -1,9 +1,9 @@
 # M7 independent internal review
 
-Date: 2026-12-20  
-Reviewed commit: `e38522d5ef8d617ff53c26d8b3c407f90c481348`  
-Reviewed tree: `4b8b5f7dec2ebadb847877509dfaf60caba1a7f1`  
-Verdict: **RETURN — one blocking evidence-integrity finding remains.**
+Date: 2026-12-20
+Initially reviewed commit: `e38522d5ef8d617ff53c26d8b3c407f90c481348`
+Initially reviewed tree: `4b8b5f7dec2ebadb847877509dfaf60caba1a7f1`
+Final verdict after re-review: **PASS — the returned finding is resolved.**
 
 I did not build or advise on M7. I read `AGENTS.md`, `docs/operating-model.md`,
 `docs/reviewer-brief.md`, `docs/review-playbook.md`, `docs/behavior-map.md`,
@@ -286,3 +286,179 @@ worktree change is this requested review record.
   digests were audited.
 - `fettle completion validate`; no milestone-completion claim is made, and the
   candidate is returned on finding 1.
+
+## Re-review — 2026-12-20
+
+Re-reviewed commit: `0978d18328ef460a3b2f099b372dde53fe677dc6`
+Re-reviewed tree: `04a78ab1cabf3db8ba1891b6dfb5f9c2b65ca821`
+
+I remained independent and did not author the repair. The original returned
+finding above is preserved as the record of the first review.
+
+### Exact identity and clean starting state
+
+```text
+$ git rev-parse HEAD HEAD^{tree}
+0978d18328ef460a3b2f099b372dde53fe677dc6
+04a78ab1cabf3db8ba1891b6dfb5f9c2b65ca821
+$ git status --short
+(no output)
+$ git merge-base --is-ancestor e38522d5ef8d617ff53c26d8b3c407f90c481348 HEAD; echo $?
+0
+```
+
+The implementation tree was clean before review. The final uncommitted change
+is only this requested review update.
+
+### Repair diff and interval reasoning
+
+```text
+$ git diff --name-status e38522d5ef8d617ff53c26d8b3c407f90c481348..HEAD
+A docs/reviews/2026-12-20/m7-internal-review.md
+M fettle/mutation_test.py
+M tests/test_mutation_test.py
+```
+
+The implementation adds one global map from canonical file path to every
+inclusive `(start, end)` interval in all current manifests. It sorts each
+file's intervals and rejects when `current.start <= previous.end`. This is the
+correct inclusive-overlap predicate: equal boundaries and containment reject,
+while `current.start == previous.end + 1` remains valid. Canonical path
+validation still occurs before intervals enter the global map, so aliases
+cannot split one physical path into separate keys.
+
+Validation intentionally covers the complete current manifest topology, not
+only dispatched indexes. That matches the existing requirement that current
+manifests be complete and ordered and prevents malformed retained topology from
+becoming a passing admission decision.
+
+No workflow, configuration, dependency, timeout, budget, threshold, exclusion,
+or score file changed between the returned and repaired commits. The function's
+budget calculation and result semantics are untouched.
+
+### Returned overlap reproduction through the CLI
+
+I re-used the prior two-manifest reproduction with valid manifest digests. Both
+manifests selected `fettle/config.py:1-1`; the matrix selected both.
+
+```text
+$ uv run --no-sync python -m fettle.mutation_test --root . \
+    --advisory-projection-ledger <tmp>/ledger.json \
+    --advisory-projection-manifests <tmp>/manifests \
+    --advisory-projection-matrix <tmp>/matrix.json \
+    --engine-budget-seconds 21300 --json
+{
+  "status": "unknown",
+  "message": "Cannot evaluate advisory projection: advisory projection ranges overlap across manifests",
+  "score": null,
+  "passed": false
+}
+exit=2
+```
+
+Finding 1 is resolved through the actual CLI/load path. The new regression test
+also invokes `main()`, asserts exit 2, asserts `passed` is false, and checks the
+cross-manifest-overlap message.
+
+### Adjacent disjoint boundary
+
+I independently built two digest-valid manifests for the same canonical file,
+with inclusive ranges `[1,1]` and `[2,2]`, and selected both through the CLI.
+
+```text
+$ uv run --no-sync python -m fettle.mutation_test --root . \
+    --advisory-projection-ledger <tmp>/ledger.json \
+    --advisory-projection-manifests <tmp>/manifests \
+    --advisory-projection-matrix <tmp>/matrix.json \
+    --engine-budget-seconds 21300 --json
+ADJACENT status completed passed True dispatch [0, 1]
+threshold 18105.0 estimates [61.367538, 61.367538]
+exit=0
+```
+
+The validator therefore rejects overlap without rejecting adjacent disjoint
+ranges.
+
+### Exact retained 273-manifest replay
+
+I copied the retained public run `50471061495` inputs into a fresh temporary
+directory and again used all 273 manifests, the exact retained 273-entry matrix,
+the original ledger from Q22a commit
+`77522dcf91b6689465de37e1c1d628b64eb2d5fc`, and budget 21,300.
+
+```text
+$ uv run --no-sync python -m fettle.mutation_test --root . \
+    --advisory-projection-ledger <tmp>/ledger.json \
+    --advisory-projection-manifests <tmp>/manifests \
+    --advisory-projection-matrix <tmp>/matrix.json \
+    --engine-budget-seconds 21300 --json
+status completed
+passed True
+budget 21300
+ratio 0.85
+threshold 18105.0
+dispatch 273
+blockers 0
+range (0, 272)
+exit=0
+```
+
+This confirms that legitimate distinct current topology remains accepted. The
+retained hosted control remains the historical failure recorded above; the
+repair does not reinterpret it.
+
+### Focused suite
+
+```text
+$ uv run --no-sync pytest -q tests/test_mutation_test.py \
+    -k 'checked_in_projection_ledger or advisory_projection'
+24 passed, 409 deselected in 0.17s
+$ uv run --no-sync ruff check fettle/mutation_test.py tests/test_mutation_test.py
+All checks passed!
+```
+
+### Existing positive fixture edits
+
+Two existing positive tests changed only their input topology; their assertions
+were not changed.
+
+1. `test_advisory_projection_follows_manifest_content_not_stale_shard_index`
+   - Old: after manifest 0 was changed to `fettle/b.py:1-10`, manifest 1 still
+     selected `fettle/b.py:1-1`, creating an accidental cross-manifest overlap.
+   - New: manifest 1 selects `fettle/b.py:11-11`.
+   - Reason: preserve the test's intended stale-index/content projection while
+     making its complete manifest topology valid. The candidate still must
+     project manifest 0 as 10 selected lines and 40.333333 seconds.
+2. `test_advisory_projection_accepts_current_topology_distinct_from_ledger`
+   - Old: three current manifests cloned the same `fettle/a.py:1-1` range,
+     creating three-way overlap.
+   - New: shard indexes 0, 1, and 2 select one line each at 1, 2, and 3.
+   - Reason: preserve the positive contract—current topology may differ from
+     the historical ledger—without relying on malformed overlapping current
+     topology. Assertions remain `passed is True` and dispatch `[2]`.
+
+These edits strengthen fixture validity and do not weaken an assertion to make
+the repair pass.
+
+### Semantics and final checks
+
+The repair changes only cross-manifest interval rejection. It leaves the fixed
+21,300-second budget, 0.85 ratio, inclusive 18,105-second threshold, timeout
+behavior, workflow caller/environment, qualification ineligibility, and unseen
+file fallback unchanged.
+
+`git diff --check e38522d..HEAD` initially reported three trailing-space lines
+in this review document inherited from the first review record. I removed only
+those Markdown hard-break spaces while making this required review update. The
+final check is clean:
+
+```text
+$ git diff --check
+(no output; exit 0)
+```
+
+No blocker remains. The prior finding is closed by executable CLI evidence,
+the adjacency boundary remains allowed, and the retained incident topology
+remains a pass with unchanged budget semantics.
+
+INTERNAL PASS 04a78ab1cabf3db8ba1891b6dfb5f9c2b65ca821
