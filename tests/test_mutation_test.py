@@ -4859,6 +4859,7 @@ def test_advisory_projection_follows_manifest_content_not_stale_shard_index(tmp_
     ledger = _projection_ledger(manifests)
     manifests[0]["files"] = ["fettle/b.py"]
     manifests[0]["ranges"] = [{"file": "fettle/b.py", "start": 1, "end": 10}]
+    manifests[1]["ranges"] = [{"file": "fettle/b.py", "start": 11, "end": 11}]
 
     result = evaluate_advisory_projection(
         manifests, {"shard": [0]}, ledger, engine_budget_seconds=200
@@ -4886,7 +4887,12 @@ def test_advisory_projection_accepts_current_topology_distinct_from_ledger(tmp_p
     _config, manifests, _reports = _advisory_reuse_fixture(tmp_path)
     ledger = _projection_ledger(manifests)
     current = [
-        {**deepcopy(manifests[0]), "shard_index": index, "shard_count": 3}
+        {
+            **deepcopy(manifests[0]),
+            "shard_index": index,
+            "shard_count": 3,
+            "ranges": [{"file": "fettle/a.py", "start": index + 1, "end": index + 1}],
+        }
         for index in range(3)
     ]
 
@@ -5110,6 +5116,39 @@ def test_advisory_projection_rejects_malformed_or_overlapping_manifest_ranges(
             manifests, {"shard": [0]}, _projection_ledger(manifests),
             engine_budget_seconds=200,
         )
+
+
+def test_advisory_projection_cli_rejects_ranges_overlapping_across_manifests(
+    tmp_path, monkeypatch, capsys,
+):
+    _config, manifests, _reports = _advisory_reuse_fixture(tmp_path)
+    manifests[1]["files"] = ["fettle/a.py"]
+    manifests[1]["ranges"] = [{"file": "fettle/a.py", "start": 1, "end": 1}]
+    manifest_root = tmp_path / "projection-manifests"
+    manifest_root.mkdir()
+    for manifest in manifests:
+        payload = {key: value for key, value in manifest.items() if key != "digest"}
+        payload["digest"] = _canonical_digest(payload)
+        (manifest_root / f"partition-{manifest['shard_index']}.json").write_text(
+            json.dumps(payload), encoding="utf-8"
+        )
+    ledger_path = tmp_path / "projection-ledger.json"
+    ledger_path.write_text(json.dumps(_projection_ledger(manifests)), encoding="utf-8")
+    matrix_path = tmp_path / "projection-matrix.json"
+    matrix_path.write_text(json.dumps({"matrix": {"shard": [0, 1]}}), encoding="utf-8")
+    monkeypatch.setattr("sys.argv", [
+        "mutation_test",
+        "--advisory-projection-ledger", str(ledger_path),
+        "--advisory-projection-manifests", str(manifest_root),
+        "--advisory-projection-matrix", str(matrix_path),
+        "--engine-budget-seconds", "21300",
+        "--json",
+    ])
+
+    assert main() == 2
+    report = json.loads(capsys.readouterr().out)
+    assert report["passed"] is False
+    assert "ranges overlap across manifests" in report["message"]
 
 
 def test_advisory_projection_rejects_source_run_missing_from_one_shard(tmp_path):

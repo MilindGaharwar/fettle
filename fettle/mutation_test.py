@@ -4047,6 +4047,7 @@ def evaluate_advisory_projection(
         or any(index < 0 or index >= shard_count for index in indexes)
     ):
         raise ValueError("advisory projection manifests are incomplete or unordered")
+    manifest_intervals: dict[str, list[tuple[int, int]]] = {}
     for manifest in manifests:
         files = manifest.get("files")
         ranges = manifest.get("ranges")
@@ -4073,6 +4074,7 @@ def evaluate_advisory_projection(
                 raise ValueError("advisory projection manifest ranges are malformed or overlapping")
             file = projection_path(item.get("file"))
             intervals.setdefault(file, []).append((item["start"], item["end"]))
+            manifest_intervals.setdefault(file, []).append((item["start"], item["end"]))
         if files != sorted(intervals):
             raise ValueError("advisory projection manifest ranges are malformed or overlapping")
         for file_ranges in intervals.values():
@@ -4082,6 +4084,13 @@ def evaluate_advisory_projection(
                 for previous, current in zip(ordered_ranges, ordered_ranges[1:])
             ):
                 raise ValueError("advisory projection manifest ranges are malformed or overlapping")
+    for file_ranges in manifest_intervals.values():
+        ordered_ranges = sorted(file_ranges)
+        if any(
+            current[0] <= previous[1]
+            for previous, current in zip(ordered_ranges, ordered_ranges[1:])
+        ):
+            raise ValueError("advisory projection ranges overlap across manifests")
     if not isinstance(ledger, dict):
         raise ValueError("target-runner observed ledger identity is malformed or stale")
     source_runs = ledger.get("source_runs")
