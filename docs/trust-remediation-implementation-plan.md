@@ -883,7 +883,7 @@ decisions. Starts after D4 closes.
 |---|---|---|---|
 | M4 | While one advisory matrix runs, every other pull request's admission gate fails, including zero-scope ones | `mutation-pr.yml:27-39`, `mutation_advisory_runs.py:24-39` | S, C |
 | M6 | Fingerprints differ between Python 3.12 and 3.13 or later | `mutation_test.py:4030-4037` | S |
-| M7 | Admission projection is keyed by shard index and the minute ceiling is not enforced; after D2, the unchanged observed ledger still describes the earlier shard contents | `mutation_test.py:3762-3922,5401-5430`, `.github/mutation-observed-ledger.json` | R, S |
+| M7 | Admission projection was keyed by shard index after D2 even though the unchanged observed ledger described earlier shard contents. Current manifests are now projected from validated per-file observations, with the worst complete historical shard as the unseen-file fallback; the unchanged 85% ceiling is enforced. | `mutation_test.py::evaluate_advisory_projection`, `.github/mutation-observed-ledger.json` | R, S |
 | M9 | Mutation runs tests in Fettle's own environment | `mutation_test.py:53-65` | U |
 | M12 | A weekly schedule launches 256 jobs | `mutation.yml:6,462-498` | U |
 | M15 | The release job holding signing permissions also runs tests and unhashed installs | `release.yml:89-106,182` | U |

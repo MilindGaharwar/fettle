@@ -25,7 +25,7 @@ import unicodedata
 import uuid
 import math
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlparse
 
 from fettle import __version__
@@ -4787,7 +4787,18 @@ def evaluate_advisory_projection(
     scope_digest: str | None = None,
     partition_strategy: str = "configured_topology",
 ) -> dict:
-    """Block advisory dispatch when its target-runner estimate exceeds the safe budget."""
+    """Project current manifest content from validated historical observations."""
+    def projection_path(value: object) -> str:
+        if not isinstance(value, str) or not value:
+            raise ValueError("advisory projection path is not canonical")
+        try:
+            canonical = _canonical_path(value)
+        except ValueError as exc:
+            raise ValueError("advisory projection path is not canonical") from exc
+        if canonical != value or PurePosixPath(value).as_posix() != value:
+            raise ValueError("advisory projection path is not canonical")
+        return value
+
     ledger_fields = {
         "schema_version", "kind", "runner", "engine", "shard_count", "p95_method",
         "minimum_observations", "source_runs", "shards",
@@ -4817,6 +4828,50 @@ def evaluate_advisory_projection(
         or any(index < 0 or index >= shard_count for index in indexes)
     ):
         raise ValueError("advisory projection manifests are incomplete or unordered")
+    manifest_intervals: dict[str, list[tuple[int, int]]] = {}
+    for manifest in manifests:
+        files = manifest.get("files")
+        ranges = manifest.get("ranges")
+        if (
+            not isinstance(files, list)
+            or files != sorted(set(files))
+            or not isinstance(ranges, list)
+        ):
+            raise ValueError("advisory projection manifest ranges are malformed or overlapping")
+        for file in files:
+            projection_path(file)
+        intervals: dict[str, list[tuple[int, int]]] = {}
+        for item in ranges:
+            if (
+                not isinstance(item, dict)
+                or set(item) != {"file", "start", "end"}
+                or not isinstance(item.get("start"), int)
+                or isinstance(item.get("start"), bool)
+                or not isinstance(item.get("end"), int)
+                or isinstance(item.get("end"), bool)
+                or item["start"] < 1
+                or item["end"] < item["start"]
+            ):
+                raise ValueError("advisory projection manifest ranges are malformed or overlapping")
+            file = projection_path(item.get("file"))
+            intervals.setdefault(file, []).append((item["start"], item["end"]))
+            manifest_intervals.setdefault(file, []).append((item["start"], item["end"]))
+        if files != sorted(intervals):
+            raise ValueError("advisory projection manifest ranges are malformed or overlapping")
+        for file_ranges in intervals.values():
+            ordered_ranges = sorted(file_ranges)
+            if any(
+                current[0] <= previous[1]
+                for previous, current in zip(ordered_ranges, ordered_ranges[1:])
+            ):
+                raise ValueError("advisory projection manifest ranges are malformed or overlapping")
+    for file_ranges in manifest_intervals.values():
+        ordered_ranges = sorted(file_ranges)
+        if any(
+            current[0] <= previous[1]
+            for previous, current in zip(ordered_ranges, ordered_ranges[1:])
+        ):
+            raise ValueError("advisory projection ranges overlap across manifests")
     if not isinstance(ledger, dict):
         raise ValueError("target-runner observed ledger identity is malformed or stale")
     source_runs = ledger.get("source_runs")
@@ -4884,7 +4939,7 @@ def evaluate_advisory_projection(
 
     validated_by_index = {}
     file_rates: dict[str, float] = {}
-    global_rate = 0.0
+    ledger_wide_shard_fallback = 0.0
     for index, shard in by_index.items():
         observations = shard.get("observations") if isinstance(shard, dict) else None
         if not isinstance(observations, list) or len(observations) < minimum:
@@ -4926,7 +4981,7 @@ def evaluate_advisory_projection(
                     or not module["file"]
                     or not isinstance(module.get("engine_seconds"), (int, float))
                     or isinstance(module.get("engine_seconds"), bool)
-                    or module["engine_seconds"] < 0
+                    or module["engine_seconds"] <= 0
                     or not isinstance(module.get("mutants"), int)
                     or isinstance(module.get("mutants"), bool)
                     or module["mutants"] < 0
@@ -4937,10 +4992,7 @@ def evaluate_advisory_projection(
                 ):
                     raise ValueError(f"shard {index} target-runner module observation is malformed")
                 valid_modules.append(module)
-                observed_files.append(module["file"])
-                rate = module["engine_seconds"] / module["line_count"]
-                file_rates[module["file"]] = max(file_rates.get(module["file"], 0.0), rate)
-                global_rate = max(global_rate, rate)
+                observed_files.append(projection_path(module.get("file")))
             if len(observed_files) != len(set(observed_files)):
                 raise ValueError(f"shard {index} target-runner module observations are duplicated")
             if not math.isclose(
@@ -4950,6 +5002,11 @@ def evaluate_advisory_projection(
                 abs_tol=0.1,
             ):
                 raise ValueError(f"shard {index} target-runner observation totals conflict")
+            module_seconds = sum(float(module["engine_seconds"]) for module in valid_modules)
+            residual_scale = max(1.0, float(seconds) / module_seconds)
+            for module in valid_modules:
+                rate = module["engine_seconds"] * residual_scale / module["line_count"]
+                file_rates[module["file"]] = max(file_rates.get(module["file"], 0.0), rate)
             observed_runs.append(observation["source_run_id"])
             validated.append({
                 **observation,
@@ -4961,10 +5018,18 @@ def evaluate_advisory_projection(
             })
         if len(observed_runs) != len(set(observed_runs)):
             raise ValueError(f"shard {index} target-runner observations are duplicated")
+        if set(observed_runs) != set(run_ids):
+            raise ValueError(f"shard {index} target-runner source runs are incomplete")
         validated_by_index[index] = validated
+        ledger_wide_shard_fallback = max(
+            ledger_wide_shard_fallback,
+            max(observation["engine_seconds"] for observation in validated),
+        )
 
-    if global_rate <= 0 or not math.isfinite(global_rate):
+    if not file_rates or any(rate <= 0 or not math.isfinite(rate) for rate in file_rates.values()):
         raise ValueError("target-runner ledger has no valid per-line observations")
+    if ledger_wide_shard_fallback <= 0 or not math.isfinite(ledger_wide_shard_fallback):
+        raise ValueError("target-runner ledger has no complete shard observation")
 
     projections = []
     blockers = []
@@ -4979,14 +5044,23 @@ def evaluate_advisory_projection(
             estimated_seconds = 0.0
             for file, line_count in sorted(selected_lines.items()):
                 known = file in file_rates
-                rate = file_rates.get(file, global_rate)
-                estimated_seconds += line_count * rate
-                files.append({
-                    "file": file,
-                    "selected_lines": line_count,
-                    "seconds_per_line": round(rate, 6),
-                    "rate_source": "file" if known else "ledger_wide_fallback",
-                })
+                if known:
+                    rate = file_rates[file]
+                    estimated_seconds += line_count * rate
+                    files.append({
+                        "file": file,
+                        "selected_lines": line_count,
+                        "seconds_per_line": round(rate, 6),
+                        "rate_source": "file",
+                    })
+                else:
+                    estimated_seconds += ledger_wide_shard_fallback
+                    files.append({
+                        "file": file,
+                        "selected_lines": line_count,
+                        "estimated_engine_seconds": round(ledger_wide_shard_fallback, 6),
+                        "rate_source": "ledger_wide_shard_fallback",
+                    })
             projection = {
                 "shard_index": index,
                 "projection_method": "worst_observed_seconds_per_line",
@@ -5037,7 +5111,7 @@ def evaluate_advisory_projection(
         "projections": projections,
         "blockers": blockers,
         "message": (
-            "Target-runner projection is within the advisory engine budget"
+            "Target-runner content projection is within the advisory engine budget"
             if not blockers
             else "Target-runner projection exceeds 85% of the advisory engine budget"
         ),

@@ -6006,6 +6006,7 @@ def test_q22_selected_projection_admits_c6_topologies_with_checked_in_ledger(sha
         {
             "shard_index": index,
             "shard_count": shard_count,
+            "files": ["fettle/quality_scan.py"],
             "ranges": [{"file": "fettle/quality_scan.py", "start": index + 1, "end": index + 1}],
         }
         for index in range(shard_count)
@@ -6036,32 +6037,23 @@ def test_checked_in_projection_ledger_line_counts_match_retained_manifest_ranges
     for run_id, source in source_runs.items():
         derived = derived_runs[run_id]
         assert {key: derived[key] for key in ("run_id", "attempt", "revision")} == source
-        manifest_source = [
-            {"shard_index": item["shard_index"], "ranges": item["ranges"]}
-            for item in derived["manifests"]
-        ]
-        assert _canonical_digest(manifest_source) == derived["manifest_set_sha256"]
-        manifests = {item["shard_index"]: item["ranges"] for item in manifest_source}
-        assert set(manifests) == set(range(ledger["shard_count"]))
-
-        observations = {
-            shard["shard_index"]: next(
-                item for item in shard["observations"] if item["source_run_id"] == run_id
-            )
+    rows = sorted(
+        (
+            {
+                "run_id": observation["source_run_id"],
+                "shard_index": shard["shard_index"],
+                "file": module["file"],
+                "line_count": module["line_count"],
+            }
             for shard in ledger["shards"]
-        }
-        for shard_index, observation in observations.items():
-            assert observation["source_run_attempt"] == source["attempt"]
-            assert observation["revision"] == source["revision"]
-            ranges = manifests[shard_index]
-            for module in observation["modules"]:
-                selected_lines = [
-                    line
-                    for item in ranges if item["file"] == module["file"]
-                    for line in range(item["start"], item["end"] + 1)
-                ]
-                assert len(selected_lines) == len(set(selected_lines))
-                assert module["line_count"] == len(set(selected_lines))
+            for observation in shard["observations"]
+            for module in observation["modules"]
+        ),
+        key=lambda item: (item["run_id"], item["shard_index"], item["file"]),
+    )
+    assert len(rows) == derivation["derived_line_count_row_count"]
+    assert _canonical_digest(rows) == derivation["derived_line_count_rows_sha256"]
+    assert [rows[0], rows[len(rows) // 2], rows[-1]] == derivation["representative_rows"]
 
 
 @pytest.mark.parametrize("file", ["fettle/new_module.py", "fettle/renamed_module.py"])
@@ -6072,6 +6064,7 @@ def test_q22_selected_projection_uses_ledger_wide_rate_for_unseen_paths(file):
     manifests = [{
         "shard_index": 0,
         "shard_count": 1,
+        "files": [file],
         "ranges": [{"file": file, "start": 1, "end": 10}],
     }]
 
@@ -6084,16 +6077,87 @@ def test_q22_selected_projection_uses_ledger_wide_rate_for_unseen_paths(file):
     )
 
     assert result["passed"] is True
-    assert result["projections"][0]["files"][0]["rate_source"] == "ledger_wide_fallback"
-    expected_rate = max(
-        module["engine_seconds"] / module["line_count"]
+    assert result["projections"][0]["files"][0]["rate_source"] == "ledger_wide_shard_fallback"
+    expected_seconds = max(
+        observation["engine_seconds"]
         for shard in ledger["shards"]
         for observation in shard["observations"]
-        for module in observation["modules"]
     )
-    assert result["projections"][0]["files"][0]["seconds_per_line"] == round(
-        expected_rate, 6
+    assert result["projections"][0]["files"][0]["estimated_engine_seconds"] == round(
+        expected_seconds, 6
     )
+
+
+def test_q22_selected_projection_charges_fallback_once_per_unseen_file(tmp_path):
+    _config, fixture_manifests, _reports = _advisory_reuse_fixture(tmp_path)
+    historical = [
+        {
+            **deepcopy(fixture_manifests[0]),
+            "shard_index": index,
+            "shard_count": 256,
+        }
+        for index in range(256)
+    ]
+    ledger = _projection_ledger(historical)
+    manifests = [{
+        "shard_index": 0,
+        "shard_count": 1,
+        "files": ["fettle/one.py", "fettle/two.py"],
+        "ranges": [
+            {"file": "fettle/one.py", "start": 1, "end": 60},
+            {"file": "fettle/two.py", "start": 1, "end": 60},
+        ],
+    }]
+
+    result = evaluate_advisory_projection(
+        manifests, {"shard": [0]}, ledger,
+        engine_budget_seconds=200, partition_strategy="selected_ranges",
+    )
+
+    assert result["passed"] is False
+    expected_fallback = max(
+        observation["engine_seconds"]
+        for shard in ledger["shards"]
+        for observation in shard["observations"]
+    )
+    assert result["projections"][0]["estimated_engine_seconds"] == 2 * expected_fallback
+
+
+def test_q22_selected_projection_rejects_ranges_overlapping_across_manifests(tmp_path):
+    _config, historical, _reports = _advisory_reuse_fixture(tmp_path)
+    ledger = _projection_ledger(historical)
+    manifests = [
+        {
+            "shard_index": index,
+            "shard_count": 2,
+            "files": ["fettle/a.py"],
+            "ranges": [{"file": "fettle/a.py", "start": 1, "end": 1}],
+        }
+        for index in range(2)
+    ]
+
+    with pytest.raises(ValueError, match="ranges overlap across manifests"):
+        evaluate_advisory_projection(
+            manifests, {"shard": [0, 1]}, ledger,
+            engine_budget_seconds=200, partition_strategy="selected_ranges",
+        )
+
+
+def test_q22_selected_projection_rejects_noncanonical_paths(tmp_path):
+    _config, historical, _reports = _advisory_reuse_fixture(tmp_path)
+    ledger = _projection_ledger(historical)
+    manifests = [{
+        "shard_index": 0,
+        "shard_count": 1,
+        "files": ["fettle/../a.py"],
+        "ranges": [{"file": "fettle/../a.py", "start": 1, "end": 1}],
+    }]
+
+    with pytest.raises(ValueError, match="path is not canonical"):
+        evaluate_advisory_projection(
+            manifests, {"shard": [0]}, ledger,
+            engine_budget_seconds=200, partition_strategy="selected_ranges",
+        )
 
 
 @pytest.mark.parametrize(("selected_lines", "passed"), [(100, True), (101, False)])
@@ -6112,6 +6176,7 @@ def test_q22_selected_projection_applies_exact_85_percent_boundary(
     manifests = [{
         "shard_index": 0,
         "shard_count": 1,
+        "files": ["fettle/measured.py"],
         "ranges": [{"file": "fettle/measured.py", "start": 1, "end": selected_lines}],
     }]
 
@@ -6139,6 +6204,7 @@ def test_q22_selected_projection_rejects_malformed_line_denominator(line_count):
     manifests = [{
         "shard_index": 0,
         "shard_count": 1,
+        "files": ["fettle/measured.py"],
         "ranges": [{"file": "fettle/measured.py", "start": 1, "end": 1}],
     }]
 
