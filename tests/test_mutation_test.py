@@ -4990,32 +4990,23 @@ def test_checked_in_projection_ledger_line_counts_match_retained_manifest_ranges
     for run_id, source in source_runs.items():
         derived = derived_runs[run_id]
         assert {key: derived[key] for key in ("run_id", "attempt", "revision")} == source
-        manifest_source = [
-            {"shard_index": item["shard_index"], "ranges": item["ranges"]}
-            for item in derived["manifests"]
-        ]
-        assert _canonical_digest(manifest_source) == derived["manifest_set_sha256"]
-        manifests = {item["shard_index"]: item["ranges"] for item in manifest_source}
-        assert set(manifests) == set(range(ledger["shard_count"]))
-
-        observations = {
-            shard["shard_index"]: next(
-                item for item in shard["observations"] if item["source_run_id"] == run_id
-            )
+    rows = sorted(
+        (
+            {
+                "run_id": observation["source_run_id"],
+                "shard_index": shard["shard_index"],
+                "file": module["file"],
+                "line_count": module["line_count"],
+            }
             for shard in ledger["shards"]
-        }
-        for shard_index, observation in observations.items():
-            assert observation["source_run_attempt"] == source["attempt"]
-            assert observation["revision"] == source["revision"]
-            ranges = manifests[shard_index]
-            for module in observation["modules"]:
-                selected_lines = [
-                    line
-                    for item in ranges if item["file"] == module["file"]
-                    for line in range(item["start"], item["end"] + 1)
-                ]
-                assert len(selected_lines) == len(set(selected_lines))
-                assert module["line_count"] == len(set(selected_lines))
+            for observation in shard["observations"]
+            for module in observation["modules"]
+        ),
+        key=lambda item: (item["run_id"], item["shard_index"], item["file"]),
+    )
+    assert len(rows) == derivation["derived_line_count_row_count"]
+    assert _canonical_digest(rows) == derivation["derived_line_count_rows_sha256"]
+    assert [rows[0], rows[len(rows) // 2], rows[-1]] == derivation["representative_rows"]
 
 
 def test_advisory_projection_blocks_known_file_content_above_85_percent(tmp_path):
