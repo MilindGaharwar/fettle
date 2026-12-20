@@ -72,7 +72,8 @@ jobs:
     name: mutation (prepare advisory scope)
     runs-on: ubuntu-latest
     outputs:
-      matrix: ${{ steps.projection.outputs.matrix }}
+      matrix_first: ${{ steps.projection.outputs.matrix_first }}
+      matrix_second: ${{ steps.projection.outputs.matrix_second }}
       shard_count: ${{ steps.prepare.outputs.shard_count }}
       reused_shards: ${{ steps.reuse.outputs.reused_shards }}
     steps:
@@ -102,9 +103,17 @@ jobs:
           from pathlib import Path
           prepared = json.loads(Path("prepare-changed.json").read_text())
           count = prepared["shard_count"]
-          if prepared.get("status") != "completed" or not isinstance(count, int) or not 0 <= count <= 256:
+          if prepared.get("status") != "completed" or not isinstance(count, int) or not 0 <= count <= 512:
               raise SystemExit(2)
-          identity = {"schema_version":"1","kind":"mutation_pr_advisory_identity","head_sha":os.environ["HEAD_SHA"],"base_sha":os.environ["BASE_SHA"],"merge_base":os.environ["MERGE_BASE"],"pull_request_number":int(os.environ["PULL_REQUEST_NUMBER"]),"scope":"changed","shard_count":count,"advisory_exclude":prepared["advisory_exclude"]}
+          scope = None
+          if count:
+              scope_path = Path("mutation-changed-manifests/mutation-pr-scope.json")
+              if not scope_path.is_file():
+                  raise SystemExit(2)
+              scope = json.loads(scope_path.read_text())
+              if not (scope["head"]==os.environ["HEAD_SHA"] and scope["merge_base"]==os.environ["MERGE_BASE"]):
+                  raise SystemExit(2)
+          identity = {"schema_version":"1","kind":"mutation_pr_advisory_identity","head_sha":os.environ["HEAD_SHA"],"base_sha":os.environ["BASE_SHA"],"merge_base":os.environ["MERGE_BASE"],"pull_request_number":int(os.environ["PULL_REQUEST_NUMBER"]),"scope":"changed","scope_digest":scope["digest"] if scope else None,"shard_count":count,"advisory_exclude":prepared["advisory_exclude"]}
           Path("mutation-pr-identity.json").write_text(json.dumps(identity, indent=2) + "\n")
           PY
           echo "matrix=$(python -c 'import json; print(json.dumps(json.load(open("prepare-changed.json"))["matrix"],separators=(",",":")))')" >> "$GITHUB_OUTPUT"
@@ -149,6 +158,7 @@ jobs:
               uv run --no-sync python -m fettle.mutation_test --root . \
                 --prepare-advisory-reuse mutation-pr-reuse-source \
                 --reuse-manifest-scope mutation-changed-manifests \
+                --reuse-scope-record mutation-changed-manifests/mutation-pr-scope.json \
                 --reuse-output mutation-pr-reused-reports \
                 --reuse-candidates-index mutation-pr-reuse-candidates.json \
                 --reuse-pull-request-number "${{ github.event.pull_request.number }}" \
@@ -165,7 +175,8 @@ jobs:
         run: |
           if [ "$(python -c 'import json; print(json.load(open("prepare-changed.json"))["shard_count"])')" = 0 ]; then
             python -c 'import json; json.dump({"status":"not_applicable","passed":True,"qualification_eligible":False,"dispatch_shards":[]},open("mutation-projection.json","w"),separators=(",",":"))'
-            echo 'matrix={"shard":[]}' >> "$GITHUB_OUTPUT"
+            echo 'matrix_first={"shard":[]}' >> "$GITHUB_OUTPUT"
+            echo 'matrix_second={"shard":[]}' >> "$GITHUB_OUTPUT"
             exit 0
           fi
           set +e
@@ -173,13 +184,16 @@ jobs:
             --advisory-projection-ledger .github/mutation-observed-ledger.json \
             --advisory-projection-manifests mutation-changed-manifests \
             --advisory-projection-matrix advisory-reuse.json \
+            --advisory-projection-scope-record mutation-changed-manifests/mutation-pr-scope.json \
             --engine-budget-seconds 21300 --json > mutation-projection.json
           status=$?
           set -e
           if python -c 'import json,sys; value=json.load(open("mutation-projection.json")); sys.exit(0 if value.get("passed") is True else 2)'; then
-            echo "matrix=$(python -c 'import json; print(json.dumps(json.load(open("advisory-reuse.json"))["matrix"],separators=(",",":")))')" >> "$GITHUB_OUTPUT"
+            indexes=$(python -c 'import json; print(" ".join(map(str,json.load(open("advisory-reuse.json"))["matrix"]["shard"])))')
+            INDEXES="$indexes" python -c 'import json,os; indexes=[int(value) for value in os.environ["INDEXES"].split()]; output=open(os.environ["GITHUB_OUTPUT"],"a"); output.write("matrix_first="+json.dumps({"shard":[i for i in indexes if i<256]},separators=(",",":"))+"\n"); output.write("matrix_second="+json.dumps({"shard":[i for i in indexes if i>=256]},separators=(",",":"))+"\n"); output.close()'
           else
-            echo 'matrix={"shard":[]}' >> "$GITHUB_OUTPUT"
+            echo 'matrix_first={"shard":[]}' >> "$GITHUB_OUTPUT"
+            echo 'matrix_second={"shard":[]}' >> "$GITHUB_OUTPUT"
           fi
           exit "$status"
       - name: Retain advisory-scope manifests
@@ -197,8 +211,8 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-  changed-shard:
-    if: (github.event.action != 'labeled' || github.event.label.name == 'mutation-full-matrix-authorized') && needs.admission-gate.result == 'success' && needs.changed-prepare.result == 'success' && needs.changed-prepare.outputs.shard_count != '0' && needs.changed-prepare.outputs.matrix != '{"shard":[]}'
+  changed-shard-first:
+    if: (github.event.action != 'labeled' || github.event.label.name == 'mutation-full-matrix-authorized') && needs.admission-gate.result == 'success' && needs.changed-prepare.result == 'success' && needs.changed-prepare.outputs.shard_count != '0' && needs.changed-prepare.outputs.matrix_first != '{"shard":[]}'
     needs: [admission-gate, changed-prepare]
     name: mutation (changed shard ${{ matrix.shard }})
     runs-on: ubuntu-latest
@@ -206,7 +220,7 @@ jobs:
     strategy:
       fail-fast: false
       max-parallel: 20
-      matrix: ${{ fromJSON(needs.changed-prepare.outputs.matrix) }}
+      matrix: ${{ fromJSON(needs.changed-prepare.outputs.matrix_first) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -258,6 +272,124 @@ jobs:
           uv run --no-sync python -m fettle.mutation_test --root . \
             --manifest "mutation-pr-source/mutation-changed-manifests/partition-${{ matrix.shard }}.json" \
             --manifest-scope mutation-pr-source/mutation-changed-manifests \
+            --scope-record mutation-pr-source/mutation-changed-manifests/mutation-pr-scope.json \
+            --shard-index "${{ matrix.shard }}" --shard-count "$SHARD_COUNT" \
+            --advisory-execution --timeout 21300 --json > mutation-report.json.tmp
+          status=$?
+          set -e
+          python -c 'import json; value=json.load(open("mutation-report.json.tmp")); assert isinstance(value,dict)'
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          path = Path("mutation-report.json.tmp")
+          report = json.loads(path.read_text(encoding="utf-8"))
+          report.update(
+              run_id=os.environ["GITHUB_RUN_ID"],
+              run_attempt=os.environ["GITHUB_RUN_ATTEMPT"],
+              fresh_execution=True,
+          )
+          path.write_text(json.dumps(report, separators=(",", ":")) + "\n", encoding="utf-8")
+          PY
+          mkdir -p mutation-pr-upload/mutation-pr-shard-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}
+          mv mutation-report.json.tmp mutation-pr-upload/mutation-pr-shard-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}/mutation-report.json
+          exit "$status"
+      - name: Retain shard report (attempt 1)
+        id: shard_report_upload_1
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: mutation-pr-shard-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}
+          path: mutation-pr-upload
+          if-no-files-found: error
+          retention-days: 90
+      - name: Back off before shard report upload attempt 2
+        if: always() && steps.shard_report_upload_1.outcome == 'failure'
+        run: sleep 30
+      - name: Retain shard report (attempt 2)
+        id: shard_report_upload_2
+        if: always() && steps.shard_report_upload_1.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: mutation-pr-shard-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}
+          path: mutation-pr-upload
+          if-no-files-found: error
+          retention-days: 90
+      - name: Back off before shard report upload attempt 3
+        if: always() && steps.shard_report_upload_1.outcome == 'failure' && steps.shard_report_upload_2.outcome == 'failure'
+        run: sleep 60
+      - name: Retain shard report (attempt 3)
+        if: always() && steps.shard_report_upload_1.outcome == 'failure' && steps.shard_report_upload_2.outcome == 'failure'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: mutation-pr-shard-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}
+          path: mutation-pr-upload
+          if-no-files-found: error
+          retention-days: 90
+
+  changed-shard-second:
+    if: always() && (github.event.action != 'labeled' || github.event.label.name == 'mutation-full-matrix-authorized') && needs.admission-gate.result == 'success' && needs.changed-prepare.result == 'success' && needs.changed-prepare.outputs.shard_count != '0' && needs.changed-prepare.outputs.matrix_second != '{"shard":[]}'
+    needs: [admission-gate, changed-prepare, changed-shard-first]
+    name: mutation (changed shard ${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix: ${{ fromJSON(needs.changed-prepare.outputs.matrix_second) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12.13"
+      - uses: astral-sh/setup-uv@eb1897b8dc4b5d5bfe39a428a8f2304605e0983c # v7.0.0
+      - name: Install pinned mutation tools
+        run: |
+          uv venv --python 3.12.13
+          uv pip install --quiet --require-hashes -r requirements-mutation.txt
+          uv pip install --quiet --no-deps -e .
+      - name: Download advisory manifests (attempt 1)
+        id: manifests_download_1
+        continue-on-error: true
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: mutation-pr-manifests-${{ github.run_id }}
+          path: mutation-pr-source
+      - name: Back off before manifest download attempt 2
+        if: steps.manifests_download_1.outcome == 'failure'
+        run: sleep 30
+      - name: Download advisory manifests (attempt 2)
+        id: manifests_download_2
+        if: steps.manifests_download_1.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: mutation-pr-manifests-${{ github.run_id }}
+          path: mutation-pr-source
+      - name: Back off before manifest download attempt 3
+        if: steps.manifests_download_1.outcome == 'failure' && steps.manifests_download_2.outcome == 'failure'
+        run: sleep 60
+      - name: Download advisory manifests (attempt 3)
+        if: steps.manifests_download_1.outcome == 'failure' && steps.manifests_download_2.outcome == 'failure'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: mutation-pr-manifests-${{ github.run_id }}
+          path: mutation-pr-source
+      - name: Execute one manifest-bound advisory attempt
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          SHARD_COUNT: ${{ needs.changed-prepare.outputs.shard_count }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          set +e
+          uv run --no-sync python -m fettle.mutation_test --root . \
+            --manifest "mutation-pr-source/mutation-changed-manifests/partition-${{ matrix.shard }}.json" \
+            --manifest-scope mutation-pr-source/mutation-changed-manifests \
+            --scope-record mutation-pr-source/mutation-changed-manifests/mutation-pr-scope.json \
             --shard-index "${{ matrix.shard }}" --shard-count "$SHARD_COUNT" \
             --advisory-execution --timeout 21300 --json > mutation-report.json.tmp
           status=$?
@@ -315,7 +447,7 @@ jobs:
 
   aggregate:
     if: always() && (github.event.action != 'labeled' || github.event.label.name == 'mutation-full-matrix-authorized')
-    needs: [admission-gate, changed-prepare, changed-shard]
+    needs: [admission-gate, changed-prepare, changed-shard-first, changed-shard-second]
     name: ${{ (github.event.action != 'labeled' || github.event.label.name == 'mutation-full-matrix-authorized') && 'mutation evidence' || 'mutation evidence (label no-op)' }}
     runs-on: ubuntu-latest
     steps:
@@ -400,7 +532,8 @@ jobs:
                 --aggregate mutation-pr-reports \
                 --aggregate-advisory \
                 --aggregate-scope mutation-pr-source/mutation-changed-manifests \
-              --shard-count "$SHARD_COUNT" --json > mutation-report.json.tmp
+                --aggregate-scope-record mutation-pr-source/mutation-changed-manifests/mutation-pr-scope.json \
+                --shard-count "$SHARD_COUNT" --json > mutation-report.json.tmp
               status=$?
               set -e
               if python -c 'import json; value=json.load(open("mutation-report.json.tmp")); assert isinstance(value,dict)' 2>/dev/null; then

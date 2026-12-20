@@ -1,0 +1,54 @@
+{
+  "schema_version": "1",
+  "kind": "mutation_observed_ledger_derivation_digest",
+  "line_count_derivation": "For each shard and file, count the unique physical source lines in that retained partition manifest inclusive range union.",
+  "full_source_fixture_sha256": "5641422467fb3861f01eb7602c0ec29e273af206b2459c22462a2bcca03666a0",
+  "derived_line_count_row_count": 2196,
+  "derived_line_count_rows_sha256": "c9291372b501d6e15cd04a8d8306da79bcf319ebdb7b8b5daf24f03feb8a01fa",
+  "representative_rows": [
+    {
+      "run_id": "39946934259",
+      "shard_index": 0,
+      "file": "fettle/config.py",
+      "line_count": 60
+    },
+    {
+      "run_id": "40050518426",
+      "shard_index": 126,
+      "file": "fettle/quality_scan.py",
+      "line_count": 2
+    },
+    {
+      "run_id": "40146257143",
+      "shard_index": 255,
+      "file": "fettle/uat/session.py",
+      "line_count": 2
+    }
+  ],
+  "source_runs": [
+    {
+      "run_id": "39946934259",
+      "attempt": 1,
+      "revision": "4a8ebaad8806f8cf8efc755b657d530a6edc414e",
+      "artifact_name": "mutation-pr-source",
+      "artifact_zip_sha256": "1041adc192a89b8327a934eefda16e5c8a28b1768039d272b5e69ba478b4a712",
+      "manifest_set_sha256": "ab9af7a2708c29cf728a4779cd6a3372c423487186ad8f7f5ccb1879ff368f19"
+    },
+    {
+      "run_id": "40050518426",
+      "attempt": 1,
+      "revision": "e1b15462683644675d121dbb412b6a00ca93b2ee",
+      "artifact_name": "mutation-pr-source",
+      "artifact_zip_sha256": "de0052f107b6cad75810cc86402674482c4b33ef7dbfbe866405faa5c7f056a7",
+      "manifest_set_sha256": "d01291ba47eab24064c94b1990f926816d69e77db617fe9b47ee0718cd69b51a"
+    },
+    {
+      "run_id": "40146257143",
+      "attempt": 2,
+      "revision": "9791109626b7c2009f5d333cb23c33234f3ffb54",
+      "artifact_name": "mutation-pr-source",
+      "artifact_zip_sha256": "6aeab6013dd38bfe611726bcedd37c347edf72d7487894c19bd6080780bf7314",
+      "manifest_set_sha256": "d01291ba47eab24064c94b1990f926816d69e77db617fe9b47ee0718cd69b51a"
+    }
+  ]
+}
