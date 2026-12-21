@@ -6,6 +6,13 @@ Candidate tree: `8db3ba558c6d6e013f533e044888e86103cb382e`
 Baseline: `38dc370bb624ccb4b3be5b35a4cf6f4d3c966f45`
 Review status: **RETURN FOR PREPARATION REWORK**
 
+Follow-up status: rework authored and locally verified after this return. A
+second Fable review remains unavailable: one request timed out without review
+text and one bounded retry returned no visible text. Both are non-pass, no third
+request was made, and no Fable approval is claimed. This report preserves the
+original return and appends the remediation rather than rewriting the earlier
+verdict.
+
 ## Executive result
 
 Fable performed a no-stake adversarial review from a sanitized description
@@ -317,11 +324,39 @@ laundered through fixture refresh.
    installed boundaries when applicable, canonical Fettle scan, strict
    completion, and independent exact-tree review.
 
+## Remediation authored after the return
+
+The follow-up candidate keeps the original 50 inventory rows and adds ten
+ordinary near-neighbors. It makes these preparation-only changes:
+
+- pins exact total and per-class counts, unique IDs and command strings, and
+  class/decision/reason invariants;
+- records both owning-seam and effective composed baseline decisions;
+- rejects row deletion, duplicate commands and IDs, class, reason, or owning-seam
+  relabeling, an ordinary block, and premature future-oracle population;
+- asserts exactly two synthetic placeholders become exactly two materialized
+  token patterns, with none left unresolved;
+- adds reason categories and retains the benign-content ablation result;
+- captures all 60 effective decisions through the source-tree dispatcher;
+- supplies a history-required utility that archives exact baseline commit
+  `38dc370`, proves the subprocess imports from that archive, pins tree
+  `f0f15b9`, and reproduces canonical capture digest `3a4f829`; and
+- records the future installed-path oracle as pending on Q5 and Q9, with no
+  invented expected outcome.
+
+The composed capture sends each command as JSON hook data. It never invokes a
+shell with that command. Unrelated optional gates are disabled in the synthetic
+capture configuration so the observation remains bounded to group one. Full
+installed launch-mode behavior, future messages, permission mapping and exit
+status remain future acceptance evidence after Q5/Q9 merge.
+
 ## Supervisory decision
 
-**RETURN FOR PREPARATION REWORK.** Keep `d45e3bd` local and unpushed as the
-first baseline inventory. Do not use its passing tests as authorization to
-implement or as proof of any Q12 acceptance clause. A corrected preparation
-commit needs a new tree identity and fresh review. Q12 behavior remains blocked
-until Q5 reporting-only mode and Q9 message standard merge. PR #105 continues
-to own the advisory-matrix lane.
+The original supervisory decision remains **RETURN FOR PREPARATION REWORK** for
+tree `8db3ba5`. The follow-up closes the reproduced author-checkable defects and
+is **AUTHOR PREPARATION READY, SECOND FABLE REVIEW UNAVAILABLE**. It needs a new
+tree identity and independent exact-tree review before it can be called
+preparation-approved. Do not use it as authorization to implement or as proof
+of any Q12 behavior acceptance clause. Q12 behavior remains blocked until Q5
+reporting-only mode and Q9 message standard merge. PR #105 continues to own the
+advisory-matrix lane.

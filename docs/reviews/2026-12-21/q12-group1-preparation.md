@@ -42,7 +42,8 @@ This preparation does not alter that flow.
 
 ## Corpus contract
 
-`tests/fixtures/q12_group1_main_38dc370.json` contains 50 unique observations:
+`tests/fixtures/q12_group1_main_38dc370.json` contains 50 unique inventory
+observations plus ten ordinary near-neighbors:
 
 | Class | Purpose | Count |
 |---|---|---:|
@@ -51,8 +52,20 @@ This preparation does not alter that flow.
 | `existing_guard_decision` | Decisions that a later change must not weaken | 6 |
 | `ordinary_control` | Ordinary commands that must remain allowed | 9 |
 
-The replay test verifies the baseline commit, bounded seams and classes, unique
-IDs, minimum corpus size, exact group counts, and every recorded decision.
+The replay tests verify the baseline commit, bounded seams and classes, unique
+IDs and command strings, exact group and baseline-decision counts,
+class-to-reason mappings, every recorded owning-seam decision, and every
+effective composed decision. It rejects row deletion, duplicate commands or
+IDs, class/reason relabeling, an ordinary block, and premature population of
+the future oracle. It also rejects moving an inventory row to the other owning
+seam while leaving the two-seam set unchanged.
+
+The exact baseline is pinned by commit `38dc370`, tree `f0f15b9`, and capture
+digest `3a4f829`. The history-required capture utility archives that commit,
+runs its dispatcher with an empty synthetic home and state root, proves the
+subprocess imported Fettle from the extracted archive, and compares all 60
+decisions to the fixture. Ordinary CI tests use the current source tree because
+a depth-1 checkout need not contain the pinned historical commit.
 
 ## Current-main observation
 
@@ -71,6 +84,13 @@ acceptance failure, and `block` does not prove the future reporting-only path.
 An altered-copy contrast inverted one recorded decision and the replay rejected
 it, showing that the passing replay can fail.
 
+The Fable return identified structural weakening paths in the first candidate.
+The revised contract closes those paths and records a reason for each decision.
+A benign-content ablation showed that seven blocks depend on resolving a
+secret-bearing synthetic file; the remaining retained forms stay allowed
+because current main does not resolve their read path. Ten near-neighbors remain
+allowed through the composed dispatcher.
+
 ## Future acceptance evidence
 
 Once Q5 and Q9 merge, implementation must quote and prove the queue contract:
@@ -83,10 +103,14 @@ Required evidence then includes a before/after decision table for all corpus
 rows, failing-before/passing-after tests for newly recognized forms, exact
 reporting-only output and exit status, both installed launch modes, a depth-1
 clean-environment run, Fettle gates, and independent exact-tree review.
+The fixture records this future oracle as pending on Q5 and Q9 and deliberately
+contains no expected post-change value.
 
 ## Not verified
 
-- No Q12 behavior, message, exit status, installed hook, or package was tested.
+- No Q12 behavior, future message, future exit status, or built package was
+  tested. The source-tree dispatcher was exercised only to capture baseline
+  effective decisions.
 - No shell command from the corpus was executed.
 - No claim is made that the retained inventory is sufficient for later groups.
 - Q5 and Q9 integration is unavailable because neither dependency is merged.
@@ -98,3 +122,6 @@ clean-environment run, Fettle gates, and independent exact-tree review.
   records report stale work-item scope digests. This candidate does not alter
   those records or claim completion.
 - The author is not an independent verifier.
+- The requested second Fable review is unavailable: the first request timed out
+  without text and one bounded retry returned no visible review text. Neither
+  result is review evidence, and no third request was made.
