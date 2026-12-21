@@ -1,9 +1,9 @@
 # Q12 group 1 Fable adversarial review and supervisory report
 
-Date: 2026-12-21  
-Candidate: `d45e3bded22a01a4a9970abe10210fb9e017fe81`  
-Candidate tree: `8db3ba558c6d6e013f533e044888e86103cb382e`  
-Baseline: `38dc370bb624ccb4b3be5b35a4cf6f4d3c966f45`  
+Date: 2026-12-21
+Candidate: `d45e3bded22a01a4a9970abe10210fb9e017fe81`
+Candidate tree: `8db3ba558c6d6e013f533e044888e86103cb382e`
+Baseline: `38dc370bb624ccb4b3be5b35a4cf6f4d3c966f45`
 Review status: **RETURN FOR PREPARATION REWORK**
 
 ## Executive result
@@ -71,8 +71,8 @@ requires only seven ordinary rows and does not require ordinary rows to be
 
 ### F1 — Structural test permits corpus weakening
 
-Severity: **High**  
-Fable references: A1, part of E1  
+Severity: **High**
+Fable references: A1, part of E1
 Disposition: **Confirmed**
 
 The record says the fixture contains 50 rows: five retained gaps, 30 retained
@@ -99,8 +99,8 @@ Required correction before preparation approval:
 
 ### F2 — Future would-block acceptance has no oracle
 
-Severity: **High**  
-Fable references: B1, C2, E1  
+Severity: **High**
+Fable references: B1, C2, E1
 Disposition: **Confirmed, with scope qualification**
 
 The baseline fixture intentionally has no `expected_after` or installed-hook
@@ -116,8 +116,8 @@ built.
 
 ### F3 — Baseline provenance is a pinned assertion, not an independent capture
 
-Severity: **Medium**  
-Fable reference: A2  
+Severity: **Medium**
+Fable reference: A2
 Disposition: **Confirmed**
 
 The test asserts a baseline commit string and replays current checkout
@@ -133,8 +133,8 @@ decisions.
 
 ### F4 — Single altered-decision contrast is too narrow
 
-Severity: **Medium**  
-Fable reference: A3  
+Severity: **Medium**
+Fable reference: A3
 Disposition: **Confirmed**
 
 The executed contrast inverted one row and showed that exact-decision replay can
@@ -149,8 +149,8 @@ the same defect impossible.
 
 ### F5 — Synthetic-token materialization needs explicit integrity checks
 
-Severity: **Medium**  
-Fable references: A4, D4  
+Severity: **Medium**
+Fable references: A4, D4
 Disposition: **Confirmed in part**
 
 The fixture contains two placeholder occurrences. Runtime materialization
@@ -164,8 +164,8 @@ printing the materialized value. Keep failure output redacted.
 
 ### F6 — Secret-token ablation changes seven decisions and needs reason labels
 
-Severity: **Medium**  
-Fable reference: B2  
+Severity: **Medium**
+Fable reference: B2
 Disposition: **Confirmed, interpretation narrowed**
 
 Replacing the synthetic credential content with benign text changed seven
@@ -185,8 +185,8 @@ ablation as diagnostic evidence.
 
 ### F7 — Full composed and installed observables remain absent
 
-Severity: **High for future acceptance; Medium for preparation**  
-Fable references: C1, C2, C3  
+Severity: **High for future acceptance; Medium for preparation**
+Fable references: C1, C2, C3
 Disposition: **Confirmed with a partial falsification**
 
 Every row was replayed through the other of the two named seams. No non-owning
@@ -206,8 +206,8 @@ but cannot be the acceptance observable.
 
 ### F8 — Ordinary and bypass variants are too sparse for implementation defense
 
-Severity: **Medium**  
-Fable reference: B4  
+Severity: **Medium**
+Fable reference: B4
 Disposition: **Confirmed as a future-contract risk**
 
 The five exact bypasses satisfy the queue's named inventory, but nine generic
@@ -222,8 +222,8 @@ into Q12 shell-command families that the queue does not authorize.
 
 ### F9 — Strict completion and impact evidence remain non-pass
 
-Severity: **Medium process blocker**  
-Fable reference: E3  
+Severity: **Medium process blocker**
+Fable reference: E3
 Disposition: **Confirmed; already disclosed**
 
 Strict completion fails on ten stale scope digests and reproduces on an exact
@@ -235,7 +235,7 @@ hooks are hygiene evidence only; they do not prove Q12 properties.
 
 ### N1 — Publishing the five bypasses newly creates a security disclosure
 
-Fable reference: D3  
+Fable reference: D3
 Disposition: **Not reproduced as a new candidate disclosure**
 
 The repository is public, but the five exact forms already appear on baseline
@@ -245,7 +245,7 @@ risk decision outside this preparation diff.
 
 ### N2 — Current replay reads user credentials or executes shell commands
 
-Fable reference: D2  
+Fable reference: D2
 Disposition: **Not reproduced**
 
 The test creates synthetic files below pytest's temporary directory and passes
@@ -256,7 +256,7 @@ file access, but no current evidence shows an external credential read.
 
 ### N3 — Every environment variant is required for this inert direct-function test
 
-Fable reference: D1  
+Fable reference: D1
 Disposition: **Deferred to the owning runtime boundary**
 
 Empty-home, symlinked temporary-root, parallel, clean-wheel, and both-launch-mode
@@ -266,7 +266,7 @@ Its record already says installed evidence is absent.
 
 ### N4 — Add expected-after values now
 
-Fable reference: B1  
+Fable reference: B1
 Disposition: **Do not encode dependency behavior prematurely**
 
 The need for a future oracle is confirmed, but exact messages and reporting-only
@@ -276,7 +276,7 @@ were current main.
 
 ### N5 — Advisory-to-allow is outside all regression obligations
 
-Fable reference: B3  
+Fable reference: B3
 Disposition: **Narrowed**
 
 The queue explicitly says no command that was *blocked* becomes allowed, so its
