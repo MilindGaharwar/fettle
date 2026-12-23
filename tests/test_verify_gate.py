@@ -706,6 +706,58 @@ class TestRunVerify:
         assert stamp["source_state_unavailable"] is True
         assert "malformed source status" in stamp["error"]
 
+    @pytest.mark.parametrize(
+        "status_output",
+        [
+            b"?? visible.py\0\0?? hidden.py\0",
+            b"?? visible.py\0\0garbage\0",
+            b"ZZ source.py\0",
+        ],
+    )
+    def test_malformed_status_stream_is_controlled_tool_error(
+        self, tmp_path, status_output,
+    ):
+        repo = _git_repo(tmp_path)
+        (repo / "tests").mkdir()
+        (repo / "tests" / "test_green.py").write_text("def test_green(): assert True\n")
+        _commit_all(repo)
+
+        with (patch("fettle.verify_gate.discover_test_config", return_value=_pytest_config()),
+              patch("fettle.verify_gate._source_git_bytes", return_value=status_output)):
+            stamp = run_verify(str(repo), _cfg(scope="full"))
+
+        assert stamp["ok"] is False
+        assert stamp["result_state"] == ResultState.TOOL_ERROR
+        assert stamp["source_state_unavailable"] is True
+        assert "malformed source status" in stamp["error"]
+
+    @pytest.mark.parametrize(
+        ("state", "paths"),
+        [
+            ("??", ("untracked.py",)),
+            ("!!", ("ignored.py",)),
+            (" M", ("modified.py",)),
+            ("A ", ("added.py",)),
+            ("T ", ("type-changed",)),
+            ("UU", ("conflicted.py",)),
+            ("R ", ("new.py", "old.py")),
+            ("C ", ("copy.py", "source.py")),
+            (" R", ("new.py", "old.py")),
+            (" C", ("copy.py", "source.py")),
+        ],
+    )
+    def test_documented_porcelain_v1_statuses_are_accepted(
+        self, tmp_path, state, paths,
+    ):
+        from fettle.verify_gate import _source_status_records
+
+        output = f"{state} {paths[0]}".encode() + b"\0"
+        if len(paths) == 2:
+            output += paths[1].encode() + b"\0"
+
+        with patch("fettle.verify_gate._source_git_bytes", return_value=output):
+            assert _source_status_records(str(tmp_path)) == [(state, paths)]
+
     def test_transient_pre_run_git_failure_cannot_be_overwritten_by_green_tests(
         self, tmp_path,
     ):

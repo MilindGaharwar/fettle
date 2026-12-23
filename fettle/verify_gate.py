@@ -649,9 +649,11 @@ def _source_status_records(cwd: str) -> list[tuple[str, tuple[str, ...]]]:
     if output and not output.endswith(b"\0"):
         raise SourceStateError("Git returned an incomplete source status")
     fields = output.split(b"\0")
+    if any(not field for field in fields[:-1]):
+        raise SourceStateError("Git returned malformed source status")
     records: list[tuple[str, tuple[str, ...]]] = []
     index = 0
-    while index < len(fields) and fields[index]:
+    while index < len(fields) - 1:
         field = fields[index]
         if len(field) < 4 or field[2:3] != b" ":
             raise SourceStateError("Git returned malformed source status")
@@ -659,6 +661,8 @@ def _source_status_records(cwd: str) -> list[tuple[str, tuple[str, ...]]]:
             state = field[:2].decode("ascii", "strict")
         except UnicodeDecodeError as error:
             raise SourceStateError("Git returned malformed source status") from error
+        if not _is_valid_source_status(state):
+            raise SourceStateError("Git returned malformed source status")
         paths = [_source_path(field[3:])]
         index += 1
         if "R" in state or "C" in state:
@@ -669,6 +673,17 @@ def _source_status_records(cwd: str) -> list[tuple[str, tuple[str, ...]]]:
         if not all(_is_fettle_state_path(path) for path in paths):
             records.append((state, tuple(paths)))
     return records
+
+
+def _is_valid_source_status(state: str) -> bool:
+    if state in {"??", "!!", "DD", "AU", "UD", "UA", "DU", "AA", "UU"}:
+        return True
+    index_state, worktree_state = state
+    return (
+        index_state in " MTADRC"
+        and worktree_state in " MTDRC"
+        and state != "  "
+    )
 
 
 def _source_path(value: bytes) -> str:
