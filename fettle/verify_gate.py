@@ -544,15 +544,13 @@ def _policy_digest(config: dict) -> str:
 
 def _source_snapshot(cwd: str) -> tuple[str, str]:
     revision = _head_sha(cwd)
-    status = _git_out(cwd, "status", "--porcelain=v1", "--untracked-files=all")
+    status = _snapshot_status(cwd)
     untracked: list[dict[str, str]] = []
     root = Path(cwd).resolve()
     for line in status.splitlines():
         if not line.startswith("?? "):
             continue
         relative = line[3:]
-        if relative == ".fettle" or relative.startswith(".fettle/"):
-            continue
         candidate = (root / relative).resolve()
         try:
             candidate.relative_to(root)
@@ -568,11 +566,8 @@ def _source_snapshot(cwd: str) -> tuple[str, str]:
         })
     snapshot = {
         "revision": revision,
-        "status": "\n".join(
-            line for line in status.splitlines()
-            if line[3:] != ".fettle" and not line[3:].startswith(".fettle/")
-        ),
-        "diff": _git_out(cwd, "diff", "HEAD", "--binary"),
+        "status": status,
+        "diff": _source_diff(cwd, binary=True),
         "untracked": sorted(untracked, key=lambda item: item["path"]),
     }
     return _json_digest(snapshot), revision
@@ -590,9 +585,37 @@ def _snapshot_status(cwd: str) -> str:
     return "\n".join(
         line for line in _git_out(
             cwd, "status", "--porcelain=v1", "--untracked-files=all",
-        ).splitlines()
-        if line[3:] != ".fettle" and not line[3:].startswith(".fettle/")
+        ).splitlines() if len(line) > 3 and not _is_fettle_state_path(line[3:])
     )
+
+
+def _is_fettle_state_path(path: str) -> bool:
+    normalized = path.replace("\\", "/").removeprefix("./")
+    return normalized == ".fettle" or normalized.startswith(".fettle/")
+
+
+def _source_diff(cwd: str, *, binary: bool = False) -> str:
+    args = ["diff", "HEAD"]
+    if binary:
+        args.append("--binary")
+    args.extend(("--", ".", ":(exclude).fettle", ":(exclude).fettle/**"))
+    return _git_out(cwd, *args)
+
+
+def _source_path_states(cwd: str) -> dict[str, str]:
+    root = Path(cwd).resolve()
+    states: dict[str, str] = {}
+    for line in _snapshot_status(cwd).splitlines():
+        if len(line) <= 3:
+            continue
+        path = line[3:]
+        candidate = root / path
+        try:
+            content = candidate.read_bytes()
+        except OSError:
+            content = b"<missing>"
+        states[path] = line[:2] + ":" + hashlib.sha256(content).hexdigest()
+    return states
 
 
 def _capture_pre_run_state(cwd: str, target: dict) -> None:
@@ -600,23 +623,24 @@ def _capture_pre_run_state(cwd: str, target: dict) -> None:
     target["source_snapshot_digest"] = digest
     target["source_revision"] = revision
     target["dirty_digest"] = _dirty_digest(cwd)
-    target["_pre_run_status"] = _snapshot_status(cwd)
+    target["_pre_run_path_states"] = _source_path_states(cwd)
 
 
 def _capture_post_run_state(cwd: str, target: dict) -> None:
     digest, _revision = _source_snapshot(cwd)
     target["post_run_snapshot_digest"] = digest
     target["post_run_dirty_digest"] = _dirty_digest(cwd)
-    before = str(target.pop("_pre_run_status", ""))
-    after = _snapshot_status(cwd)
+    before_states = target.pop("_pre_run_path_states", {})
+    after_states = _source_path_states(cwd)
     if (
         digest == target.get("source_snapshot_digest")
         and target["post_run_dirty_digest"] == target.get("dirty_digest")
     ):
         return
-    changed = sorted({
-        line[3:] for line in {*before.splitlines(), *after.splitlines()} if len(line) > 3
-    })
+    changed = sorted(
+        path for path in set(before_states) | set(after_states)
+        if before_states.get(path) != after_states.get(path)
+    )
     detail = "source tree changed during verification"
     if changed:
         detail += ": " + ", ".join(changed)
@@ -848,8 +872,8 @@ def _dirty_digest(cwd: str) -> str:
     """
     import hashlib
     material = (
-        _git_out(cwd, "status", "--porcelain")
-        + _git_out(cwd, "diff", "HEAD")
+        _snapshot_status(cwd)
+        + _source_diff(cwd)
     )
     return hashlib.sha256(material.encode("utf-8", "replace")).hexdigest()[:16]
 

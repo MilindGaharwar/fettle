@@ -532,6 +532,78 @@ class TestRunVerify:
         assert stamp["ok"] is True
         assert artifact.source["snapshot_digest"] == artifact.source["post_run_snapshot_digest"]
 
+    def test_tracked_fettle_state_changed_during_pytest_is_not_source_drift(self, tmp_path):
+        repo = _git_repo(tmp_path)
+        source = repo / "source.py"
+        source.write_text("VALUE = 1\n")
+        runtime = repo / ".fettle" / "runtime"
+        runtime.parent.mkdir()
+        runtime.write_text("before\n")
+        (repo / "tests").mkdir()
+        (repo / "tests" / "test_source.py").write_text(
+            "from pathlib import Path\n\n"
+            "def test_updates_fettle_state():\n"
+            "    Path('.fettle/runtime').write_text('after\\n')\n"
+        )
+        _commit_all(repo)
+        subprocess.run(["git", "add", "-f", ".fettle/runtime"], cwd=repo, check=True)
+        subprocess.run(["git", "commit", "-qm", "track fettle fixture"], cwd=repo, check=True)
+        source.write_text("VALUE = 2\n")
+        state = repo / "state" / "sess-tracked-fettle"
+        _write_edits(state, [str(source)])
+
+        with (patch("fettle.config.state_dir", return_value=state),
+              patch("fettle.verify_gate.discover_test_config", return_value=_pytest_config())):
+            stamp = run_verify(str(repo), _cfg(), session_id="sess-tracked-fettle")
+
+        assert runtime.read_text() == "after\n"
+        assert stamp["ok"] is True
+        assert stamp.get("source_drift") is not True
+        assert stamp["source_snapshot_digest"] == stamp["post_run_snapshot_digest"]
+        assert stamp["dirty_digest"] == stamp["post_run_dirty_digest"]
+
+    def test_tracked_fettle_state_is_excluded_from_all_source_identity_paths(self, tmp_path):
+        from fettle.verify_gate import _dirty_digest, _snapshot_status, _source_snapshot
+
+        repo = _git_repo(tmp_path)
+        runtime = repo / ".fettle" / "runtime"
+        runtime.parent.mkdir()
+        runtime.write_text("before\n")
+        (repo / "source.py").write_text("VALUE = 1\n")
+        _commit_all(repo)
+        subprocess.run(["git", "add", "-f", ".fettle/runtime"], cwd=repo, check=True)
+        subprocess.run(["git", "commit", "-qm", "track fettle fixture"], cwd=repo, check=True)
+        before = (_dirty_digest(str(repo)), _source_snapshot(str(repo)), _snapshot_status(str(repo)))
+
+        runtime.write_text("after\n")
+        after = (_dirty_digest(str(repo)), _source_snapshot(str(repo)), _snapshot_status(str(repo)))
+
+        assert after == before
+
+    def test_drift_message_names_only_source_changed_during_verification(self, tmp_path):
+        repo = _git_repo(tmp_path)
+        existing = repo / "existing.py"
+        changed = repo / "changed.py"
+        existing.write_text("VALUE = 1\n")
+        changed.write_text("VALUE = 1\n")
+        (repo / "tests").mkdir()
+        (repo / "tests" / "test_source.py").write_text(
+            "from pathlib import Path\n\n"
+            "def test_changes_source(): Path('changed.py').write_text('VALUE = 3\\n')\n"
+        )
+        _commit_all(repo)
+        existing.write_text("VALUE = 2\n")
+        state = repo / "state" / "sess-precise-drift"
+        _write_edits(state, [str(existing)])
+
+        with (patch("fettle.config.state_dir", return_value=state),
+              patch("fettle.verify_gate.discover_test_config", return_value=_pytest_config())):
+            stamp = run_verify(str(repo), _cfg(), session_id="sess-precise-drift")
+
+        assert stamp["ok"] is False
+        assert stamp["error"].endswith("source tree changed during verification: changed.py")
+        assert "existing.py" not in stamp["error"]
+
     def test_scope_fallback_fields_are_bound_into_canonical_evidence(self, tmp_path):
         repo = _git_repo(tmp_path)
         orphan = repo / "orphan.py"
@@ -934,6 +1006,32 @@ class TestStopGate:
 
         assert result.decision == Decision.ADVISORY
         assert "unsupported" in result.message
+
+    def test_stale_1150_implementation_stamp_is_rejected(self, tmp_path):
+        repo = _git_repo(tmp_path)
+        (repo / ".fettle.toml").write_text(
+            f'[profile]\ntest_command = "{sys.executable} -m pytest tests"\n'
+        )
+        (repo / "tests").mkdir()
+        (repo / "tests" / "test_pass.py").write_text("def test_pass(): assert True\n")
+        src = repo / "src.py"
+        src.write_text("x = 1\n")
+        _commit_all(repo)
+        src.write_text("x = 2\n")
+        state = repo / "state" / "sess-g"
+        _write_edits(state, [str(src)])
+        with patch("fettle.config.state_dir", return_value=state):
+            run_verify(str(repo), _cfg(), session_id="sess-g")
+        sidecar = repo / EVIDENCE_RELPATH
+        artifact = json.loads(sidecar.read_text())
+        assert artifact["producer"]["version"] == "1.15.0"
+
+        with (patch("fettle.config.state_dir", return_value=state),
+              patch("fettle.verify_gate._producer_digest", return_value="sha256:" + "0" * 64)):
+            result = run_check(_gate_ctx(repo, _cfg()))
+
+        assert result.decision == Decision.ADVISORY
+        assert "wrong_producer" in result.message
 
     def test_fettle_runtime_files_do_not_invalidate_their_own_evidence(self, tmp_path):
         subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)

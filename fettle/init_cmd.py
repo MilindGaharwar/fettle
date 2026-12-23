@@ -82,6 +82,20 @@ def init_repo_files(repo_root: Path, dry_run: bool) -> list[Step]:
         else:
             target.write_text(content)
             steps.append(Step(fname, "created", str(target)))
+    try:
+        ignored = subprocess.run(
+            ["git", "check-ignore", "--no-index", "-q", ".fettle/runtime"],
+            cwd=repo_root, capture_output=True, timeout=5,
+        ).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        ignored = False
+    if ignored:
+        steps.append(Step(".gitignore", "ok", ".fettle/ is ignored"))
+    else:
+        steps.append(Step(
+            ".gitignore", "action",
+            "add .fettle/ to .gitignore to keep Fettle runtime state out of commits",
+        ))
     return steps
 
 
