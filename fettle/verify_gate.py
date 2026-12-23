@@ -655,7 +655,10 @@ def _source_status_records(cwd: str) -> list[tuple[str, tuple[str, ...]]]:
         field = fields[index]
         if len(field) < 4 or field[2:3] != b" ":
             raise SourceStateError("Git returned malformed source status")
-        state = field[:2].decode("ascii", "strict")
+        try:
+            state = field[:2].decode("ascii", "strict")
+        except UnicodeDecodeError as error:
+            raise SourceStateError("Git returned malformed source status") from error
         paths = [_source_path(field[3:])]
         index += 1
         if "R" in state or "C" in state:

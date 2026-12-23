@@ -691,6 +691,21 @@ class TestRunVerify:
             with pytest.raises(SourceStateError, match="not valid UTF-8"):
                 _source_status_records(str(tmp_path))
 
+    def test_non_ascii_status_bytes_are_controlled_tool_error(self, tmp_path):
+        repo = _git_repo(tmp_path)
+        (repo / "tests").mkdir()
+        (repo / "tests" / "test_green.py").write_text("def test_green(): assert True\n")
+        _commit_all(repo)
+
+        with (patch("fettle.verify_gate.discover_test_config", return_value=_pytest_config()),
+              patch("fettle.verify_gate._source_git_bytes", return_value=b"\xff? source.py\0")):
+            stamp = run_verify(str(repo), _cfg(scope="full"))
+
+        assert stamp["ok"] is False
+        assert stamp["result_state"] == ResultState.TOOL_ERROR
+        assert stamp["source_state_unavailable"] is True
+        assert "malformed source status" in stamp["error"]
+
     def test_transient_pre_run_git_failure_cannot_be_overwritten_by_green_tests(
         self, tmp_path,
     ):
