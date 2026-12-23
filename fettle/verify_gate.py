@@ -66,6 +66,10 @@ class SourceStateError(RuntimeError):
     """Git could not provide a trustworthy view of repository source state."""
 
 
+class GitExitError(SourceStateError):
+    """Git ran but returned a nonzero status."""
+
+
 STAMP_RELPATH = os.path.join(".fettle", "verify.json")
 EVIDENCE_RELPATH = os.path.join(".fettle", "verify-evidence.json")
 FAILURE_HISTORY_RELPATH = os.path.join(".fettle", "test-failures.json")
@@ -556,7 +560,7 @@ def _policy_digest(config: dict) -> str:
 
 
 def _source_snapshot(cwd: str) -> tuple[str, str]:
-    revision = _source_git_out(cwd, "rev-parse", "HEAD").strip()
+    revision = _source_revision(cwd)
     records = _source_status_records(cwd)
     status = _status_identity(records)
     untracked: list[dict[str, str]] = []
@@ -581,7 +585,7 @@ def _source_snapshot(cwd: str) -> tuple[str, str]:
     snapshot = {
         "revision": revision,
         "status": status,
-        "diff": _source_diff(cwd, binary=True),
+        "diff": _source_diff(cwd, binary=True, revision=revision),
         "untracked": sorted(untracked, key=lambda item: item["path"]),
     }
     return _json_digest(snapshot), revision
@@ -608,8 +612,16 @@ def _is_fettle_state_path(path: str) -> bool:
     return normalized == ".fettle" or normalized.startswith(".fettle/")
 
 
-def _source_diff(cwd: str, *, binary: bool = False) -> str:
-    args = ["diff", "HEAD"]
+def _source_diff(
+    cwd: str, *, binary: bool = False, revision: str | None = None,
+) -> str:
+    if revision is None:
+        revision = _source_revision(cwd)
+    args = ["diff"]
+    if revision:
+        args.append("HEAD")
+    else:
+        args.append("--cached")
     if binary:
         args.append("--binary")
     args.extend(("--", ".", ":(exclude).fettle", ":(exclude).fettle/**"))
@@ -634,6 +646,8 @@ def _source_status_records(cwd: str) -> list[tuple[str, tuple[str, ...]]]:
     output = _source_git_bytes(
         cwd, "status", "--porcelain=v1", "-z", "--untracked-files=all",
     )
+    if output and not output.endswith(b"\0"):
+        raise SourceStateError("Git returned an incomplete source status")
     fields = output.split(b"\0")
     records: list[tuple[str, tuple[str, ...]]] = []
     index = 0
@@ -642,16 +656,36 @@ def _source_status_records(cwd: str) -> list[tuple[str, tuple[str, ...]]]:
         if len(field) < 4 or field[2:3] != b" ":
             raise SourceStateError("Git returned malformed source status")
         state = field[:2].decode("ascii", "strict")
-        paths = [os.fsdecode(field[3:])]
+        paths = [_source_path(field[3:])]
         index += 1
         if "R" in state or "C" in state:
             if index >= len(fields) or not fields[index]:
                 raise SourceStateError("Git returned an incomplete rename status")
-            paths.append(os.fsdecode(fields[index]))
+            paths.append(_source_path(fields[index]))
             index += 1
         if not all(_is_fettle_state_path(path) for path in paths):
             records.append((state, tuple(paths)))
     return records
+
+
+def _source_path(value: bytes) -> str:
+    path = os.fsdecode(value)
+    if any(0xD800 <= ord(character) <= 0xDFFF for character in path):
+        raise SourceStateError("Git returned a source path that is not valid UTF-8")
+    return path
+
+
+def _source_revision(cwd: str) -> str:
+    try:
+        return _source_git_out(cwd, "rev-parse", "--verify", "HEAD").strip()
+    except GitExitError as head_error:
+        try:
+            inside = _source_git_out(cwd, "rev-parse", "--is-inside-work-tree").strip()
+        except SourceStateError as inside_error:
+            raise head_error from inside_error
+        if inside == "true":
+            return ""
+        raise head_error from None
 
 
 def _capture_pre_run_state(cwd: str, target: dict) -> None:
@@ -737,8 +771,14 @@ def _producer_digest() -> str:
 def _verification_artifact(cwd: str, stamp: dict, config: dict) -> EvidenceArtifact:
     source_digest = str(stamp.get("source_snapshot_digest") or "")
     revision = str(stamp.get("source_revision") or "")
+    source_unavailable = False
     if not source_digest:
-        source_digest, revision = _source_snapshot(cwd)
+        try:
+            source_digest, revision = _source_snapshot(cwd)
+        except SourceStateError:
+            source_digest = _json_digest({"source_state": "unavailable"})
+            revision = ""
+            source_unavailable = True
     source = {"snapshot_digest": source_digest}
     if revision:
         source["revision"] = revision
@@ -746,7 +786,7 @@ def _verification_artifact(cwd: str, stamp: dict, config: dict) -> EvidenceArtif
     if post_run_digest:
         source["post_run_snapshot_digest"] = post_run_digest
     exit_code = stamp.get("exit_code")
-    if stamp.get("source_drift"):
+    if stamp.get("source_drift") or source_unavailable:
         result_state = "tool_error"
     elif stamp.get("result_state") in set(ResultState):
         result_state = str(stamp["result_state"])
@@ -932,7 +972,7 @@ def _source_git_bytes(cwd: str, *args: str) -> bytes:
     stdout = proc.stdout.encode() if isinstance(proc.stdout, str) else proc.stdout
     if proc.returncode != 0:
         detail = stderr.decode("utf-8", "replace").strip()
-        raise SourceStateError(detail or f"Git exited with status {proc.returncode}")
+        raise GitExitError(detail or f"Git exited with status {proc.returncode}")
     return stdout
 
 

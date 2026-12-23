@@ -661,6 +661,36 @@ class TestRunVerify:
         assert stamp["source_drift"] is True
         assert "could not inspect source state with Git" in stamp["error"]
 
+    def test_unborn_repository_preserves_green_test_result(self, tmp_path):
+        repo = _git_repo(tmp_path)
+        (repo / "tests").mkdir()
+        (repo / "tests" / "test_green.py").write_text("def test_green(): assert True\n")
+        (repo / ".fettle.toml").write_text(
+            f'[profile]\ntest_command = "{sys.executable} -m pytest tests"\n'
+        )
+
+        stamp = run_verify(str(repo), _cfg(scope="full"))
+
+        assert stamp["ok"] is True
+        assert stamp["source_revision"] == ""
+        assert stamp.get("source_state_unavailable") is not True
+
+    def test_incomplete_ordinary_status_is_rejected(self, tmp_path):
+        from fettle.verify_gate import _source_status_records
+
+        with patch("fettle.verify_gate._source_git_bytes", return_value=b"?? source.py"):
+            with pytest.raises(SourceStateError, match="incomplete source status"):
+                _source_status_records(str(tmp_path))
+
+    def test_non_utf8_source_path_is_controlled_non_pass(self, tmp_path):
+        from fettle.verify_gate import _source_status_records
+
+        with patch(
+            "fettle.verify_gate._source_git_bytes", return_value=b"?? bad\xff.py\0",
+        ):
+            with pytest.raises(SourceStateError, match="not valid UTF-8"):
+                _source_status_records(str(tmp_path))
+
     def test_transient_pre_run_git_failure_cannot_be_overwritten_by_green_tests(
         self, tmp_path,
     ):
