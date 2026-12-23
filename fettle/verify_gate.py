@@ -25,6 +25,7 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -676,14 +677,18 @@ def _source_status_records(cwd: str) -> list[tuple[str, tuple[str, ...]]]:
 
 
 def _is_valid_source_status(state: str) -> bool:
-    if state in {"??", "!!", "DD", "AU", "UD", "UA", "DU", "AA", "UU"}:
-        return True
-    index_state, worktree_state = state
-    return (
-        index_state in " MTADRC"
-        and worktree_state in " MTDRC"
-        and state != "  "
-    )
+    documented = state in {
+        "??", "!!",
+        " M", " T", " A", " D", " R", " C",
+        "M ", "MM", "MT", "MD",
+        "T ", "TM", "TT", "TD",
+        "A ", "AM", "AT", "AD",
+        "D ",
+        "R ", "RM", "RT", "RD",
+        "C ", "CM", "CT", "CD",
+        "DD", "AU", "UD", "UA", "DU", "AA", "UU",
+    }
+    return documented
 
 
 def _source_path(value: bytes) -> str:
@@ -695,7 +700,9 @@ def _source_path(value: bytes) -> str:
 
 def _source_revision(cwd: str) -> str:
     try:
-        return _source_git_out(cwd, "rev-parse", "--verify", "HEAD").strip()
+        revision = _source_git_out(
+            cwd, "rev-parse", "--verify", "HEAD^{commit}",
+        ).strip()
     except GitExitError as head_error:
         try:
             inside = _source_git_out(cwd, "rev-parse", "--is-inside-work-tree").strip()
@@ -704,6 +711,9 @@ def _source_revision(cwd: str) -> str:
         if inside == "true":
             return ""
         raise head_error from None
+    if not re.fullmatch(r"(?:[0-9A-Fa-f]{40}|[0-9A-Fa-f]{64})", revision):
+        raise SourceStateError("Git returned a malformed source revision")
+    return revision
 
 
 def _capture_pre_run_state(cwd: str, target: dict) -> None:
@@ -995,7 +1005,10 @@ def _source_git_bytes(cwd: str, *args: str) -> bytes:
 
 
 def _source_git_out(cwd: str, *args: str) -> str:
-    return _source_git_bytes(cwd, *args).decode("utf-8", "replace")
+    try:
+        return _source_git_bytes(cwd, *args).decode("utf-8", "strict")
+    except UnicodeDecodeError as error:
+        raise SourceStateError("Git returned output that is not valid UTF-8") from error
 
 
 def _head_sha(cwd: str) -> str:
