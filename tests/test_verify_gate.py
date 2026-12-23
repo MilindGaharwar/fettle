@@ -8,6 +8,7 @@ happy paths); one integration test runs real pytest end to end.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import time
@@ -612,6 +613,63 @@ class TestRunVerify:
 
         assert after == before
 
+    def test_literal_backslash_fettle_lookalike_created_during_tests_is_source_drift(
+        self, tmp_path,
+    ):
+        if os.name == "nt":
+            pytest.skip("Windows does not permit a literal backslash in a filename")
+        repo = _git_repo(tmp_path)
+        hostile = ".fettle\\new-source.py"
+        (repo / ".gitignore").write_text(".fettle/\n__pycache__/\n*.pyc\n")
+        (repo / "tests").mkdir()
+        (repo / "tests" / "test_source.py").write_text(
+            "from pathlib import Path\n\n"
+            f"def test_creates_source(): Path({hostile!r}).write_text('VALUE = 1\\n')\n"
+        )
+        _commit_all(repo)
+
+        with patch("fettle.verify_gate.discover_test_config", return_value=_pytest_config()):
+            stamp = run_verify(str(repo), _cfg(scope="full"))
+
+        assert (repo / hostile).is_file()
+        assert stamp["ok"] is False
+        assert stamp["source_drift"] is True
+        assert hostile in stamp["error"]
+
+    def test_bare_fettle_file_remains_in_source_identity(self, tmp_path):
+        from fettle.verify_gate import _dirty_digest, _snapshot_status, _source_snapshot
+
+        repo = _git_repo(tmp_path)
+        lookalike = repo / ".fettle"
+        lookalike.write_text("committed\n")
+        _commit_all(repo)
+        lookalike.write_text("before\n")
+        before = (_dirty_digest(str(repo)), _source_snapshot(str(repo)), _snapshot_status(str(repo)))
+
+        lookalike.write_text("after\n")
+        after = (_dirty_digest(str(repo)), _source_snapshot(str(repo)), _snapshot_status(str(repo)))
+
+        assert after != before
+        assert ".fettle" in after[2]
+
+    @pytest.mark.parametrize(
+        ("path", "excluded"),
+        [
+            (".fettle/runtime", True),
+            (".fettle", False),
+            (".fettle.toml", False),
+            (".fettle-ignore", False),
+            ("x/.fettle/runtime", False),
+            (".fettle\\runtime", False),
+            ("./.fettle/runtime", False),
+            ("..fettle/runtime", False),
+        ],
+    )
+    def test_only_root_fettle_descendants_are_state_paths(self, path, excluded):
+        from fettle.verify_gate import _is_fettle_state_path
+
+        assert _is_fettle_state_path(path) is excluded
+
     @pytest.mark.parametrize(
         ("old_name", "new_name"),
         [("source.py", ".fettle/source.py"), (".fettle/source.py", "source.py")],
@@ -795,19 +853,31 @@ class TestRunVerify:
             with pytest.raises(SourceStateError, match="malformed source status"):
                 _source_status_records(str(tmp_path))
 
-    @pytest.mark.parametrize("revision", ["", "not-a-commit", "�" * 40])
-    def test_malformed_successful_source_revision_is_rejected(self, tmp_path, revision):
+    @pytest.mark.parametrize(
+        "output",
+        [
+            b"", b"not-a-commit\n", b"\xff" * 40 + b"\n", b"A" * 40 + b"\n",
+            b"a" * 40, b"a" * 40 + b"\n\n", b" a" * 40 + b"\n",
+            b"a" * 40 + b" \n", b"\t" + b"a" * 40 + b"\n",
+        ],
+    )
+    def test_malformed_successful_source_revision_is_rejected(self, tmp_path, output):
         from fettle.verify_gate import _source_revision
 
-        with patch("fettle.verify_gate._source_git_out", return_value=revision):
+        with patch("fettle.verify_gate._source_git_bytes", return_value=output):
             with pytest.raises(SourceStateError, match="malformed source revision"):
                 _source_revision(str(tmp_path))
 
-    @pytest.mark.parametrize("revision", ["a" * 40, "B" * 40, "b" * 64])
-    def test_sha1_and_sha256_source_revisions_are_accepted(self, tmp_path, revision):
+    @pytest.mark.parametrize(
+        ("output", "revision"),
+        [(b"a" * 40 + b"\n", "a" * 40), (b"b" * 64 + b"\r\n", "b" * 64)],
+    )
+    def test_sha1_and_sha256_source_revisions_are_accepted(
+        self, tmp_path, output, revision,
+    ):
         from fettle.verify_gate import _source_revision
 
-        with patch("fettle.verify_gate._source_git_out", return_value=revision):
+        with patch("fettle.verify_gate._source_git_bytes", return_value=output):
             assert _source_revision(str(tmp_path)) == revision
 
     @pytest.mark.parametrize(
@@ -847,9 +917,9 @@ class TestRunVerify:
             with pytest.raises(SourceStateError, match="not valid UTF-8"):
                 _source_git_out(str(tmp_path), "rev-parse", "HEAD")
 
-    @pytest.mark.parametrize("revision", ["", "not-a-commit", "�" * 40])
+    @pytest.mark.parametrize("output", [b"", b"not-a-commit\n", b"a" * 40 + b"\n\n"])
     def test_malformed_source_revision_is_controlled_tool_error(
-        self, tmp_path, revision,
+        self, tmp_path, output,
     ):
         from fettle import verify_gate
 
@@ -857,21 +927,46 @@ class TestRunVerify:
         (repo / "tests").mkdir()
         (repo / "tests" / "test_green.py").write_text("def test_green(): assert True\n")
         _commit_all(repo)
-        real_git_out = verify_gate._source_git_out
+        real_git_bytes = verify_gate._source_git_bytes
 
         def malformed_head(cwd, *args):
             if args == ("rev-parse", "--verify", "HEAD^{commit}"):
-                return revision
-            return real_git_out(cwd, *args)
+                return output
+            return real_git_bytes(cwd, *args)
 
         with (patch("fettle.verify_gate.discover_test_config", return_value=_pytest_config()),
-              patch("fettle.verify_gate._source_git_out", side_effect=malformed_head)):
+              patch("fettle.verify_gate._source_git_bytes", side_effect=malformed_head)):
             stamp = run_verify(str(repo), _cfg(scope="full"))
 
         assert stamp["ok"] is False
         assert stamp["result_state"] == ResultState.TOOL_ERROR
         assert stamp["source_state_unavailable"] is True
         assert "malformed source revision" in stamp["error"]
+
+    @pytest.mark.parametrize("inside", [b"true", b"true\n\n", b" true\n", b"true \n"])
+    def test_malformed_unborn_worktree_probe_is_rejected(self, tmp_path, inside):
+        from fettle.verify_gate import GitExitError, _source_revision
+
+        def git_result(_cwd, *args):
+            if args == ("rev-parse", "--verify", "HEAD^{commit}"):
+                raise GitExitError("no HEAD")
+            return inside
+
+        with patch("fettle.verify_gate._source_git_bytes", side_effect=git_result):
+            with pytest.raises(SourceStateError):
+                _source_revision(str(tmp_path))
+
+    @pytest.mark.parametrize("inside", [b"true\n", b"true\r\n"])
+    def test_exact_worktree_probe_preserves_unborn_revision(self, tmp_path, inside):
+        from fettle.verify_gate import GitExitError, _source_revision
+
+        def git_result(_cwd, *args):
+            if args == ("rev-parse", "--verify", "HEAD^{commit}"):
+                raise GitExitError("no HEAD")
+            return inside
+
+        with patch("fettle.verify_gate._source_git_bytes", side_effect=git_result):
+            assert _source_revision(str(tmp_path)) == ""
 
     def test_transient_pre_run_git_failure_cannot_be_overwritten_by_green_tests(
         self, tmp_path,

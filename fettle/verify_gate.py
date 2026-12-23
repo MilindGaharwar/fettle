@@ -609,8 +609,7 @@ def _status_identity(records: list[tuple[str, tuple[str, ...]]]) -> str:
 
 
 def _is_fettle_state_path(path: str) -> bool:
-    normalized = path.replace("\\", "/").removeprefix("./")
-    return normalized == ".fettle" or normalized.startswith(".fettle/")
+    return path.startswith(".fettle/")
 
 
 def _source_diff(
@@ -625,7 +624,7 @@ def _source_diff(
         args.append("--cached")
     if binary:
         args.append("--binary")
-    args.extend(("--", ".", ":(exclude).fettle", ":(exclude).fettle/**"))
+    args.extend(("--", ".", ":(exclude).fettle/**"))
     return _source_git_out(cwd, *args)
 
 
@@ -700,20 +699,23 @@ def _source_path(value: bytes) -> str:
 
 def _source_revision(cwd: str) -> str:
     try:
-        revision = _source_git_out(
+        output = _source_git_bytes(
             cwd, "rev-parse", "--verify", "HEAD^{commit}",
-        ).strip()
+        )
     except GitExitError as head_error:
         try:
-            inside = _source_git_out(cwd, "rev-parse", "--is-inside-work-tree").strip()
+            inside = _source_git_bytes(cwd, "rev-parse", "--is-inside-work-tree")
         except SourceStateError as inside_error:
             raise head_error from inside_error
-        if inside == "true":
+        if inside in {b"true\n", b"true\r\n"}:
             return ""
-        raise head_error from None
-    if not re.fullmatch(r"(?:[0-9A-Fa-f]{40}|[0-9A-Fa-f]{64})", revision):
+        if inside in {b"false\n", b"false\r\n"}:
+            raise head_error from None
+        raise SourceStateError("Git returned malformed worktree status") from None
+    match = re.fullmatch(rb"([0-9a-f]{40}|[0-9a-f]{64})\r?\n", output)
+    if match is None:
         raise SourceStateError("Git returned a malformed source revision")
-    return revision
+    return match.group(1).decode("ascii")
 
 
 def _capture_pre_run_state(cwd: str, target: dict) -> None:
