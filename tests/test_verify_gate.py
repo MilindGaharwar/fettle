@@ -8,17 +8,22 @@ happy paths); one integration test runs real pytest end to end.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import time
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from fettle.dispatcher_types import Decision, HookContext, HookInput
 from fettle.evidence import parse_artifact
 from fettle.verify_gate import (
     EVIDENCE_RELPATH,
     STAMP_RELPATH,
+    ResultState,
+    SourceStateError,
     impacted_tests,
     run_check,
     run_verify,
@@ -28,10 +33,11 @@ CLI = [sys.executable, "-m", "fettle.cli"]
 
 
 def _project(tmp_path: Path, test_command: str) -> Path:
-    (tmp_path / ".git").mkdir()
+    _git_repo(tmp_path)
     (tmp_path / ".fettle.toml").write_text(
         f'[profile]\ntest_command = "{test_command}"\n'
     )
+    _commit_all(tmp_path)
     return tmp_path
 
 
@@ -241,7 +247,8 @@ class TestRunVerify:
         )
 
     def test_no_command_discovered(self, tmp_path):
-        (tmp_path / ".git").mkdir()
+        _git_repo(tmp_path)
+        _commit_all(tmp_path)
         stamp = run_verify(str(tmp_path), _cfg())
         assert not stamp["ok"] and stamp["command"] == ""
         assert "test_command" in stamp["error"]
@@ -255,8 +262,7 @@ class TestRunVerify:
     def test_impacted_scoping_with_real_pytest(self, tmp_path):
         """End-to-end: edited impl file scopes the run to its test file."""
         from fettle.test_discovery import TestConfig
-        repo = tmp_path
-        (repo / ".git").mkdir()
+        repo = _git_repo(tmp_path)
         (repo / "widget.py").write_text("def double(x):\n    return x * 2\n")
         tests_dir = repo / "tests"
         tests_dir.mkdir()
@@ -267,6 +273,7 @@ class TestRunVerify:
             "def test_double():\n    assert double(2) == 4\n")
         (tests_dir / "test_other.py").write_text(
             "def test_always_red():\n    assert False\n")
+        _commit_all(repo)
         state = tmp_path / "state" / "sess-1"
         _write_edits(state, [str(repo / "widget.py")])
         tc = TestConfig(framework="pytest",
@@ -471,6 +478,32 @@ class TestRunVerify:
         assert artifact.completeness == "unknown"
         assert artifact.source["snapshot_digest"] != artifact.source["post_run_snapshot_digest"]
 
+    @pytest.mark.parametrize("name", ["é.py", 'quote"name.py', "tab\tname.py", "line\nname.py"])
+    def test_quoted_untracked_source_change_during_pytest_is_tool_error(
+        self, tmp_path, name,
+    ):
+        repo = _git_repo(tmp_path)
+        source = repo / "source.py"
+        source.write_text("VALUE = 1\n")
+        (repo / "tests").mkdir()
+        (repo / "tests" / "test_source.py").write_text(
+            "from pathlib import Path\n\n"
+            f"def test_changes_source(): Path({name!r}).write_text('VALUE = 2\\n')\n"
+        )
+        _commit_all(repo)
+        generated = repo / name
+        generated.write_text("VALUE = 1\n")
+        state = repo / "state" / "sess-quoted"
+        _write_edits(state, [str(source)])
+
+        with (patch("fettle.config.state_dir", return_value=state),
+              patch("fettle.verify_gate.discover_test_config", return_value=_pytest_config())):
+            stamp = run_verify(str(repo), _cfg(), session_id="sess-quoted")
+
+        assert stamp["ok"] is False
+        assert stamp["source_drift"] is True
+        assert name in stamp["error"]
+
     def test_timeout_after_source_change_preserves_unknown_pre_run_evidence(self, tmp_path):
         repo = _git_repo(tmp_path)
         source = repo / "source.py"
@@ -532,6 +565,486 @@ class TestRunVerify:
         assert stamp["ok"] is True
         assert artifact.source["snapshot_digest"] == artifact.source["post_run_snapshot_digest"]
 
+    def test_tracked_fettle_state_changed_during_pytest_is_not_source_drift(self, tmp_path):
+        repo = _git_repo(tmp_path)
+        source = repo / "source.py"
+        source.write_text("VALUE = 1\n")
+        runtime = repo / ".fettle" / "runtime"
+        runtime.parent.mkdir()
+        runtime.write_text("before\n")
+        (repo / "tests").mkdir()
+        (repo / "tests" / "test_source.py").write_text(
+            "from pathlib import Path\n\n"
+            "def test_updates_fettle_state():\n"
+            "    Path('.fettle/runtime').write_text('after\\n')\n"
+        )
+        _commit_all(repo)
+        subprocess.run(["git", "add", "-f", ".fettle/runtime"], cwd=repo, check=True)
+        subprocess.run(["git", "commit", "-qm", "track fettle fixture"], cwd=repo, check=True)
+        source.write_text("VALUE = 2\n")
+        state = repo / "state" / "sess-tracked-fettle"
+        _write_edits(state, [str(source)])
+
+        with (patch("fettle.config.state_dir", return_value=state),
+              patch("fettle.verify_gate.discover_test_config", return_value=_pytest_config())):
+            stamp = run_verify(str(repo), _cfg(), session_id="sess-tracked-fettle")
+
+        assert runtime.read_text() == "after\n"
+        assert stamp["ok"] is True
+        assert stamp.get("source_drift") is not True
+        assert stamp["source_snapshot_digest"] == stamp["post_run_snapshot_digest"]
+        assert stamp["dirty_digest"] == stamp["post_run_dirty_digest"]
+
+    def test_tracked_fettle_state_is_excluded_from_all_source_identity_paths(self, tmp_path):
+        from fettle.verify_gate import _dirty_digest, _snapshot_status, _source_snapshot
+
+        repo = _git_repo(tmp_path)
+        runtime = repo / ".fettle" / "runtime"
+        runtime.parent.mkdir()
+        runtime.write_text("before\n")
+        (repo / "source.py").write_text("VALUE = 1\n")
+        _commit_all(repo)
+        subprocess.run(["git", "add", "-f", ".fettle/runtime"], cwd=repo, check=True)
+        subprocess.run(["git", "commit", "-qm", "track fettle fixture"], cwd=repo, check=True)
+        before = (_dirty_digest(str(repo)), _source_snapshot(str(repo)), _snapshot_status(str(repo)))
+
+        runtime.write_text("after\n")
+        after = (_dirty_digest(str(repo)), _source_snapshot(str(repo)), _snapshot_status(str(repo)))
+
+        assert after == before
+
+    def test_literal_backslash_fettle_lookalike_created_during_tests_is_source_drift(
+        self, tmp_path,
+    ):
+        if os.name == "nt":
+            pytest.skip("Windows does not permit a literal backslash in a filename")
+        repo = _git_repo(tmp_path)
+        hostile = ".fettle\\new-source.py"
+        (repo / ".gitignore").write_text(".fettle/\n__pycache__/\n*.pyc\n")
+        (repo / "tests").mkdir()
+        (repo / "tests" / "test_source.py").write_text(
+            "from pathlib import Path\n\n"
+            f"def test_creates_source(): Path({hostile!r}).write_text('VALUE = 1\\n')\n"
+        )
+        _commit_all(repo)
+
+        with patch("fettle.verify_gate.discover_test_config", return_value=_pytest_config()):
+            stamp = run_verify(str(repo), _cfg(scope="full"))
+
+        assert (repo / hostile).is_file()
+        assert stamp["ok"] is False
+        assert stamp["source_drift"] is True
+        assert hostile in stamp["error"]
+
+    def test_bare_fettle_file_remains_in_source_identity(self, tmp_path):
+        from fettle.verify_gate import _dirty_digest, _snapshot_status, _source_snapshot
+
+        repo = _git_repo(tmp_path)
+        lookalike = repo / ".fettle"
+        lookalike.write_text("committed\n")
+        _commit_all(repo)
+        lookalike.write_text("before\n")
+        before = (_dirty_digest(str(repo)), _source_snapshot(str(repo)), _snapshot_status(str(repo)))
+
+        lookalike.write_text("after\n")
+        after = (_dirty_digest(str(repo)), _source_snapshot(str(repo)), _snapshot_status(str(repo)))
+
+        assert after != before
+        assert ".fettle" in after[2]
+
+    @pytest.mark.parametrize(
+        ("path", "excluded"),
+        [
+            (".fettle/runtime", True),
+            (".fettle", False),
+            (".fettle.toml", False),
+            (".fettle-ignore", False),
+            ("x/.fettle/runtime", False),
+            (".fettle\\runtime", False),
+            ("./.fettle/runtime", False),
+            ("..fettle/runtime", False),
+        ],
+    )
+    def test_only_root_fettle_descendants_are_state_paths(self, path, excluded):
+        from fettle.verify_gate import _is_fettle_state_path
+
+        assert _is_fettle_state_path(path) is excluded
+
+    @pytest.mark.parametrize(
+        ("old_name", "new_name"),
+        [("source.py", ".fettle/source.py"), (".fettle/source.py", "source.py")],
+    )
+    def test_rename_across_fettle_boundary_remains_visible(
+        self, tmp_path, old_name, new_name,
+    ):
+        from fettle.verify_gate import _snapshot_status
+
+        repo = _git_repo(tmp_path)
+        old = repo / old_name
+        old.parent.mkdir(parents=True, exist_ok=True)
+        old.write_text("VALUE = 1\n")
+        subprocess.run(["git", "add", "-f", old_name], cwd=repo, check=True)
+        subprocess.run(["git", "commit", "-qm", "tracked source"], cwd=repo, check=True)
+        new = repo / new_name
+        new.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["git", "mv", "-f", old_name, new_name], cwd=repo, check=True)
+
+        status = _snapshot_status(str(repo))
+
+        assert old_name in status
+        assert new_name in status
+
+    def test_git_failure_during_source_capture_is_tool_error(self, tmp_path):
+        repo = _git_repo(tmp_path)
+        source = repo / "source.py"
+        source.write_text("VALUE = 1\n")
+        (repo / "tests").mkdir()
+        (repo / "tests" / "test_source.py").write_text("def test_source(): assert True\n")
+        _commit_all(repo)
+        state = repo / "state" / "sess-git-failure"
+        _write_edits(state, [str(source)])
+        real_run = subprocess.run
+
+        def fail_source_git(argv, **kwargs):
+            if argv[0] == "git":
+                raise subprocess.TimeoutExpired(argv, kwargs.get("timeout", 5))
+            return real_run(argv, **kwargs)
+
+        with (patch("fettle.config.state_dir", return_value=state),
+              patch("fettle.verify_gate.discover_test_config", return_value=_pytest_config()),
+              patch("fettle.verify_gate.subprocess.run", side_effect=fail_source_git)):
+            stamp = run_verify(str(repo), _cfg(), session_id="sess-git-failure")
+
+        assert stamp["ok"] is False
+        assert stamp["source_drift"] is True
+        assert "could not inspect source state with Git" in stamp["error"]
+
+    def test_unborn_repository_preserves_green_test_result(self, tmp_path):
+        repo = _git_repo(tmp_path)
+        (repo / "tests").mkdir()
+        (repo / "tests" / "test_green.py").write_text("def test_green(): assert True\n")
+        (repo / ".fettle.toml").write_text(
+            f'[profile]\ntest_command = "{sys.executable} -m pytest tests"\n'
+        )
+
+        stamp = run_verify(str(repo), _cfg(scope="full"))
+
+        assert stamp["ok"] is True
+        assert stamp["source_revision"] == ""
+        assert stamp.get("source_state_unavailable") is not True
+
+    def test_incomplete_ordinary_status_is_rejected(self, tmp_path):
+        from fettle.verify_gate import _source_status_records
+
+        with patch("fettle.verify_gate._source_git_bytes", return_value=b"?? source.py"):
+            with pytest.raises(SourceStateError, match="incomplete source status"):
+                _source_status_records(str(tmp_path))
+
+    def test_non_utf8_source_path_is_controlled_non_pass(self, tmp_path):
+        from fettle.verify_gate import _source_status_records
+
+        with patch(
+            "fettle.verify_gate._source_git_bytes", return_value=b"?? bad\xff.py\0",
+        ):
+            with pytest.raises(SourceStateError, match="not valid UTF-8"):
+                _source_status_records(str(tmp_path))
+
+    def test_non_ascii_status_bytes_are_controlled_tool_error(self, tmp_path):
+        from fettle import verify_gate
+
+        repo = _git_repo(tmp_path)
+        (repo / "tests").mkdir()
+        (repo / "tests" / "test_green.py").write_text("def test_green(): assert True\n")
+        _commit_all(repo)
+
+        real_git_bytes = verify_gate._source_git_bytes
+
+        def malformed_status(cwd, *args):
+            if args[:2] == ("status", "--porcelain=v1"):
+                return b"\xff? source.py\0"
+            return real_git_bytes(cwd, *args)
+
+        with (patch("fettle.verify_gate.discover_test_config", return_value=_pytest_config()),
+              patch("fettle.verify_gate._source_git_bytes", side_effect=malformed_status)):
+            stamp = run_verify(str(repo), _cfg(scope="full"))
+
+        assert stamp["ok"] is False
+        assert stamp["result_state"] == ResultState.TOOL_ERROR
+        assert stamp["source_state_unavailable"] is True
+        assert "malformed source status" in stamp["error"]
+
+    @pytest.mark.parametrize(
+        "status_output",
+        [
+            b"?? visible.py\0\0?? hidden.py\0",
+            b"?? visible.py\0\0garbage\0",
+            b"ZZ source.py\0",
+        ],
+    )
+    def test_malformed_status_stream_is_controlled_tool_error(
+        self, tmp_path, status_output,
+    ):
+        from fettle import verify_gate
+
+        repo = _git_repo(tmp_path)
+        (repo / "tests").mkdir()
+        (repo / "tests" / "test_green.py").write_text("def test_green(): assert True\n")
+        _commit_all(repo)
+
+        real_git_bytes = verify_gate._source_git_bytes
+
+        def malformed_status(cwd, *args):
+            if args[:2] == ("status", "--porcelain=v1"):
+                return status_output
+            return real_git_bytes(cwd, *args)
+
+        with (patch("fettle.verify_gate.discover_test_config", return_value=_pytest_config()),
+              patch("fettle.verify_gate._source_git_bytes", side_effect=malformed_status)):
+            stamp = run_verify(str(repo), _cfg(scope="full"))
+
+        assert stamp["ok"] is False
+        assert stamp["result_state"] == ResultState.TOOL_ERROR
+        assert stamp["source_state_unavailable"] is True
+        assert "malformed source status" in stamp["error"]
+
+    @pytest.mark.parametrize(
+        ("state", "paths"),
+        [
+            ("??", ("untracked.py",)),
+            ("!!", ("ignored.py",)),
+            (" M", ("modified.py",)),
+            ("A ", ("added.py",)),
+            ("T ", ("type-changed",)),
+            ("UU", ("conflicted.py",)),
+            ("R ", ("new.py", "old.py")),
+            ("C ", ("copy.py", "source.py")),
+            (" R", ("new.py", "old.py")),
+            (" C", ("copy.py", "source.py")),
+            (" A", ("intent-to-add.py",)),
+            ("D ", ("staged-delete.py",)),
+            ("AD", ("added-then-deleted.py",)),
+        ],
+    )
+    def test_documented_porcelain_v1_statuses_are_accepted(
+        self, tmp_path, state, paths,
+    ):
+        from fettle.verify_gate import _source_status_records
+
+        output = f"{state} {paths[0]}".encode() + b"\0"
+        if len(paths) == 2:
+            output += paths[1].encode() + b"\0"
+
+        with patch("fettle.verify_gate._source_git_bytes", return_value=output):
+            assert _source_status_records(str(tmp_path)) == [(state, paths)]
+
+    @pytest.mark.parametrize(
+        "state",
+        ["DM", "DC", "DR", "DT", "AC", "AR", "CC", "CR", "MC", "MR",
+         "RC", "RR", "TC", "TR"],
+    )
+    def test_impossible_porcelain_v1_statuses_are_rejected(self, tmp_path, state):
+        from fettle.verify_gate import _source_status_records
+
+        output = f"{state} source.py".encode() + b"\0"
+        if "R" in state or "C" in state:
+            output += b"original.py\0"
+
+        with patch("fettle.verify_gate._source_git_bytes", return_value=output):
+            with pytest.raises(SourceStateError, match="malformed source status"):
+                _source_status_records(str(tmp_path))
+
+    @pytest.mark.parametrize(
+        "output",
+        [
+            b"", b"not-a-commit\n", b"\xff" * 40 + b"\n", b"A" * 40 + b"\n",
+            b"a" * 40, b"a" * 40 + b"\n\n", b" a" * 40 + b"\n",
+            b"a" * 40 + b" \n", b"\t" + b"a" * 40 + b"\n",
+        ],
+    )
+    def test_malformed_successful_source_revision_is_rejected(self, tmp_path, output):
+        from fettle.verify_gate import _source_revision
+
+        with patch("fettle.verify_gate._source_git_bytes", return_value=output):
+            with pytest.raises(SourceStateError, match="malformed source revision"):
+                _source_revision(str(tmp_path))
+
+    @pytest.mark.parametrize(
+        ("output", "revision"),
+        [(b"a" * 40 + b"\n", "a" * 40), (b"b" * 64 + b"\r\n", "b" * 64)],
+    )
+    def test_sha1_and_sha256_source_revisions_are_accepted(
+        self, tmp_path, output, revision,
+    ):
+        from fettle.verify_gate import _source_revision
+
+        with patch("fettle.verify_gate._source_git_bytes", return_value=output):
+            assert _source_revision(str(tmp_path)) == revision
+
+    @pytest.mark.parametrize(
+        ("setup", "expected_state"),
+        [
+            ("intent-add", " A"),
+            ("staged-delete", "D "),
+            ("add-delete", "AD"),
+        ],
+    )
+    def test_real_git_documented_statuses_are_accepted(
+        self, tmp_path, setup, expected_state,
+    ):
+        from fettle.verify_gate import _source_status_records
+
+        repo = _git_repo(tmp_path)
+        source = repo / "source.py"
+        if setup == "intent-add":
+            source.write_text("VALUE = 1\n")
+            subprocess.run(["git", "add", "-N", source.name], cwd=repo, check=True)
+        elif setup == "staged-delete":
+            source.write_text("VALUE = 1\n")
+            _commit_all(repo)
+            source.unlink()
+            subprocess.run(["git", "add", "-u"], cwd=repo, check=True)
+        else:
+            source.write_text("VALUE = 1\n")
+            subprocess.run(["git", "add", source.name], cwd=repo, check=True)
+            source.unlink()
+
+        assert (expected_state, (source.name,)) in _source_status_records(str(repo))
+
+    def test_non_utf8_source_git_text_is_rejected(self, tmp_path):
+        from fettle.verify_gate import _source_git_out
+
+        with patch("fettle.verify_gate._source_git_bytes", return_value=b"bad\xff"):
+            with pytest.raises(SourceStateError, match="not valid UTF-8"):
+                _source_git_out(str(tmp_path), "rev-parse", "HEAD")
+
+    @pytest.mark.parametrize("output", [b"", b"not-a-commit\n", b"a" * 40 + b"\n\n"])
+    def test_malformed_source_revision_is_controlled_tool_error(
+        self, tmp_path, output,
+    ):
+        from fettle import verify_gate
+
+        repo = _git_repo(tmp_path)
+        (repo / "tests").mkdir()
+        (repo / "tests" / "test_green.py").write_text("def test_green(): assert True\n")
+        _commit_all(repo)
+        real_git_bytes = verify_gate._source_git_bytes
+
+        def malformed_head(cwd, *args):
+            if args == ("rev-parse", "--verify", "HEAD^{commit}"):
+                return output
+            return real_git_bytes(cwd, *args)
+
+        with (patch("fettle.verify_gate.discover_test_config", return_value=_pytest_config()),
+              patch("fettle.verify_gate._source_git_bytes", side_effect=malformed_head)):
+            stamp = run_verify(str(repo), _cfg(scope="full"))
+
+        assert stamp["ok"] is False
+        assert stamp["result_state"] == ResultState.TOOL_ERROR
+        assert stamp["source_state_unavailable"] is True
+        assert "malformed source revision" in stamp["error"]
+
+    @pytest.mark.parametrize("inside", [b"true", b"true\n\n", b" true\n", b"true \n"])
+    def test_malformed_unborn_worktree_probe_is_rejected(self, tmp_path, inside):
+        from fettle.verify_gate import GitExitError, _source_revision
+
+        def git_result(_cwd, *args):
+            if args == ("rev-parse", "--verify", "HEAD^{commit}"):
+                raise GitExitError("no HEAD")
+            return inside
+
+        with patch("fettle.verify_gate._source_git_bytes", side_effect=git_result):
+            with pytest.raises(SourceStateError):
+                _source_revision(str(tmp_path))
+
+    @pytest.mark.parametrize("inside", [b"true\n", b"true\r\n"])
+    def test_exact_worktree_probe_preserves_unborn_revision(self, tmp_path, inside):
+        from fettle.verify_gate import GitExitError, _source_revision
+
+        def git_result(_cwd, *args):
+            if args == ("rev-parse", "--verify", "HEAD^{commit}"):
+                raise GitExitError("no HEAD")
+            return inside
+
+        with patch("fettle.verify_gate._source_git_bytes", side_effect=git_result):
+            assert _source_revision(str(tmp_path)) == ""
+
+    def test_transient_pre_run_git_failure_cannot_be_overwritten_by_green_tests(
+        self, tmp_path,
+    ):
+        repo = _git_repo(tmp_path)
+        source = repo / "source.py"
+        source.write_text("VALUE = 1\n")
+        (repo / "tests").mkdir()
+        (repo / "tests" / "test_source.py").write_text("def test_source(): assert True\n")
+        _commit_all(repo)
+        state = repo / "state" / "sess-transient-git"
+        _write_edits(state, [str(source)])
+        real_run = subprocess.run
+        failed = False
+
+        def fail_first_source_git(argv, **kwargs):
+            nonlocal failed
+            if argv[0] == "git" and not failed:
+                failed = True
+                raise subprocess.TimeoutExpired(argv, kwargs.get("timeout", 5))
+            return real_run(argv, **kwargs)
+
+        with (patch("fettle.config.state_dir", return_value=state),
+              patch("fettle.verify_gate.discover_test_config", return_value=_pytest_config()),
+              patch("fettle.verify_gate.subprocess.run", side_effect=fail_first_source_git)):
+            stamp = run_verify(str(repo), _cfg(), session_id="sess-transient-git")
+
+        assert stamp["exit_code"] == 0
+        assert stamp["ok"] is False
+        assert stamp["result_state"] == ResultState.TOOL_ERROR
+        assert "could not inspect source state with Git" in stamp["error"]
+
+    def test_stop_gate_reports_unavailable_git_as_non_pass(self, tmp_path):
+        from fettle.verify_gate import _write_stamp
+
+        _git_repo(tmp_path)
+        _commit_all(tmp_path)
+        source = tmp_path / "source.py"
+        source.write_text("VALUE = 1\n")
+        state = tmp_path / "state" / "sess-g"
+        _write_edits(state, [str(source)])
+        _write_stamp(str(tmp_path), {
+            "ok": True, "result_state": "pass", "exit_code": 0,
+            "session_id": "sess-g", "scope": "full",
+        }, _cfg(mode="enforce"))
+
+        with (patch("fettle.config.state_dir", return_value=state),
+              patch("fettle.verify_gate._source_git_bytes",
+                    side_effect=SourceStateError("git unavailable"))):
+            result = run_check(_gate_ctx(tmp_path, _cfg(mode="enforce")))
+
+        assert result.decision == Decision.BLOCK
+        assert "canonical verification evidence is unavailable" in result.message
+
+    def test_drift_message_names_only_source_changed_during_verification(self, tmp_path):
+        repo = _git_repo(tmp_path)
+        existing = repo / "existing.py"
+        changed = repo / "changed.py"
+        existing.write_text("VALUE = 1\n")
+        changed.write_text("VALUE = 1\n")
+        (repo / "tests").mkdir()
+        (repo / "tests" / "test_source.py").write_text(
+            "from pathlib import Path\n\n"
+            "def test_changes_source(): Path('changed.py').write_text('VALUE = 3\\n')\n"
+        )
+        _commit_all(repo)
+        existing.write_text("VALUE = 2\n")
+        state = repo / "state" / "sess-precise-drift"
+        _write_edits(state, [str(existing)])
+
+        with (patch("fettle.config.state_dir", return_value=state),
+              patch("fettle.verify_gate.discover_test_config", return_value=_pytest_config())):
+            stamp = run_verify(str(repo), _cfg(), session_id="sess-precise-drift")
+
+        assert stamp["ok"] is False
+        assert stamp["error"].endswith("source tree changed during verification: changed.py")
+        assert "existing.py" not in stamp["error"]
+
     def test_scope_fallback_fields_are_bound_into_canonical_evidence(self, tmp_path):
         repo = _git_repo(tmp_path)
         orphan = repo / "orphan.py"
@@ -575,12 +1088,18 @@ class TestRunVerify:
         state = tmp_path / "state" / "sess-mixed"
         _write_edits(state, [str(py_file), str(web_file)])
 
-        completed = subprocess.CompletedProcess([], 0, "", "")
         counts = {"collected": 1, "executed": 1, "passed": 1,
                   "failed": 0, "errors": 0, "skipped": 0}
+
+        def run_command(argv, **kwargs):
+            stdout = (b"a" * 40 + b"\n") if argv == [
+                "git", "rev-parse", "--verify", "HEAD^{commit}",
+            ] else b""
+            return subprocess.CompletedProcess(argv, 0, stdout, b"")
+
         with (patch("fettle.config.state_dir", return_value=state),
               patch("fettle.verify_gate.read_junit_counts", return_value=counts),
-              patch("fettle.verify_gate.subprocess.run", return_value=completed) as invoke):
+              patch("fettle.verify_gate.subprocess.run", side_effect=run_command) as invoke):
             stamp = run_verify(str(tmp_path), _cfg(), session_id="sess-mixed")
 
         assert stamp["ok"] is True
@@ -610,7 +1129,10 @@ class TestRunVerify:
 
         def run_command(argv, **kwargs):
             if argv[0] == "git":
-                return subprocess.CompletedProcess(argv, 0, "", "")
+                stdout = (b"a" * 40 + b"\n") if argv == [
+                    "git", "rev-parse", "--verify", "HEAD^{commit}",
+                ] else b""
+                return subprocess.CompletedProcess(argv, 0, stdout, b"")
             return results.pop(0)
 
         with (patch("fettle.config.state_dir", return_value=state),
@@ -809,6 +1331,11 @@ def _gate_ctx(cwd: Path, config: dict) -> HookContext:
 
 
 class TestStopGate:
+    @pytest.fixture(autouse=True)
+    def _real_git_repository(self, tmp_path):
+        _git_repo(tmp_path)
+        _commit_all(tmp_path)
+
     def test_disabled_allows(self, tmp_path):
         ctx = _gate_ctx(tmp_path, _cfg(enabled=False))
         assert run_check(ctx).decision == Decision.ALLOW
@@ -934,6 +1461,32 @@ class TestStopGate:
 
         assert result.decision == Decision.ADVISORY
         assert "unsupported" in result.message
+
+    def test_stale_1150_implementation_stamp_is_rejected(self, tmp_path):
+        repo = _git_repo(tmp_path)
+        (repo / ".fettle.toml").write_text(
+            f'[profile]\ntest_command = "{sys.executable} -m pytest tests"\n'
+        )
+        (repo / "tests").mkdir()
+        (repo / "tests" / "test_pass.py").write_text("def test_pass(): assert True\n")
+        src = repo / "src.py"
+        src.write_text("x = 1\n")
+        _commit_all(repo)
+        src.write_text("x = 2\n")
+        state = repo / "state" / "sess-g"
+        _write_edits(state, [str(src)])
+        with patch("fettle.config.state_dir", return_value=state):
+            run_verify(str(repo), _cfg(), session_id="sess-g")
+        sidecar = repo / EVIDENCE_RELPATH
+        artifact = json.loads(sidecar.read_text())
+        assert artifact["producer"]["version"] == "1.15.0"
+
+        with (patch("fettle.config.state_dir", return_value=state),
+              patch("fettle.verify_gate._producer_digest", return_value="sha256:" + "0" * 64)):
+            result = run_check(_gate_ctx(repo, _cfg()))
+
+        assert result.decision == Decision.ADVISORY
+        assert "wrong_producer" in result.message
 
     def test_fettle_runtime_files_do_not_invalidate_their_own_evidence(self, tmp_path):
         subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
@@ -1582,7 +2135,8 @@ class TestRegistryAndCLI:
         assert json.loads(r.stdout)["exit_code"] == 3
 
     def test_cli_verify_no_command_exit_2(self, tmp_path):
-        (tmp_path / ".git").mkdir()
+        _git_repo(tmp_path)
+        _commit_all(tmp_path)
         r = subprocess.run([*CLI, "verify"], cwd=tmp_path,
                            capture_output=True, text=True)
         assert r.returncode == 2
