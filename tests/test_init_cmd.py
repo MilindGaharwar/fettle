@@ -84,6 +84,14 @@ class TestRepoScaffolding:
 
         assert named[".gitignore"].status == "ok"
 
+    def test_one_ignored_fettle_file_does_not_claim_directory_is_ignored(self, repo) -> None:
+        (repo / ".gitignore").write_text(".fettle/runtime\n")
+
+        named = _by_name(run_init(repo)[0])
+
+        assert named[".gitignore"].status == "action"
+        assert "add .fettle/" in named[".gitignore"].detail.lower()
+
     def test_gitignore_probe_failure_keeps_manual_recovery_visible(
         self, repo, monkeypatch,
     ) -> None:

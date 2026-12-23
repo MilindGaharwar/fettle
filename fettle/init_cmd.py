@@ -84,7 +84,7 @@ def init_repo_files(repo_root: Path, dry_run: bool) -> list[Step]:
             steps.append(Step(fname, "created", str(target)))
     try:
         ignored = subprocess.run(
-            ["git", "check-ignore", "--no-index", "-q", ".fettle/runtime"],
+            ["git", "check-ignore", "--no-index", "-q", ".fettle/"],
             cwd=repo_root, capture_output=True, timeout=5,
         ).returncode == 0
     except (OSError, subprocess.TimeoutExpired):

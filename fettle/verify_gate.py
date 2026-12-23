@@ -61,6 +61,11 @@ from fettle.test_runner_opts import build_pytest_args, record_failures
 from fettle.trace import build_evidence, log_evidenced_decision
 from fettle.workspace import Workspace, route_file_to_workspace
 
+
+class SourceStateError(RuntimeError):
+    """Git could not provide a trustworthy view of repository source state."""
+
+
 STAMP_RELPATH = os.path.join(".fettle", "verify.json")
 EVIDENCE_RELPATH = os.path.join(".fettle", "verify-evidence.json")
 FAILURE_HISTORY_RELPATH = os.path.join(".fettle", "test-failures.json")
@@ -206,8 +211,8 @@ def run_verify(
         "scope": "full", "impacted": [], "error": "", "ts": time.time(),
         # binding fields (WP-7): which session verified WHAT, exactly
         "session_id": session_id or "",
-        "head_sha": _head_sha(cwd),
-        "dirty_digest": _dirty_digest(cwd),
+        "head_sha": "",
+        "dirty_digest": "",
         "edited": [_relative_path(cwd, path) for path in edited],
         "unmapped": [],
     }
@@ -266,10 +271,14 @@ def run_verify(
             read_junit_counts(report_path)
             if previous_report is None or report_identity(report_path) != previous_report else None
         )
-        stamp["result_state"], classification_error = classify_test_result(
+        test_result_state, classification_error = classify_test_result(
             proc.returncode, stamp["tests"],
         )
-        stamp["error"] = classification_error
+        if stamp.get("source_state_unavailable"):
+            stamp["result_state"] = ResultState.TOOL_ERROR
+        else:
+            stamp["result_state"] = test_result_state
+            stamp["error"] = classification_error
         stamp["ok"] = stamp["result_state"] == ResultState.PASS
         if proc.returncode != 0:
             tail = (proc.stdout + proc.stderr).strip().splitlines()[-15:]
@@ -337,8 +346,8 @@ def _run_workspace_verification(
             "edited": edited,
             "error": "",
             "impacted": [],
-            "head_sha": _head_sha(cwd),
-            "dirty_digest": _dirty_digest(str(workspace_root)),
+            "head_sha": "",
+            "dirty_digest": "",
             "unmapped": [],
         }
         _capture_pre_run_state(str(workspace_root), record)
@@ -401,10 +410,14 @@ def _run_workspace_verification(
             record["result_state"], classification_error = classify_test_result(
                 proc.returncode, record["tests"],
             )
+            if record.get("source_state_unavailable"):
+                record["result_state"] = ResultState.TOOL_ERROR
+            else:
+                record["error"] = classification_error
             record["ok"] = record["result_state"] == ResultState.PASS
-            record["error"] = classification_error
             if proc.returncode != 0:
-                record["error"] = "\n".join((proc.stdout + proc.stderr).strip().splitlines()[-15:])
+                failure = "\n".join((proc.stdout + proc.stderr).strip().splitlines()[-15:])
+                record["error"] = "\n".join(filter(None, (record["error"], failure)))
         except subprocess.TimeoutExpired:
             record["error"] = f"test run exceeded timeout ({timeout_s}s) — result unknown"
             record["tests"] = None
@@ -454,12 +467,12 @@ def _run_workspace_verification(
         ),
         "ts": time.time(),
         "session_id": session_id or "",
-        "head_sha": _head_sha(cwd),
+        "head_sha": root_state.get("head_sha", ""),
         "workspaces": records,
         "source_snapshot_digest": root_state["source_snapshot_digest"],
         "source_revision": root_state["source_revision"],
-        "dirty_digest": root_state["dirty_digest"],
-        "post_run_dirty_digest": root_state["post_run_dirty_digest"],
+        "dirty_digest": root_state.get("dirty_digest", ""),
+        "post_run_dirty_digest": root_state.get("post_run_dirty_digest", ""),
         "post_run_snapshot_digest": root_state["post_run_snapshot_digest"],
         "source_drift": root_state.get("source_drift", False),
     }
@@ -543,14 +556,15 @@ def _policy_digest(config: dict) -> str:
 
 
 def _source_snapshot(cwd: str) -> tuple[str, str]:
-    revision = _head_sha(cwd)
-    status = _snapshot_status(cwd)
+    revision = _source_git_out(cwd, "rev-parse", "HEAD").strip()
+    records = _source_status_records(cwd)
+    status = _status_identity(records)
     untracked: list[dict[str, str]] = []
     root = Path(cwd).resolve()
-    for line in status.splitlines():
-        if not line.startswith("?? "):
+    for state, paths in records:
+        if state != "??":
             continue
-        relative = line[3:]
+        relative = paths[0]
         candidate = (root / relative).resolve()
         try:
             candidate.relative_to(root)
@@ -582,11 +596,11 @@ def _relative_path(cwd: str, path: str) -> str:
 
 
 def _snapshot_status(cwd: str) -> str:
-    return "\n".join(
-        line for line in _git_out(
-            cwd, "status", "--porcelain=v1", "--untracked-files=all",
-        ).splitlines() if len(line) > 3 and not _is_fettle_state_path(line[3:])
-    )
+    return _status_identity(_source_status_records(cwd))
+
+
+def _status_identity(records: list[tuple[str, tuple[str, ...]]]) -> str:
+    return json.dumps(records, ensure_ascii=False, separators=(",", ":"))
 
 
 def _is_fettle_state_path(path: str) -> bool:
@@ -599,39 +613,71 @@ def _source_diff(cwd: str, *, binary: bool = False) -> str:
     if binary:
         args.append("--binary")
     args.extend(("--", ".", ":(exclude).fettle", ":(exclude).fettle/**"))
-    return _git_out(cwd, *args)
+    return _source_git_out(cwd, *args)
 
 
 def _source_path_states(cwd: str) -> dict[str, str]:
     root = Path(cwd).resolve()
     states: dict[str, str] = {}
-    for line in _snapshot_status(cwd).splitlines():
-        if len(line) <= 3:
-            continue
-        path = line[3:]
-        candidate = root / path
-        try:
-            content = candidate.read_bytes()
-        except OSError:
-            content = b"<missing>"
-        states[path] = line[:2] + ":" + hashlib.sha256(content).hexdigest()
+    for state, paths in _source_status_records(cwd):
+        for path in paths:
+            candidate = root / path
+            try:
+                content = candidate.read_bytes()
+            except OSError:
+                content = b"<missing>"
+            states[path] = state + ":" + hashlib.sha256(content).hexdigest()
     return states
 
 
+def _source_status_records(cwd: str) -> list[tuple[str, tuple[str, ...]]]:
+    output = _source_git_bytes(
+        cwd, "status", "--porcelain=v1", "-z", "--untracked-files=all",
+    )
+    fields = output.split(b"\0")
+    records: list[tuple[str, tuple[str, ...]]] = []
+    index = 0
+    while index < len(fields) and fields[index]:
+        field = fields[index]
+        if len(field) < 4 or field[2:3] != b" ":
+            raise SourceStateError("Git returned malformed source status")
+        state = field[:2].decode("ascii", "strict")
+        paths = [os.fsdecode(field[3:])]
+        index += 1
+        if "R" in state or "C" in state:
+            if index >= len(fields) or not fields[index]:
+                raise SourceStateError("Git returned an incomplete rename status")
+            paths.append(os.fsdecode(fields[index]))
+            index += 1
+        if not all(_is_fettle_state_path(path) for path in paths):
+            records.append((state, tuple(paths)))
+    return records
+
+
 def _capture_pre_run_state(cwd: str, target: dict) -> None:
-    digest, revision = _source_snapshot(cwd)
-    target["source_snapshot_digest"] = digest
-    target["source_revision"] = revision
-    target["dirty_digest"] = _dirty_digest(cwd)
-    target["_pre_run_path_states"] = _source_path_states(cwd)
+    try:
+        digest, revision = _source_snapshot(cwd)
+        target["source_snapshot_digest"] = digest
+        target["source_revision"] = revision
+        target["head_sha"] = revision
+        target["dirty_digest"] = _dirty_digest(cwd)
+        target["_pre_run_path_states"] = _source_path_states(cwd)
+    except SourceStateError as error:
+        _mark_source_state_unavailable(target, error)
 
 
 def _capture_post_run_state(cwd: str, target: dict) -> None:
-    digest, _revision = _source_snapshot(cwd)
-    target["post_run_snapshot_digest"] = digest
-    target["post_run_dirty_digest"] = _dirty_digest(cwd)
-    before_states = target.pop("_pre_run_path_states", {})
-    after_states = _source_path_states(cwd)
+    try:
+        digest, _revision = _source_snapshot(cwd)
+        target["post_run_snapshot_digest"] = digest
+        target["post_run_dirty_digest"] = _dirty_digest(cwd)
+        before_states = target.pop("_pre_run_path_states", {})
+        after_states = _source_path_states(cwd)
+    except SourceStateError as error:
+        _mark_source_state_unavailable(target, error)
+        return
+    if target.get("source_state_unavailable"):
+        return
     if (
         digest == target.get("source_snapshot_digest")
         and target["post_run_dirty_digest"] == target.get("dirty_digest")
@@ -646,6 +692,19 @@ def _capture_post_run_state(cwd: str, target: dict) -> None:
         detail += ": " + ", ".join(changed)
     target["ok"] = False
     target["source_drift"] = True
+    target["error"] = "\n".join(filter(None, (str(target.get("error") or ""), detail)))
+
+
+def _mark_source_state_unavailable(target: dict, error: Exception) -> None:
+    unavailable_digest = _json_digest({"source_state": "unavailable"})
+    target.setdefault("source_snapshot_digest", unavailable_digest)
+    target.setdefault("post_run_snapshot_digest", unavailable_digest)
+    target.setdefault("source_revision", "")
+    target["ok"] = False
+    target["source_drift"] = True
+    target["source_state_unavailable"] = True
+    target["result_state"] = ResultState.TOOL_ERROR
+    detail = f"could not inspect source state with Git: {error}"
     target["error"] = "\n".join(filter(None, (str(target.get("error") or ""), detail)))
 
 
@@ -858,6 +917,29 @@ def _git_out(cwd: str, *args: str) -> str:
         return ""
 
 
+def _source_git_bytes(cwd: str, *args: str) -> bytes:
+    try:
+        proc = subprocess.run(
+            ["git", *args], cwd=cwd, capture_output=True, timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise SourceStateError(str(error)) from error
+    if isinstance(proc.stdout, str):
+        proc = subprocess.CompletedProcess(
+            proc.args, proc.returncode, b"", proc.stderr.encode(),
+        )
+    stderr = proc.stderr.encode() if isinstance(proc.stderr, str) else proc.stderr
+    stdout = proc.stdout.encode() if isinstance(proc.stdout, str) else proc.stdout
+    if proc.returncode != 0:
+        detail = stderr.decode("utf-8", "replace").strip()
+        raise SourceStateError(detail or f"Git exited with status {proc.returncode}")
+    return stdout
+
+
+def _source_git_out(cwd: str, *args: str) -> str:
+    return _source_git_bytes(cwd, *args).decode("utf-8", "replace")
+
+
 def _head_sha(cwd: str) -> str:
     return _git_out(cwd, "rev-parse", "HEAD").strip()
 
@@ -879,10 +961,13 @@ def _dirty_digest(cwd: str) -> str:
 
 
 def _tree_matches_stamp(cwd: str, stamp: dict) -> bool:
-    head = str(stamp.get("head_sha") or "")
-    return (bool(head)
-            and head == _head_sha(cwd)
-            and str(stamp.get("dirty_digest") or "") == _dirty_digest(cwd))
+    try:
+        head = str(stamp.get("head_sha") or "")
+        return (bool(head)
+                and head == _source_git_out(cwd, "rev-parse", "HEAD").strip()
+                and str(stamp.get("dirty_digest") or "") == _dirty_digest(cwd))
+    except SourceStateError:
+        return False
 
 
 # ── Stop gate (milliseconds-world) ────────────────────────────────────────
@@ -998,7 +1083,14 @@ def run_check(ctx: HookContext) -> CheckResult:
                 if detail:
                     problem += f":\n{detail}"
             else:
-                evidence_result = validate_canonical_evidence(str(ctx.cwd), ctx.config, stamp)
+                try:
+                    evidence_result = validate_canonical_evidence(
+                        str(ctx.cwd), ctx.config, stamp,
+                    )
+                except SourceStateError:
+                    evidence_result = EvidenceValidationResult(
+                        Validity.UNAVAILABLE, ResultState.UNKNOWN, "fettle verify",
+                    )
                 if evidence_result.validity != Validity.VALID:
                     problem = f"canonical verification evidence is {evidence_result.validity.value}"
                 elif evidence_result.result_state == ResultState.UNKNOWN:
