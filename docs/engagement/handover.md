@@ -4,11 +4,33 @@ Kept current by the implementing agent in every pull request it opens. It
 tells a reviewer or a new session what waits and in what order. No private
 paths. The format is fixed by the [operating model](../operating-model.md).
 
-Last updated: 2026-12-13, after Q19 merged and while opening the change-impact
-plan and eval-pilot preparation lanes.
+Last updated: 2026-12-28, after OT-F1 merged through PR #110.
+
+## Autonomous self-check
+
+1. Current-main check: `origin/main` is `f990146`; its tree `bfbb287` exactly
+   matches the independently reviewed OT-F1 tree, and project version is
+   `1.15.0`.
+2. Current P-item: P2, now that P1 OT-F1 is merged. Its authoritative contract
+   is absent from the repository, so the supervisor must supply it before work
+   starts; older, similarly named P2 items are not substitutes.
+3. Merged since the prior check: OT-F1 through PR #110 as squash commit
+   `f990146`; the reviewed head was `5df7dec` and the reviewed and merged tree
+   is `bfbb287`.
+4. Blockers: P2 awaits its authoritative supervisor contract. Q12 PR #109
+   remains an open terminal non-pass after shard 166 and aggregate
+   `mutation evidence` failed; no rerun or red merge is authorised. Q12
+   behavior still waits for Q5 and Q9. Q10's held-out mutation timeout remains
+   a non-pass and must not be retried.
+5. Smallest mergeable change today: this documentation-only post-merge
+   handover update; no P2 behavior starts until its exact contract is recovered.
 
 ## Merged recently
 
+- OT-F1 merged through PR #110 at `f990146`; main tree `bfbb287` exactly
+  matches the independently reviewed tree. Ordinary CI, all 129 of PR #110's
+  advisory mutation shards, and aggregate `mutation evidence` passed on
+  reviewed head `5df7dec` before the reviewer squash-merged it.
 - Q18 five-pull-request mutation evidence merged through PR #97 at `d8402d4`;
   main tree `71ac56c` exactly matches its reviewed documentation tree. Missing
   changed-function counts and phase timing remain non-pass, so Q22 is blocked.
@@ -99,6 +121,14 @@ plan and eval-pilot preparation lanes.
 
 ## Blocked
 
+- P2 is next under the external P1–P7 queue, but its authoritative contract is
+  not present in this repository. Do not infer it from older, unrelated P2
+  labels; the supervisor must supply the exact assignment before work starts.
+- Q12 PR #109 remains open at `6a84f08` as a terminal CI non-pass: shard 166
+  and aggregate `mutation evidence` failed. Do not rerun it or merge it red.
+  Q12 behavior remains blocked until Q5 and Q9 merge.
+- Q10's held-out mutation run timed out with `tool_error`. It remains a
+  non-pass and must not be retried.
 - Q22 remains blocked because Q18 lacks changed-function counts and phase
   timing accepted by a reviewer.
 - Process defect: the checklist's provisional 30-minute preflight-timeout line
@@ -107,8 +137,9 @@ plan and eval-pilot preparation lanes.
 
 ## Next three items
 
-Merge the documentation-only change-impact plan when its required checks are
-green. Restack release/rehearsal parity on merged Q19 and obtain renewed
-exact-tree external review. Then restack Q20 and regenerate its environment and
-failing-first evidence; keep Q22 blocked pending accepted Q18 figures, then
-advance Q21 in queue order.
+Merge this documentation-only post-OT-F1 handover update after its required
+checks pass. Obtain the exact P2 contract from the external P1–P7 supervisor
+queue, then begin only that item from current `main`; this strict order
+supersedes the previous next-item list without marking those items complete.
+Keep PR #109 and Q10 as terminal non-passes; do not add Q12 behavior until Q5
+and Q9 merge.
