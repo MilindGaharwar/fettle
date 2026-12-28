@@ -67,6 +67,48 @@ class TestRepoScaffolding:
         assert "Fettle is wired" not in output
         assert "No changes made" in output
 
+    def test_offers_fettle_state_gitignore_without_editing_existing_file(self, repo) -> None:
+        gitignore = repo / ".gitignore"
+        gitignore.write_text("__pycache__/\n")
+
+        named = _by_name(run_init(repo)[0])
+
+        assert named[".gitignore"].status == "action"
+        assert "add .fettle/" in named[".gitignore"].detail.lower()
+        assert gitignore.read_text() == "__pycache__/\n"
+
+    def test_no_gitignore_offer_when_fettle_state_is_already_ignored(self, repo) -> None:
+        (repo / ".gitignore").write_text(".fettle/\n")
+
+        named = _by_name(run_init(repo)[0])
+
+        assert named[".gitignore"].status == "ok"
+
+    def test_one_ignored_fettle_file_does_not_claim_directory_is_ignored(self, repo) -> None:
+        (repo / ".gitignore").write_text(".fettle/runtime\n")
+
+        named = _by_name(run_init(repo)[0])
+
+        assert named[".gitignore"].status == "action"
+        assert "add .fettle/" in named[".gitignore"].detail.lower()
+
+    def test_gitignore_probe_failure_keeps_manual_recovery_visible(
+        self, repo, monkeypatch,
+    ) -> None:
+        real_run = init_cmd.subprocess.run
+
+        def fail_check_ignore(argv, **kwargs):
+            if argv[:2] == ["git", "check-ignore"]:
+                raise OSError("git unavailable")
+            return real_run(argv, **kwargs)
+
+        monkeypatch.setattr(init_cmd.subprocess, "run", fail_check_ignore)
+
+        named = _by_name(run_init(repo)[0])
+
+        assert named[".gitignore"].status == "action"
+        assert "add .fettle/" in named[".gitignore"].detail.lower()
+
 
 class TestAgentDetection:
     def test_wheel_bridge_static_hook_asset_is_packaged(self) -> None:
