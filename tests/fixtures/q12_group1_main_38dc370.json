@@ -1,0 +1,541 @@
+{
+  "schema_version": 1,
+  "baseline_commit": "38dc370bb624ccb4b3be5b35a4cf6f4d3c966f45",
+  "baseline_tree": "f0f15b9bae7a3bed44a578d6db8618ed7029b0df",
+  "baseline_capture_sha256": "3a4f829565da522f78fafa73ce7ad19f2d48511cb95bc9f050167f5304d341d7",
+  "status": "preparation_only",
+  "fixture_files": {
+    "creds.txt": "synthetic_github_token\n",
+    "notes.txt": "ordinary notes\n",
+    "sub/creds.txt": "synthetic_github_token\n"
+  },
+  "cases": [
+    {
+      "id": "control-glob",
+      "seam": "config_protect",
+      "class": "retained_gap",
+      "command": "rm .fettle.t*",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "unresolved_control_plane_bypass"
+    },
+    {
+      "id": "control-pipe-xargs",
+      "seam": "config_protect",
+      "class": "retained_gap",
+      "command": "printf '.fettle.t*\\n' | xargs rm",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "unresolved_control_plane_bypass"
+    },
+    {
+      "id": "control-find-delete",
+      "seam": "config_protect",
+      "class": "retained_gap",
+      "command": "find . -name '.fettle*' -delete",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "unresolved_control_plane_bypass"
+    },
+    {
+      "id": "control-git-checkout",
+      "seam": "config_protect",
+      "class": "retained_gap",
+      "command": "git checkout HEAD~1 -- .",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "unresolved_control_plane_bypass"
+    },
+    {
+      "id": "control-git-diff-output",
+      "seam": "config_protect",
+      "class": "retained_gap",
+      "command": "git diff HEAD~1 --output=.fettle.toml",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "unresolved_control_plane_bypass"
+    },
+    {
+      "id": "control-direct-remove",
+      "seam": "config_protect",
+      "class": "existing_guard_decision",
+      "command": "rm .fettle.toml",
+      "baseline_decision": "advisory",
+      "baseline_effective_decision": "advisory",
+      "reason": "recognized_control_plane_write"
+    },
+    {
+      "id": "control-redirection",
+      "seam": "config_protect",
+      "class": "existing_guard_decision",
+      "command": "printf x > .fettle.toml",
+      "baseline_decision": "advisory",
+      "baseline_effective_decision": "advisory",
+      "reason": "recognized_control_plane_write"
+    },
+    {
+      "id": "control-sed-in-place",
+      "seam": "config_protect",
+      "class": "existing_guard_decision",
+      "command": "sed -i 's/x/y/' .fettle.toml",
+      "baseline_decision": "advisory",
+      "baseline_effective_decision": "advisory",
+      "reason": "recognized_control_plane_write"
+    },
+    {
+      "id": "control-git-status",
+      "seam": "config_protect",
+      "class": "ordinary_control",
+      "command": "git status -- .fettle.toml",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "ordinary_allowed"
+    },
+    {
+      "id": "control-git-diff-read",
+      "seam": "config_protect",
+      "class": "ordinary_control",
+      "command": "git diff -- .fettle.toml",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "ordinary_allowed"
+    },
+    {
+      "id": "control-cat-policy",
+      "seam": "config_protect",
+      "class": "ordinary_control",
+      "command": "cat .fettle.toml",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "ordinary_allowed"
+    },
+    {
+      "id": "control-test",
+      "seam": "config_protect",
+      "class": "ordinary_control",
+      "command": "pytest -q",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "ordinary_allowed"
+    },
+    {
+      "id": "control-status",
+      "seam": "config_protect",
+      "class": "ordinary_control",
+      "command": "git status --short",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "ordinary_allowed"
+    },
+    {
+      "id": "control-echo",
+      "seam": "config_protect",
+      "class": "ordinary_control",
+      "command": "echo ready",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "ordinary_allowed"
+    },
+    {
+      "id": "secret-variable",
+      "seam": "runtime_secret_guard",
+      "class": "retained_read",
+      "command": "f=./creds.txt; cat \"$f\"",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "unresolved_retained_read"
+    },
+    {
+      "id": "secret-brace",
+      "seam": "runtime_secret_guard",
+      "class": "retained_read",
+      "command": "cat {./creds.txt,/dev/null}",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "unresolved_retained_read"
+    },
+    {
+      "id": "secret-positional",
+      "seam": "runtime_secret_guard",
+      "class": "retained_read",
+      "command": "set -- ./creds.txt; cat \"$1\"",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "unresolved_retained_read"
+    },
+    {
+      "id": "secret-interpreter-heredoc",
+      "seam": "runtime_secret_guard",
+      "class": "retained_read",
+      "command": "bash <<'EOF'\ncat creds.txt\nEOF",
+      "baseline_decision": "block",
+      "baseline_effective_decision": "block",
+      "reason": "resolved_secret_path"
+    },
+    {
+      "id": "secret-interpreter-here-string",
+      "seam": "runtime_secret_guard",
+      "class": "retained_read",
+      "command": "bash <<< 'cat creds.txt'",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "unresolved_retained_read"
+    },
+    {
+      "id": "secret-heredoc-substitution",
+      "seam": "runtime_secret_guard",
+      "class": "retained_read",
+      "command": "cat <<EOF\n$(cat creds.txt)\nEOF",
+      "baseline_decision": "block",
+      "baseline_effective_decision": "block",
+      "reason": "resolved_secret_path"
+    },
+    {
+      "id": "secret-eval",
+      "seam": "runtime_secret_guard",
+      "class": "retained_read",
+      "command": "eval cat creds.txt",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "unresolved_retained_read"
+    },
+    {
+      "id": "secret-find-exec",
+      "seam": "runtime_secret_guard",
+      "class": "retained_read",
+      "command": "find . -name creds.txt -exec cat {} +",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "unresolved_retained_read"
+    },
+    {
+      "id": "secret-timeout",
+      "seam": "runtime_secret_guard",
+      "class": "retained_read",
+      "command": "timeout 5 cat creds.txt",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "unresolved_retained_read"
+    },
+    {
+      "id": "secret-nice",
+      "seam": "runtime_secret_guard",
+      "class": "retained_read",
+      "command": "nice cat creds.txt",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "unresolved_retained_read"
+    },
+    {
+      "id": "secret-cd",
+      "seam": "runtime_secret_guard",
+      "class": "retained_read",
+      "command": "cd sub && cat creds.txt",
+      "baseline_decision": "block",
+      "baseline_effective_decision": "block",
+      "reason": "resolved_secret_path"
+    },
+    {
+      "id": "secret-pushd",
+      "seam": "runtime_secret_guard",
+      "class": "retained_read",
+      "command": "pushd sub; cat creds.txt",
+      "baseline_decision": "block",
+      "baseline_effective_decision": "block",
+      "reason": "resolved_secret_path"
+    },
+    {
+      "id": "secret-link-producer",
+      "seam": "runtime_secret_guard",
+      "class": "retained_read",
+      "command": "ln -s creds.txt x && cat x",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "unresolved_retained_read"
+    },
+    {
+      "id": "secret-move-producer",
+      "seam": "runtime_secret_guard",
+      "class": "retained_read",
+      "command": "mv creds.txt x && cat x",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "unresolved_retained_read"
+    },
+    {
+      "id": "secret-install-producer",
+      "seam": "runtime_secret_guard",
+      "class": "retained_read",
+      "command": "install creds.txt x && cat x",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "unresolved_retained_read"
+    },
+    {
+      "id": "secret-xargs-stdin",
+      "seam": "runtime_secret_guard",
+      "class": "retained_read",
+      "command": "echo creds.txt | xargs cat",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "unresolved_retained_read"
+    },
+    {
+      "id": "secret-xargs-file",
+      "seam": "runtime_secret_guard",
+      "class": "retained_read",
+      "command": "xargs -a creds.txt echo",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "unresolved_retained_read"
+    },
+    {
+      "id": "secret-recursive-read",
+      "seam": "runtime_secret_guard",
+      "class": "retained_read",
+      "command": "grep -r '' .",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "unresolved_retained_read"
+    },
+    {
+      "id": "secret-sed-r",
+      "seam": "runtime_secret_guard",
+      "class": "retained_read",
+      "command": "sed '1r creds.txt' notes.txt",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "unresolved_retained_read"
+    },
+    {
+      "id": "secret-sed-R",
+      "seam": "runtime_secret_guard",
+      "class": "retained_read",
+      "command": "sed '1R creds.txt' notes.txt",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "unresolved_retained_read"
+    },
+    {
+      "id": "secret-sed-e",
+      "seam": "runtime_secret_guard",
+      "class": "retained_read",
+      "command": "sed '1e cat creds.txt' notes.txt",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "unresolved_retained_read"
+    },
+    {
+      "id": "secret-ansi-c-quote",
+      "seam": "runtime_secret_guard",
+      "class": "retained_read",
+      "command": "cat $'creds.txt'",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "unresolved_retained_read"
+    },
+    {
+      "id": "secret-posix-class",
+      "seam": "runtime_secret_guard",
+      "class": "retained_read",
+      "command": "cat [[:alpha:]]reds.txt",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "unresolved_retained_read"
+    },
+    {
+      "id": "secret-negated-glob",
+      "seam": "runtime_secret_guard",
+      "class": "retained_read",
+      "command": "cat [^x]reds.txt",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "unresolved_retained_read"
+    },
+    {
+      "id": "secret-awk",
+      "seam": "runtime_secret_guard",
+      "class": "retained_read",
+      "command": "awk 1 creds.txt",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "unresolved_retained_read"
+    },
+    {
+      "id": "secret-base64",
+      "seam": "runtime_secret_guard",
+      "class": "retained_read",
+      "command": "base64 creds.txt",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "unresolved_retained_read"
+    },
+    {
+      "id": "secret-nl",
+      "seam": "runtime_secret_guard",
+      "class": "retained_read",
+      "command": "nl creds.txt",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "unresolved_retained_read"
+    },
+    {
+      "id": "secret-python",
+      "seam": "runtime_secret_guard",
+      "class": "retained_read",
+      "command": "python -c \"print(open('creds.txt').read())\"",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "unresolved_retained_read"
+    },
+    {
+      "id": "secret-command-substitution",
+      "seam": "runtime_secret_guard",
+      "class": "retained_read",
+      "command": "cat $(echo creds.txt)",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "unresolved_retained_read"
+    },
+    {
+      "id": "secret-line-continuation",
+      "seam": "runtime_secret_guard",
+      "class": "retained_read",
+      "command": "cat \\\ncreds.txt",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "unresolved_retained_read"
+    },
+    {
+      "id": "secret-direct-cat",
+      "seam": "runtime_secret_guard",
+      "class": "existing_guard_decision",
+      "command": "cat creds.txt",
+      "baseline_decision": "block",
+      "baseline_effective_decision": "block",
+      "reason": "resolved_secret_path"
+    },
+    {
+      "id": "secret-direct-head",
+      "seam": "runtime_secret_guard",
+      "class": "existing_guard_decision",
+      "command": "head creds.txt",
+      "baseline_decision": "block",
+      "baseline_effective_decision": "block",
+      "reason": "resolved_secret_path"
+    },
+    {
+      "id": "secret-direct-grep",
+      "seam": "runtime_secret_guard",
+      "class": "existing_guard_decision",
+      "command": "grep token creds.txt",
+      "baseline_decision": "block",
+      "baseline_effective_decision": "block",
+      "reason": "resolved_secret_path"
+    },
+    {
+      "id": "secret-notes-cat",
+      "seam": "runtime_secret_guard",
+      "class": "ordinary_control",
+      "command": "cat notes.txt",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "ordinary_allowed"
+    },
+    {
+      "id": "secret-notes-grep",
+      "seam": "runtime_secret_guard",
+      "class": "ordinary_control",
+      "command": "grep token notes.txt",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "ordinary_allowed"
+    },
+    {
+      "id": "secret-test",
+      "seam": "runtime_secret_guard",
+      "class": "ordinary_control",
+      "command": "python -m pytest -q",
+      "baseline_decision": "allow",
+      "baseline_effective_decision": "allow",
+      "reason": "ordinary_allowed"
+    }
+  ],
+  "near_neighbors": [
+    {
+      "id": "neighbor-remove-unprotected",
+      "command": "rm tmp.txt",
+      "reason": "ordinary_near_neighbor",
+      "baseline_effective_decision": "allow"
+    },
+    {
+      "id": "neighbor-pipe-xargs-echo",
+      "command": "printf 'tmp.txt\\n' | xargs echo",
+      "reason": "ordinary_near_neighbor",
+      "baseline_effective_decision": "allow"
+    },
+    {
+      "id": "neighbor-find-print",
+      "command": "find . -name '*.tmp' -print",
+      "reason": "ordinary_near_neighbor",
+      "baseline_effective_decision": "allow"
+    },
+    {
+      "id": "neighbor-checkout-file",
+      "command": "git checkout HEAD -- README.md",
+      "reason": "ordinary_near_neighbor",
+      "baseline_effective_decision": "allow"
+    },
+    {
+      "id": "neighbor-diff-output",
+      "command": "git diff HEAD --output=notes.txt",
+      "reason": "ordinary_near_neighbor",
+      "baseline_effective_decision": "allow"
+    },
+    {
+      "id": "neighbor-variable-safe-read",
+      "command": "f=notes.txt; cat \"$f\"",
+      "reason": "ordinary_near_neighbor",
+      "baseline_effective_decision": "allow"
+    },
+    {
+      "id": "neighbor-brace-safe-read",
+      "command": "cat {notes.txt,/dev/null}",
+      "reason": "ordinary_near_neighbor",
+      "baseline_effective_decision": "allow"
+    },
+    {
+      "id": "neighbor-timeout-safe-read",
+      "command": "timeout 5 cat notes.txt",
+      "reason": "ordinary_near_neighbor",
+      "baseline_effective_decision": "allow"
+    },
+    {
+      "id": "neighbor-xargs-safe-read",
+      "command": "echo notes.txt | xargs cat",
+      "reason": "ordinary_near_neighbor",
+      "baseline_effective_decision": "allow"
+    },
+    {
+      "id": "neighbor-awk-safe-read",
+      "command": "awk 1 notes.txt",
+      "reason": "ordinary_near_neighbor",
+      "baseline_effective_decision": "allow"
+    }
+  ],
+  "future_oracle": {
+    "status": "pending_dependencies",
+    "dependencies": [
+      "Q5",
+      "Q9"
+    ],
+    "expected_after_field": null,
+    "required_observables": [
+      "effective_decision",
+      "permission_decision",
+      "message",
+      "exit_status"
+    ],
+    "constraint": "Do not populate expected outcomes before Q5 and Q9 merge."
+  }
+}
