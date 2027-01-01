@@ -232,13 +232,16 @@ def test_save_ledger_is_atomic_and_loadable(tmp_path):
 
 
 def test_summary_distinguishes_active_pending_expired_and_invalid(tmp_path):
-    active = _record()
+    evaluation_time = datetime(2026, 6, 15, 12, tzinfo=UTC)
+    active = _record(
+        timestamp="2026-06-14T12:00:00Z", expiry="2026-06-16T12:00:00Z",
+    )
     pending = _record(
-        timestamp="2027-01-01T00:00:00Z", expiry="2027-01-02T00:00:00Z",
+        timestamp="2026-06-16T12:00:00Z", expiry="2026-06-17T12:00:00Z",
         check_id="future.check",
     )
     expired = _record(
-        timestamp="2026-01-01T00:00:00Z", expiry="2026-01-02T00:00:00Z",
+        timestamp="2026-06-13T12:00:00Z", expiry="2026-06-14T12:00:00Z",
         check_id="old.check",
     )
     path = tmp_path / ".fettle" / "overrides.json"
@@ -250,11 +253,40 @@ def test_summary_distinguishes_active_pending_expired_and_invalid(tmp_path):
         ],
     }))
 
-    summary = summarize_ledger(load_override_ledger(tmp_path))
+    summary = summarize_ledger(load_override_ledger(tmp_path), now=evaluation_time)
 
     assert summary["active_count"] == 1
     assert summary["pending_count"] == 1
     assert summary["expired_count"] == 1
     assert summary["invalid_count"] == 1
+    assert summary["active"][0]["check_id"] == "mutation.score"
     assert summary["pending"][0]["check_id"] == "future.check"
     assert summary["expired"][0]["check_id"] == "old.check"
+
+
+def test_summary_default_clock_classifies_current_future_and_past_records(tmp_path):
+    # Reads the real clock on purpose: pins the default used by the CLI and report.
+    base = datetime.now(UTC).replace(microsecond=0)
+    active = _record()
+    pending = _record(
+        timestamp=(base + timedelta(days=1)).isoformat().replace("+00:00", "Z"),
+        expiry=(base + timedelta(days=2)).isoformat().replace("+00:00", "Z"),
+        check_id="future.check",
+    )
+    expired = _record(
+        timestamp=(base - timedelta(days=2)).isoformat().replace("+00:00", "Z"),
+        expiry=(base - timedelta(days=1)).isoformat().replace("+00:00", "Z"),
+        check_id="old.check",
+    )
+    path = tmp_path / ".fettle" / "overrides.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps({
+        "schema_version": "1",
+        "overrides": [active.to_dict(), pending.to_dict(), expired.to_dict()],
+    }))
+
+    summary = summarize_ledger(load_override_ledger(tmp_path))
+
+    assert summary["active_count"] == 1
+    assert summary["pending_count"] == 1
+    assert summary["expired_count"] == 1
